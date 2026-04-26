@@ -22,6 +22,7 @@ import {
   varying,
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
+import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT } from '@civ/math';
 import { HexConstants } from './constants';
 import { TERRAIN_BAKE_RESOLUTION } from './renderer/compute/HeightmapCompute';
 
@@ -133,7 +134,11 @@ export default function TileGrid({
       receiveShadow
       userData={{ groundPicker: true }}
     >
-      <cylinderGeometry args={[HexConstants.SIZE, HexConstants.SIZE, 0.5, 6]} />
+      {/* Explicit flat-top hex prism to match the shared axial layout math. */}
+      <cylinderGeometry
+        args={[HexConstants.SIZE, HexConstants.SIZE, 0.5, 6, 1, false, HEX_GEOMETRY_THETA_START]}
+        userData={{ hexLayout: HEX_LAYOUT }}
+      />
     </instancedMesh>
   );
 }

@@ -1,6 +1,8 @@
 import type { HexCoordinate, HexId } from "@civ/types";
 
 const SQRT3 = Math.sqrt(3);
+export const HEX_LAYOUT = "flat-top" as const;
+export const HEX_GEOMETRY_THETA_START = Math.PI / 6;
 
 export function hexKey(coord: HexCoordinate): HexId {
   return `${coord.q},${coord.r}`;
@@ -32,6 +34,7 @@ export function axialRound(q: number, r: number): HexCoordinate {
   return { q: rq, r: rr };
 }
 
+// Flat-top axial projection used by the engine terrain, picking, and bounds math.
 export function axialToWorld(q: number, r: number, size: number): [number, number] {
   return [
     size * 1.5 * q,
@@ -39,6 +42,7 @@ export function axialToWorld(q: number, r: number, size: number): [number, numbe
   ];
 }
 
+// Inverse of the shared flat-top axial projection above.
 export function worldToAxial(worldX: number, worldZ: number, size: number): [number, number] {
   const q = ((2 / 3) * worldX) / size;
   const r = (((SQRT3 / 3) * worldZ) - (worldX / 3)) / size;

@@ -5,8 +5,8 @@ import { HexConstants } from '../../constants';
 
 export const TERRAIN_BAKE_RESOLUTION = 256;
 
-// Bakes the stepped-rug height field into a filtered texture so both the terrain
-// displacement and macro normal pass can sample a single continuous surface.
+// Bakes the stepped-rug height field into a filtered texture using the shared
+// flat-top axial layout so terrain displacement samples stay aligned with the mesh.
 const computeHeightmapShader = wgslFn(`
   fn computeHeightmap(
     storeHeight: texture_storage_2d<rgba16float, write>,
@@ -23,6 +23,7 @@ const computeHeightmapShader = wgslFn(`
     let halfRes = resolution * 0.5;
     let q = uv.x * resolution - halfRes;
     let r = uv.y * resolution - halfRes;
+    // Flat-top axial projection.
     let worldX = hexSize * 1.5 * q;
     let worldZ = hexSize * sqrt(3.0) * (r + q * 0.5);
     let height = sampleSteppedTerrain(terrainData, worldX, worldZ, hexSize, plateauStart, mapWidth, mapHeight);
@@ -38,6 +39,7 @@ const computeHeightmapShader = wgslFn(`
     mapWidth: f32,
     mapHeight: f32
   ) -> f32 {
+    // Inverse of the flat-top axial projection above.
     let q = ((2.0 / 3.0) * worldX) / hexSize;
     let r = (((sqrt(3.0) / 3.0) * worldZ) - (worldX / 3.0)) / hexSize;
 

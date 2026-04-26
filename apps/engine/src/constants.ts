@@ -25,8 +25,8 @@ export interface WorldBounds {
   mapHeight: number;
 }
 
-// Computes the world-space bounding box of the hex grid using the same
-// offset-grid layout as the standalone sandbox generator in App.tsx.
+// Computes the world-space bounding box of the flat-top axial hex grid using the
+// same shared layout as the terrain mesh, picker, and standalone sandbox generator.
 export function computeWorldBounds(width: number, height: number): WorldBounds {
   const SIZE = HexConstants.SIZE;
   const SQRT3 = Math.sqrt(3);
@@ -101,7 +101,7 @@ function _flatFalloff(dist: number): number {
 }
 
 // Returns terrain Y in world units (same as GPU vertex displacement).
-// worldX / worldZ are Three.js world-space coordinates.
+// worldX / worldZ are Three.js world-space coordinates in the shared flat-top layout.
 export function sampleHeightCPU(worldX: number, worldZ: number): number {
   const SIZE  = HexConstants.SIZE;
   const SQRT3 = Math.sqrt(3);
