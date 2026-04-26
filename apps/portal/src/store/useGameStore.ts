@@ -10,18 +10,14 @@ import type {
   HexId,
   YieldModifier,
 } from "@civ/logic";
+import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
 import { hexKey, UNIT_TEMPLATES, ZERO_YIELD } from "@civ/logic";
 import { produceNextState } from "@civ/logic";
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 
 export const BASE_TERRAIN_COLORS: Record<BaseTerrainType, string> = {
-  plains:    "#8fbc5a",
-  grassland: "#5da84e",
-  tundra:    "#7a9a8a",
-  desert:    "#d4b96a",
-  ocean:     "#2a6ec4",
-  snow:      "#d0dde8",
+  ...DEFAULT_TERRAIN_BASE_COLORS,
 };
 
 export const FEATURE_TINT: Record<TerrainFeature, string | null> = {

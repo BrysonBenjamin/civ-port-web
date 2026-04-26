@@ -1,0 +1,45 @@
+export interface TerrainBiomePalette {
+  readonly plains: string;
+  readonly grassland: string;
+  readonly tundra: string;
+  readonly desert: string;
+  readonly ocean: string;
+  readonly snow: string;
+}
+
+export interface TerrainPalettePreset {
+  readonly id: string;
+  readonly label: string;
+  readonly terrain: TerrainBiomePalette;
+  readonly cliffBase: string;
+  readonly cliffShadow: string;
+  readonly unitBase: string;
+  readonly unitRim: string;
+}
+
+export const TERRAIN_PALETTE_PRESETS: readonly TerrainPalettePreset[] = [
+  {
+    id: "tabletop",
+    label: "Tabletop Pop",
+    terrain: {
+      plains: "#c0cf55",
+      grassland: "#58b34c",
+      tundra: "#8fb1bf",
+      desert: "#dfb35d",
+      ocean: "#2f74c8",
+      snow: "#eef4fb",
+    },
+    cliffBase: "#8a6951",
+    cliffShadow: "#4f4b73",
+    unitBase: "#d9cec1",
+    unitRim: "#fff4dc",
+  },
+];
+
+export const DEFAULT_TERRAIN_PALETTE_ID = TERRAIN_PALETTE_PRESETS[0].id;
+export const DEFAULT_TERRAIN_PALETTE = TERRAIN_PALETTE_PRESETS[0];
+export const DEFAULT_TERRAIN_BASE_COLORS = DEFAULT_TERRAIN_PALETTE.terrain;
+
+export function getTerrainPalettePreset(id: string): TerrainPalettePreset {
+  return TERRAIN_PALETTE_PRESETS.find((preset) => preset.id === id) ?? DEFAULT_TERRAIN_PALETTE;
+}

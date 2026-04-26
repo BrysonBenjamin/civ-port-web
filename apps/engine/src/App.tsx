@@ -1,43 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { OrbitControls, Environment } from '@react-three/drei'
-import { WebGPURenderer, MeshStandardNodeMaterial } from 'three/webgpu'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, useThree } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
+import { WebGPURenderer } from 'three/webgpu'
 import { ACESFilmicToneMapping, SRGBColorSpace } from 'three'
 import * as THREE from 'three'
-import { float, color } from 'three/tsl'
 import { generateMapBuffer } from '@civ/math'
+import {
+  DEFAULT_TERRAIN_PALETTE_ID,
+  TERRAIN_PALETTE_PRESETS,
+  getTerrainPalettePreset,
+  type TerrainPalettePreset,
+} from '@civ/assets'
 import TileGrid from './TileGrid'
-import TerrainRug from './TerrainRug'
 import ClutterInstanced from './ClutterInstanced'
-import HoverHexOverlay from './HoverHexOverlay'
 import { SplineManager } from './terrain/SplineManager'
 import { UnitManager } from './entities/UnitManager'
-import { InputManager, type HoveredHex } from './systems/InputManager'
+import { InputManager } from './systems/InputManager'
 import { createHeightmapComputeBinding } from './renderer/compute/HeightmapCompute'
-import { createNormalMapComputeBinding } from './renderer/compute/NormalMapCompute'
-import { createSplatComputeBinding }     from './renderer/compute/SplatCompute'
-import { createBiomeNormalArray }        from './renderer/textures/BiomeNormalArray'
-import { createBiomeAlbedoArray }        from './renderer/textures/BiomeAlbedoArray'
-import {
-  DEFAULT_PLAINS_PALETTE_ID,
-  PLAINS_PALETTE_PRESETS,
-  getPlainsPalettePreset,
-} from './renderer/materials/TerrainRug/plainsPalettes'
-import { createTerrainDataTexture }      from './renderer/textures/createTerrainDataTexture'
 import { computeWorldBounds, HexConstants, type WorldBounds } from './constants'
-import { createSteppedTerrainSampler } from './terrain/steppedTerrain'
 import type { IpcMessage } from '@civ/protocol'
 
 const SEARCH_PARAMS = new URLSearchParams(window.location.search);
-const SHOW_DEBUG_INSTANCED = SEARCH_PARAMS.has('debug');
 const SHOW_LIGHT_DEBUG = SEARCH_PARAMS.has('lightdebug');
 const SHOW_TERRAIN_GRID = SEARCH_PARAMS.has('terraingrid');
 const SHOW_SPLINE_DEBUG = SEARCH_PARAMS.has('splines');
-const SHOW_PLAINS_PALETTE_DEBUG = true;
+const SHOW_TERRAIN_PALETTE_DEBUG = true;
+const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
+const DEFAULT_EXPOSURE = 1.15;
 
-function paletteSwatch(colorValue: [number, number, number]): string {
-  const [r, g, b] = colorValue.map((channel) => Math.round(channel * 255));
-  return `rgb(${r}, ${g}, ${b})`;
+function paletteSwatch(colorValue: string): string {
+  return colorValue;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function parseClampedNumber(value: string | null, fallback: number, min: number, max: number): number {
+  if (value === null) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
 }
 
 function createFilterableHalfFloatTexture(width: number, height: number, name: string): THREE.DataTexture {
@@ -59,20 +61,27 @@ function createFilterableHalfFloatTexture(width: number, height: number, name: s
   return tex;
 }
 
-function createFilterableByteTexture(width: number, height: number, name: string): THREE.DataTexture {
+function createTerrainDataTexture(buffer: Float32Array, width: number, height: number): THREE.DataTexture {
+  const encoded = new Uint8Array(width * height * 4);
+
+  for (let i = 0; i < width * height; i++) {
+    encoded[i * 4] = clamp(Math.round(buffer[i * 4 + 2]), 0, 255);
+    encoded[i * 4 + 3] = clamp(Math.round(buffer[i * 4 + 3] * 255), 0, 255);
+  }
+
   const tex = new THREE.DataTexture(
-    new Uint8Array(width * height * 4),
+    encoded,
     width,
     height,
     THREE.RGBAFormat,
     THREE.UnsignedByteType,
   );
-  tex.name = name;
+  tex.name = 'terrain-data';
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
@@ -90,16 +99,99 @@ function sphericalToCartesian(azimuthDeg: number, elevationDeg: number, radius: 
   ];
 }
 
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function axialRound(q: number, r: number): [number, number] {
+  const s = -q - r;
+  let rq = Math.round(q);
+  let rr = Math.round(r);
+  let rs = Math.round(s);
+
+  const qDiff = Math.abs(rq - q);
+  const rDiff = Math.abs(rr - r);
+  const sDiff = Math.abs(rs - s);
+
+  if (qDiff > rDiff && qDiff > sDiff) {
+    rq = -rr - rs;
+  } else if (rDiff > sDiff) {
+    rr = -rq - rs;
+  } else {
+    rs = -rq - rr;
+  }
+
+  return [rq, rr];
+}
+
+function sampleTerrainTier(buffer: Float32Array, width: number, height: number, q: number, r: number): number | null {
+  const row = Math.round(r);
+  const col = Math.round(q) + Math.floor(r * 0.5);
+  if (row < 0 || row >= height || col < 0 || col >= width) return null;
+  return buffer[(row * width + col) * 4 + 2] ?? null;
+}
+
+function dominantNeighborOffset(dq: number, dr: number, ds: number): [number, number] {
+  const aq = Math.abs(dq);
+  const ar = Math.abs(dr);
+  const as = Math.abs(ds);
+
+  if (aq >= ar && aq >= as) {
+    return dq >= 0 ? [1, 0] : [-1, 0];
+  }
+
+  if (ar >= as) {
+    return dr >= 0 ? [0, 1] : [0, -1];
+  }
+
+  return ds >= 0 ? [-1, 1] : [1, -1];
+}
+
+function createSteppedTerrainSampler({
+  mapBuffer,
+  width,
+  height,
+}: {
+  mapBuffer: Float32Array;
+  width: number;
+  height: number;
+}) {
+  const sqrt3 = Math.sqrt(3);
+
+  return (worldX: number, worldZ: number) => {
+    const q = ((2 / 3) * worldX) / HexConstants.SIZE;
+    const r = (((sqrt3 / 3) * worldZ) - (worldX / 3)) / HexConstants.SIZE;
+    const [centerQ, centerR] = axialRound(q, r);
+    const dq = q - centerQ;
+    const dr = r - centerR;
+    const ds = -dq - dr;
+    const edgeMetric = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds)) * 2;
+    const rampMask = smoothstep(HexConstants.PLATEAU_FRACTION, 1, edgeMetric);
+
+    const centerTier = sampleTerrainTier(mapBuffer, width, height, centerQ, centerR) ?? 0;
+    const [offsetQ, offsetR] = dominantNeighborOffset(dq, dr, ds);
+    const neighborTier =
+      sampleTerrainTier(mapBuffer, width, height, centerQ + offsetQ, centerR + offsetR) ?? centerTier;
+
+    return THREE.MathUtils.lerp(centerTier, neighborTier, rampMask) * HexConstants.ELEV_SCALE;
+  };
+}
+
 function LightDebugPanel({
   azimuth,
   elevation,
+  exposure,
   onAzimuthChange,
   onElevationChange,
+  onExposureChange,
 }: {
   azimuth: number;
   elevation: number;
+  exposure: number;
   onAzimuthChange: (value: number) => void;
   onElevationChange: (value: number) => void;
+  onExposureChange: (value: number) => void;
 }) {
   return (
     <div
@@ -140,6 +232,22 @@ function LightDebugPanel({
         />
       </label>
 
+      <label style={{ display: 'block', marginTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Exposure</span>
+          <span>{exposure.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={1}
+          max={1.3}
+          step={0.01}
+          value={exposure}
+          onChange={(event) => onExposureChange(Number(event.target.value))}
+          style={{ width: '100%' }}
+        />
+      </label>
+
       <label style={{ display: 'block' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
           <span>Elevation</span>
@@ -159,7 +267,7 @@ function LightDebugPanel({
   );
 }
 
-function PlainsPaletteDebugPanel({
+function TerrainPaletteDebugPanel({
   paletteId,
   onPaletteChange,
 }: {
@@ -186,11 +294,11 @@ function PlainsPaletteDebugPanel({
       }}
     >
       <div style={{ marginBottom: 10, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-        Plains Palette
+        Terrain Palette
       </div>
 
       <div style={{ display: 'grid', gap: 8 }}>
-        {PLAINS_PALETTE_PRESETS.map((preset) => {
+        {TERRAIN_PALETTE_PRESETS.map((preset) => {
           const selected = preset.id === paletteId;
           return (
             <button
@@ -219,7 +327,7 @@ function PlainsPaletteDebugPanel({
                     width: 16,
                     height: 16,
                     borderRadius: 4,
-                    background: paletteSwatch(preset.base),
+                    background: paletteSwatch(preset.terrain.plains),
                     border: '1px solid rgba(0, 0, 0, 0.18)',
                   }}
                 />
@@ -228,7 +336,7 @@ function PlainsPaletteDebugPanel({
                     width: 16,
                     height: 16,
                     borderRadius: 4,
-                    background: paletteSwatch(preset.shadow),
+                    background: paletteSwatch(preset.cliffShadow),
                     border: '1px solid rgba(0, 0, 0, 0.18)',
                   }}
                 />
@@ -241,22 +349,68 @@ function PlainsPaletteDebugPanel({
   );
 }
 
-function WaterPlane({ bounds }: { bounds: WorldBounds }) {
-  const mat = new MeshStandardNodeMaterial();
-  mat.colorNode = color('#31485a');
-  mat.roughnessNode = float(0.24);
-  mat.metalnessNode = float(0.28);
-  mat.envMapIntensity = 0.35;
-  const waterY = HexConstants.WATER_LEVEL * HexConstants.ELEV_SCALE - 0.01;
+function SceneLighting({
+  azimuth,
+  elevation,
+  bounds,
+}: {
+  azimuth: number;
+  elevation: number;
+  bounds: WorldBounds | null;
+}) {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const targetRef = useRef(new THREE.Object3D());
+  const scene = useThree((state) => state.scene);
+  const targetX = bounds?.centerX ?? DEFAULT_CAMERA_TARGET[0];
+  const targetZ = bounds?.centerZ ?? DEFAULT_CAMERA_TARGET[2];
+  const [offsetX, offsetY, offsetZ] = useMemo(
+    () => sphericalToCartesian(azimuth, elevation, 92),
+    [azimuth, elevation],
+  );
+  const worldSpan = bounds ? Math.max(bounds.worldWidth, bounds.worldHeight) : 120;
+  const shadowExtent = Math.min(60, Math.max(42, worldSpan * 0.36));
+
+  useLayoutEffect(() => {
+    const light = lightRef.current;
+    const target = targetRef.current;
+    if (!light) return;
+
+    target.position.set(targetX, 0, targetZ);
+    if (!target.parent) {
+      scene.add(target);
+    }
+
+    light.target = target;
+    target.updateMatrixWorld();
+    light.target.updateMatrixWorld();
+
+    return () => {
+      if (target.parent === scene) {
+        scene.remove(target);
+      }
+    };
+  }, [scene, targetX, targetZ]);
+
   return (
-    <mesh
-      material={mat as unknown as THREE.Material}
-      userData={{ groundPicker: true, waterSurface: true }}
-      rotation={[-Math.PI / 2, 0, 0]}
-      position={[bounds.centerX, waterY, bounds.centerZ]}
-    >
-      <planeGeometry args={[bounds.worldWidth + 20, bounds.worldHeight + 20]} />
-    </mesh>
+    <>
+      <hemisphereLight args={[0xffffff, 0x444466, 1.2]} position={[targetX, 50, targetZ]} />
+      <directionalLight
+        ref={lightRef}
+        color={0xfff4e0}
+        intensity={2.5}
+        position={[targetX + offsetX, offsetY, targetZ + offsetZ]}
+        castShadow
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.008}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+      >
+        <orthographicCamera
+          attach="shadow-camera"
+          args={[-shadowExtent, shadowExtent, shadowExtent, -shadowExtent, 0.5, 150]}
+        />
+      </directionalLight>
+    </>
   );
 }
 
@@ -264,52 +418,40 @@ export default function App() {
   const [mapBuffer, setMapBuffer]       = useState<Float32Array | null>(null);
   const [hexCount,  setHexCount]        = useState<number>(0);
   const [mapDataStore, setMapDataStore] = useState<Record<string, unknown> | null>(null);
-  const [unitStore, setUnitStore]       = useState<unknown[] | null>(null);
-
+  const [unitStore, setUnitStore] = useState<unknown[] | null>(null);
   const [heightmapTexture, setHeightmapTexture] = useState<THREE.Texture | null>(null);
-  const [normalTexture, setNormalTexture]       = useState<THREE.Texture | null>(null);
-  const [splatTexture, setSplatTexture]         = useState<THREE.Texture | null>(null);
-  const [worldBounds, setWorldBounds]           = useState<WorldBounds | null>(null);
+  const [worldBounds, setWorldBounds] = useState<WorldBounds | null>(null);
   const [heightSampler, setHeightSampler] = useState<((worldX: number, worldZ: number) => number) | null>(null);
-  const [hoveredHex, setHoveredHex] = useState<HoveredHex | null>(null);
-  const [lightAzimuth, setLightAzimuth] = useState<number>(16);
-  const [lightElevation, setLightElevation] = useState<number>(48);
-  const [plainsPaletteId, setPlainsPaletteId] = useState<string>(
-    getPlainsPalettePreset(SEARCH_PARAMS.get('plainspalette') ?? DEFAULT_PLAINS_PALETTE_ID).id,
+  const [lightAzimuth, setLightAzimuth] = useState<number>(63);
+  const [lightElevation, setLightElevation] = useState<number>(61);
+  const [toneMappingExposure, setToneMappingExposure] = useState<number>(
+    parseClampedNumber(SEARCH_PARAMS.get('exposure'), DEFAULT_EXPOSURE, 1, 1.3),
+  );
+  const [terrainPaletteId, setTerrainPaletteId] = useState<string>(
+    getTerrainPalettePreset(SEARCH_PARAMS.get('plainspalette') ?? DEFAULT_TERRAIN_PALETTE_ID).id,
   );
 
-  const [biomeNormalArray] = useState(() => createBiomeNormalArray());
-  const [biomeAlbedoArray] = useState(() => createBiomeAlbedoArray());
-  const plainsPalette = useMemo(
-    () => getPlainsPalettePreset(plainsPaletteId),
-    [plainsPaletteId],
+  const terrainPalette = useMemo<TerrainPalettePreset>(
+    () => getTerrainPalettePreset(terrainPaletteId),
+    [terrainPaletteId],
   );
 
-  const rendererRef       = useRef<WebGPURenderer | null>(null);
-  const terrainBakedRef   = useRef(false);
-  const mapParamsRef      = useRef<{ buffer: Float32Array; width: number; height: number } | null>(null);
+  const rendererRef = useRef<WebGPURenderer | null>(null);
+  const terrainBakedRef = useRef(false);
+  const mapParamsRef = useRef<{ buffer: Float32Array; width: number; height: number } | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    params.set('plainspalette', plainsPaletteId);
+    params.set('plainspalette', terrainPaletteId);
+    params.set('exposure', toneMappingExposure.toFixed(2));
     const query = params.toString();
     window.history.replaceState({}, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
-  }, [plainsPaletteId]);
+  }, [terrainPaletteId, toneMappingExposure]);
 
-  const handleHoverHexChange = useCallback((coord: HoveredHex | null) => {
-    if (
-      !coord ||
-      !mapDataStore ||
-      !Object.prototype.hasOwnProperty.call(mapDataStore, `${coord.q},${coord.r}`)
-    ) {
-      setHoveredHex(null);
-      return;
-    }
-
-    setHoveredHex((prev) => (
-      prev && prev.q === coord.q && prev.r === coord.r ? prev : coord
-    ));
-  }, [mapDataStore]);
+  useEffect(() => {
+    if (!rendererRef.current) return;
+    rendererRef.current.toneMappingExposure = toneMappingExposure;
+  }, [toneMappingExposure]);
 
   const bakeTerrainResources = useCallback(async () => {
     if (terrainBakedRef.current || !rendererRef.current || !mapParamsRef.current) return;
@@ -323,43 +465,22 @@ export default function App() {
       const { storeTexture: heightTex, computeNode: heightNode } = createHeightmapComputeBinding(terrainTex, width, height);
       await renderer.computeAsync(heightNode);
 
-      const { storeTexture: normalTex, computeNode: normalNode } = createNormalMapComputeBinding(heightTex as any);
-      const { storeTexture: splatTex, computeNode: splatNode } = createSplatComputeBinding(buffer, width, height);
-      await renderer.computeAsync(normalNode);
-      await renderer.computeAsync(splatNode);
-
       const heightImage = heightTex.image as { width: number; height: number };
-      const normalImage = normalTex.image as { width: number; height: number };
       const sampledHeightTex = createFilterableHalfFloatTexture(
         heightImage.width,
         heightImage.height,
         'terrain-height-sampled',
       );
-      const sampledNormalTex = createFilterableHalfFloatTexture(
-        normalImage.width,
-        normalImage.height,
-        'terrain-normal-sampled',
-      );
-      const sampledSplatTex = createFilterableByteTexture(
-        256,
-        256,
-        'terrain-splat-sampled',
-      );
       renderer.initTexture(sampledHeightTex);
-      renderer.initTexture(sampledNormalTex);
-      renderer.initTexture(sampledSplatTex);
       renderer.copyTextureToTexture(heightTex, sampledHeightTex);
-      renderer.copyTextureToTexture(normalTex, sampledNormalTex);
-      renderer.copyTextureToTexture(splatTex, sampledSplatTex);
 
       const bounds = computeWorldBounds(width, height);
       const sampler = createSteppedTerrainSampler({ mapBuffer: buffer, width, height });
 
       setHeightmapTexture(sampledHeightTex);
-      setNormalTexture(sampledNormalTex);
-      setSplatTexture(sampledSplatTex);
       setWorldBounds(bounds);
       setHeightSampler(() => sampler);
+      terrainTex.dispose();
 
       console.log('[Engine] Stepped rug resources baked.');
     } catch (err) {
@@ -375,15 +496,14 @@ export default function App() {
         console.log('[Engine] INIT_MAP:', data.width, '×', data.height);
         const { width, height, mapData, units } = data;
         const generatedBuffer = generateMapBuffer(width, height, mapData);
+        const bounds = computeWorldBounds(width, height);
         terrainBakedRef.current = false;
         setHeightmapTexture(null);
-        setNormalTexture(null);
-        setSplatTexture(null);
-        setWorldBounds(null);
-        setHoveredHex(null);
         setMapBuffer(generatedBuffer);
         mapParamsRef.current = { buffer: generatedBuffer, width, height };
         setHexCount(width * height);
+        setWorldBounds(bounds);
+        setHeightSampler(() => createSteppedTerrainSampler({ mapBuffer: generatedBuffer, width, height }));
         setMapDataStore(mapData as Record<string, unknown>);
         setUnitStore(units as unknown[]);
         bakeTerrainResources();
@@ -462,8 +582,9 @@ export default function App() {
     return () => window.removeEventListener('message', handler);
   }, [bakeTerrainResources]);
 
-  const rugReady = !!(heightmapTexture && normalTexture && splatTexture && worldBounds);
-  const [lightX, lightY, lightZ] = sphericalToCartesian(lightAzimuth, lightElevation, 132);
+  const cameraTarget = worldBounds
+    ? ([worldBounds.centerX, 0, worldBounds.centerZ] as [number, number, number])
+    : DEFAULT_CAMERA_TARGET;
 
   return (
     <div style={{ width: '100vw', height: '100vh', background: '#0a0a0a' }}>
@@ -471,14 +592,16 @@ export default function App() {
         <LightDebugPanel
           azimuth={lightAzimuth}
           elevation={lightElevation}
+          exposure={toneMappingExposure}
           onAzimuthChange={setLightAzimuth}
           onElevationChange={setLightElevation}
+          onExposureChange={setToneMappingExposure}
         />
       )}
-      {SHOW_PLAINS_PALETTE_DEBUG && (
-        <PlainsPaletteDebugPanel
-          paletteId={plainsPaletteId}
-          onPaletteChange={setPlainsPaletteId}
+      {SHOW_TERRAIN_PALETTE_DEBUG && (
+        <TerrainPaletteDebugPanel
+          paletteId={terrainPaletteId}
+          onPaletteChange={setTerrainPaletteId}
         />
       )}
       <Canvas
@@ -489,7 +612,7 @@ export default function App() {
           });
           await renderer.init();
           renderer.toneMapping = ACESFilmicToneMapping;
-          renderer.toneMappingExposure = .5;
+          renderer.toneMappingExposure = toneMappingExposure;
           renderer.outputColorSpace = SRGBColorSpace;
           rendererRef.current = renderer;
           bakeTerrainResources();
@@ -499,51 +622,16 @@ export default function App() {
         shadows
         style={{ width: '100%', height: '100%' }}
       >
-        <ambientLight intensity={0.24} />
-        <directionalLight
-          position={[lightX, lightY, lightZ]}
-          intensity={1.75}
-          castShadow
-          shadow-bias={-0.002}
-          shadow-normalBias={0.02}
-          shadow-mapSize-width={4096}
-          shadow-mapSize-height={4096}
-        >
-          <orthographicCamera attach="shadow-camera" args={[-150, 150, 150, -150, 0.1, 500]} />
-        </directionalLight>
+        <SceneLighting azimuth={lightAzimuth} elevation={lightElevation} bounds={worldBounds} />
+        <InputManager />
 
-        <Environment preset="sunset" />
-        <InputManager onHoverHexChange={handleHoverHexChange} />
-
-        {rugReady && (
-          <TerrainRug
-            heightmapTexture={heightmapTexture!}
-            normalTexture={normalTexture!}
-            splatTexture={splatTexture!}
-            biomeNormalArray={biomeNormalArray}
-            biomeAlbedoArray={biomeAlbedoArray}
-            bounds={worldBounds!}
-            plainsPalette={plainsPalette}
-            showGrid={SHOW_TERRAIN_GRID}
-          />
-        )}
-
-        {rugReady && <WaterPlane bounds={worldBounds!} />}
-        {rugReady && hoveredHex && (
-          <HoverHexOverlay
-            coord={hoveredHex}
-            heightSampler={heightSampler ?? undefined}
-          />
-        )}
-
-        {SHOW_DEBUG_INSTANCED && mapBuffer && (
+        {mapBuffer && (
           <TileGrid
             mapBuffer={mapBuffer}
             count={hexCount}
             heightmapTexture={heightmapTexture}
-            normalTexture={normalTexture}
-            splatTexture={splatTexture}
-            biomeNormalArray={biomeNormalArray}
+            terrainPalette={terrainPalette}
+            showGrid={SHOW_TERRAIN_GRID}
           />
         )}
 
@@ -553,9 +641,16 @@ export default function App() {
             {SHOW_SPLINE_DEBUG && <SplineManager mapData={mapDataStore} worldScale={1.0} />}
           </>
         )}
-        {unitStore && <UnitManager units={unitStore as never[]} worldScale={1.0} />}
+        {unitStore && (
+          <UnitManager
+            units={unitStore as never[]}
+            worldScale={1.0}
+            heightSampler={heightSampler ?? undefined}
+            terrainPalette={terrainPalette}
+          />
+        )}
 
-        <OrbitControls makeDefault target={[24, 0, 83]} />
+        <OrbitControls makeDefault target={cameraTarget} />
       </Canvas>
     </div>
   );

@@ -18,7 +18,10 @@
     /* Workspace aliases */
     "paths": {
       "@civ/types": ["../../packages/types/src/index.ts"],
-      "@civ/math": ["../../packages/math/src/index.ts"]
+      "@civ/math": ["../../packages/math/src/index.ts"],
+      "@civ/logic": ["../../packages/logic/src/index.ts"],
+      "@civ/protocol": ["../../packages/protocol/src/index.ts"],
+      "@civ/assets": ["../../packages/assets/src/index.ts"]
     },
 
     /* Linting */

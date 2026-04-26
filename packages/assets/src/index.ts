@@ -14,3 +14,5 @@ export const AssetManifest = {
     NOISE: "/assets/textures/noise.png",
   }
 };
+
+export * from "./terrainPalette";
