@@ -6,8 +6,8 @@
  * Actions MUST NOT import or call this directly.
  */
 
-import type { GameState, City } from "../types";
-import { getActivePlayer } from "../types";
+import type { GameState, City } from "../../types";
+import { getActivePlayer } from "../../types";
 
 export function runGrowthSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);

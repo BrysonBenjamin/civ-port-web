@@ -16,6 +16,9 @@ packages/
   logic/      — Pure TS game engine: state, actions, systems, helpers
   assets/     — Terrain palettes, asset manifests (no browser APIs)
   protocol/   — IPC message types between portal and engine iframes
+docs/
+  adr/        — Architecture Decision Records (7 ADRs, see docs/adr/README.md)
+  architecture/ — Pipeline, buffer spec, and IPC protocol docs
 ```
 
 ## Commands
@@ -33,7 +36,7 @@ cd apps/portal && pnpm dev     # start portal (Next.js, port 3000)
 cd apps/portal && pnpm build   # build: next build 2>&1 | tail -30
 ```
 
-There are no tests currently — the `__tests__/` directories are planned but not yet created.
+There are no tests currently — `packages/logic/tests/` is planned (see `packages/logic/tests/README.md`).
 
 ## Architecture
 
@@ -41,33 +44,63 @@ There are no tests currently — the `__tests__/` directories are planned but no
 
 The portal (`apps/portal`) is the Next.js shell. The engine (`apps/engine`) is a separate Vite/WebGPU renderer embedded as an iframe or standalone page. Communication between the two happens via `window.postMessage` using the `IpcMessage` union type from `@civ/protocol`. The portal sends `INIT_MAP` with map data and units; the engine sends back `HEX_CLICKED` events.
 
+Full IPC spec: `docs/architecture/ipc-protocol.md`
+
 ### Game Logic (`packages/logic`)
 
 The engine is a **pure TypeScript, headless state machine** with no React, no browser APIs, and no `Math.random()`.
 
-- **Entry point**: `produceNextState(state, command) => GameState` in `stateManager.ts`
-- **`END_TURN`** is a meta-action handled directly by `stateManager.ts` — it runs `runSystems()` and advances the turn counter
-- **All other commands** are routed through `ActionRegistry` in `core/registry.ts`. Each action has `validate()` (pure check, no mutation) and `perform()` (returns new state via spread)
-- **Systems pipeline** (`core/systemRunner.ts`): `runProductionSystem → runGrowthSystem → runHealingSystem`, run at end-of-turn only. Actions must never call systems directly.
-- **PRNG**: `helpers/prng.ts` — `Math.random()` is forbidden inside `packages/logic`. Thread `nextSeed` through `GameState.randomSeed`.
+- **Entry point**: `produceNextState(state, command) => GameState` in `state/store.ts`
+- **`END_TURN`** is a meta-action handled directly by `state/store.ts` — it runs `runSystems()` and advances the turn counter
+- **All other commands** are routed through `ActionRegistry` in `actions/registry.ts`. Each action has `validate()` (pure check, no mutation) and `perform()` (returns new state via spread)
+- **Systems pipeline** (`systems/pipeline.ts`): `runProductionSystem → runGrowthSystem → runHealingSystem`, run at end-of-turn only. Actions must never call systems directly.
+- **PRNG**: `utils/prng.ts` — `Math.random()` is forbidden inside `packages/logic`. Thread `nextSeed` through `GameState.randomSeed`.
 - **Immutability**: All state transitions use spread operators. Never mutate the previous state.
 
-### Adding a New Action
+Full pipeline doc: `docs/architecture/action-system-pipeline.md`
 
-1. Create `packages/logic/src/<category>/MyAction.ts` implementing `GameAction<MyCommand>`
-2. Add the `Command` variant to `packages/logic/src/types.ts`
-3. Register in `packages/logic/src/core/registry.ts`
+#### `packages/logic` File Layout
 
-### Adding a New System
+```
+packages/logic/src/
+├── index.ts              ← public barrel (single import surface for consumers)
+├── types.ts              ← all 6 GDS layers: World/Entity/Player/Meta/Command/Action
+├── actions/
+│   ├── registry.ts       ← ActionRegistry: command string → GameAction handler
+│   └── handlers/         ← one file per player-controlled mechanic
+│       ├── move.ts, attack.ts, foundCity.ts, buildImprovement.ts
+│       ├── addTag.ts, setGlobalModifier.ts
+├── systems/
+│   ├── pipeline.ts       ← SYSTEM_PIPELINE runner (add new systems here)
+│   ├── healingSystem.ts
+│   └── economy/
+│       ├── productionSystem.ts, growthSystem.ts
+├── state/
+│   ├── store.ts          ← produceNextState (rigid — do not add inline logic)
+│   ├── gameLoop.ts       ← tick() API surface
+│   └── initial.ts        ← stub (migration from portal planned)
+├── modifiers/index.ts    ← scaffold: Civ6-style Effect/Requirement engine
+├── constants/index.ts    ← game balance values (move costs, XP, thresholds)
+└── utils/
+    ├── hexMath.ts, prng.ts, economyMath.ts
+```
 
-1. Create `packages/logic/src/<category>/mySystem.ts` exporting `(state: GameState) => GameState`
-2. Add to `SYSTEM_PIPELINE` in `packages/logic/src/core/systemRunner.ts`
+#### Adding a New Action
+
+1. Add the `Command` variant to `packages/logic/src/types.ts`
+2. Create `packages/logic/src/actions/handlers/MyAction.ts` implementing `GameAction<MyCommand>`
+3. Register in `packages/logic/src/actions/registry.ts`
+
+#### Adding a New System
+
+1. Create `packages/logic/src/systems/mySystem.ts` exporting `(state: GameState) => GameState`
+2. Add to `SYSTEM_PIPELINE` in `packages/logic/src/systems/pipeline.ts`
 
 ### Zustand Store (`apps/portal/src/store/useGameStore.ts`)
 
 The portal bridges the pure engine to React via a Zustand store that holds `GameState`, `selectedUnitId`, and exposes `dispatch(command)` → calls `produceNextState`. The store also contains the map generator (`generateHexMap`) and `createInitialState`.
 
-Note: `apps/portal/src/store/gameStore.ts` is a second, older store for a camera/entity system (`useGameStore` from `@/game/camera/types`). The active logic-driven store is `useGameStore.ts`.
+Note: `apps/portal/src/store/gameStore.ts` is a second, older store for a camera/entity system. The active logic-driven store is `useGameStore.ts`. Never put game logic in the camera store.
 
 ### Engine Renderer (`apps/engine`)
 
@@ -78,13 +111,26 @@ Note: `apps/portal/src/store/gameStore.ts` is a second, older store for a camera
 - The engine runs standalone (generates its own mock map) when `window.top === window.self`
 - Debug panels are toggled via URL params: `?lightdebug`, `?terraingrid`, `?splines`
 
+Full buffer spec: `docs/architecture/buffer-specification.md`
+
 ### Hex Coordinate System
 
-All code uses **flat-top axial coordinates** (`q, r`). The `HexId` string format is `"q,r"`. Functions `hexKey()` and `parseHexKey()` convert between them. World-space projection: `x = 1.5 * q * SIZE`, `z = sqrt(3) * (r + q/2) * SIZE`. The shared math lives in both `@civ/math` (world/rendering) and `@civ/logic`'s `helpers/hexMath.ts` (game logic).
+All code uses **flat-top axial coordinates** (`q, r`). The `HexId` string format is `"q,r"`. Functions `hexKey()` and `parseHexKey()` convert between them. World-space projection: `x = 1.5 * q * SIZE`, `z = sqrt(3) * (r + q/2) * SIZE`. The shared math lives in both `@civ/math` (world/rendering) and `@civ/logic`'s `utils/hexMath.ts` (game logic).
 
 ### AI / Vibe Console
 
 `apps/portal/src/app/api/ai/route.ts` is a stub API route. `src/lib/ai/config.ts` contains the system prompt and model config (`gpt-4o-mini`). The real Vercel AI SDK integration (streaming via `streamText`) is commented out pending an `OPENAI_API_KEY` env var.
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| `docs/adr/README.md` | ADR index (7 architecture decision records) |
+| `docs/architecture/action-system-pipeline.md` | Full Command → GameState flow diagram |
+| `docs/architecture/buffer-specification.md` | Float32Array GPU buffer format |
+| `docs/architecture/ipc-protocol.md` | Portal↔Engine postMessage protocol |
+| `packages/logic/docs/logic-roadmap.md` | Planned migrations and future actions/systems |
+| `packages/logic/tests/README.md` | Test strategy and planned coverage |
 
 ## Naming Conventions
 

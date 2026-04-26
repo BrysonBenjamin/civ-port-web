@@ -18,7 +18,7 @@ export interface PRNGResult {
 
 /**
  * Generate the next pseudo-random number from a seed.
- * 
+ *
  * Usage:
  * ```ts
  * const { value, nextSeed } = nextRandom(state.randomSeed);

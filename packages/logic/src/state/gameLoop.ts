@@ -10,12 +10,12 @@
  * Create a new System file in /systems/ instead.
  */
 
-import type { GameState } from "./types";
-import { runSystems } from "./core/systemRunner";
+import type { GameState } from "../types";
+import { runSystems } from "../systems/pipeline";
 
 /**
  * Run all end-of-turn systems.
- * Called by stateManager.endTurn() — do not call from actions.
+ * Called by state/store.ts endTurn() — do not call from actions.
  */
 export function tick(state: GameState): GameState {
   return runSystems(state);

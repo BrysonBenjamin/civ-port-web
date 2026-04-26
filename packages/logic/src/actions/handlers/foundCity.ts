@@ -1,13 +1,13 @@
 /**
- * @file src/engine/actions/foundCity.ts
+ * @file src/actions/handlers/foundCity.ts
  * @description Player Action: Convert a SETTLER unit into a new City.
  *
  * LLM INSTRUCTIONS: Use HexMath.hexNeighbours for territory calculation.
  */
 
-import type { GameAction, FoundCityCommand, City, HexId } from "../types";
-import { getActivePlayer } from "../types";
-import { HexMath } from "../helpers";
+import type { GameAction, FoundCityCommand, City, HexId } from "../../types";
+import { getActivePlayer } from "../../types";
+import { HexMath } from "../../utils";
 
 let cityCounter = 0;
 
