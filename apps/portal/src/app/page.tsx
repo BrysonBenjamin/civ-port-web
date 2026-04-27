@@ -28,7 +28,7 @@ export default function Home() {
         <div className="relative group">
           <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl blur opacity-25 group-hover:opacity-75 transition duration-500 group-hover:duration-200"></div>
           <a 
-            href="http://localhost:5173"
+            href={process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173"}
             className="relative inline-flex items-center gap-4 px-10 py-5 bg-slate-50 text-slate-950 rounded-2xl font-bold text-[1.1rem] hover:bg-white transition-all hover:scale-[1.02] active:scale-95 shadow-xl"
           >
             <Gamepad2 className="w-7 h-7 transition-transform group-hover:-rotate-12 text-blue-600" />

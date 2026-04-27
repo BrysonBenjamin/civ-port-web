@@ -43,3 +43,21 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 ### [2026-04-27] `/docs/management/` Governance System — Initialization
 **Decision:** Created `CLAUDE.md` (agent constitution), `MANIFEST.md` (project state + debt), `TASKS.md` (action ledger), and `AUDIT_LOG.md` (this file) under `/docs/management/`.
 **Reasoning:** Project had no centralized place for technical debt tracking, task priority, or micro-decision history. ADR files capture architectural decisions but not evolving project state or short-cycle task management. Pre-populated from a codebase scan to ensure immediate accuracy rather than starting from a blank template.
+
+---
+
+### [2026-04-27] Sprints 1.1–1.3 — Test Harness + Three Combat Mechanics
+**Decision:** Added Vitest to `packages/logic`, wrote 45 tests across placeDistrict (11), adjacency yield solver (19), and layered unit stacking (15).
+**Reasoning:** D-008 (zero tests) was the highest-priority critical gap — a pure deterministic state machine with no tests cannot be safely extended or refactored. Three sprints delivered the mechanics that most needed validation: spatial placement invariants, mathematical yield aggregation, and the triple-state invariant for unit position.
+
+---
+
+### [2026-04-27] T-002 — Replace Hardcoded Engine URL
+**Decision:** Changed `href="http://localhost:5173"` in `apps/portal/src/app/page.tsx` to `href={process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173"}`.
+**Reasoning:** Hardcoded localhost URL made every non-local deployment silently broken. Using `NEXT_PUBLIC_ENGINE_URL` with a local fallback is the minimal change that unblocks deployment without requiring any config in development.
+
+---
+
+### [2026-04-27] T-003 — Create `.env.example`
+**Decision:** Created `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` with inline comments explaining where each is consumed.
+**Reasoning:** New developers and CI environments need a machine-readable list of required env vars. `.env.example` is the conventional location; it can be safely committed because it contains no secrets.
