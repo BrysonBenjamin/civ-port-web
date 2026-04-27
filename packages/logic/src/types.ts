@@ -289,3 +289,17 @@ export interface GameAction<P extends { readonly type: string }> {
   readonly validate: (state: GameState, params: P) => ValidationResult;
   readonly perform: (state: GameState, params: P) => GameState;
 }
+
+// ─── 7. ADJACENCY SOLVER TYPES ───────────────────────────────────────────────
+// Defined in types/adjacency.ts (standalone, imports only from @civ/types).
+// Re-exported here so that consumers importing from "@civ/logic" or
+// from "../types" in action/system handlers get everything in one place.
+
+export type {
+  YieldMap,
+  AdjacencyTier,
+  AdjacencyCondition,
+  AdjacencyRule,
+  AdjacencyDictionary,
+} from "./types/adjacency";
+export { TIER_MULTIPLIER } from "./types/adjacency";
