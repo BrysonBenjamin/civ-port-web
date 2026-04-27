@@ -27,4 +27,10 @@ export type GameEvent =
       readonly type:       "COMBAT_WON";
       readonly playerId:   string;
       readonly unitTypeId: string;     // the winning unit's type
+    }
+  | {
+      readonly type:       "CITY_FLIPPED";
+      readonly playerId:   string;     // former owner (player who lost the city)
+      readonly toPlayerId: string;     // new owner (FREE_CITIES_PLAYER_ID or conqueror)
+      readonly cityId:     string;
     };

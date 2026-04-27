@@ -34,3 +34,17 @@ export {
   IMPROVEMENT_RESOURCE_OUTPUT,
   UNIT_RESOURCE_MAINTENANCE,
 } from "./constants";
+// Loyalty Gradient (ADR-017)
+export { calculateLoyaltyPressure } from "./systems/loyalty/calculateLoyaltyPressure";
+export type { LoyaltyPressureResult } from "./systems/loyalty/calculateLoyaltyPressure";
+export { runLoyaltySystem } from "./systems/loyalty/loyaltySystem";
+export {
+  FREE_CITIES_PLAYER_ID,
+  LOYALTY_INFLUENCE_RADIUS,
+  LOYALTY_DECAY_PER_TILE,
+  LOYALTY_DELTA_CAP,
+  LOYALTY_DEFAULT,
+  LOYALTY_MAX,
+  LOYALTY_MIN,
+} from "./constants";
+export { STAT_LOYALTY_PRESSURE, STAT_LOYALTY } from "./modifiers/types";

@@ -201,6 +201,10 @@ export interface City {
   readonly territory: HexId[];
   readonly buildings: BuildingId[];
   readonly districtIds: readonly string[];
+  // ── Loyalty (ADR-017) — optional for backwards-compatibility ───────────────
+  // Absent loyaltyScore ≡ 100 (full loyalty). loyaltyTrend is informational only.
+  readonly loyaltyScore?: number;   // 0–100
+  readonly loyaltyTrend?: number;   // last-turn net delta (written by loyaltySystem)
 }
 
 // ─── 2b. STRATEGIC RESOURCES ─────────────────────────────────────────────────

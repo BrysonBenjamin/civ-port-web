@@ -19,6 +19,11 @@ export const STAT_DATA            = "data";
 export const STAT_CREDITS         = "credits";
 export const STAT_COMBAT_STRENGTH = "combat_strength";
 export const STAT_MOVEMENT        = "movement";
+// ── Loyalty (ADR-017) ──────────────────────────────────────────────────────
+/** Scales the pressure a SOURCE city broadcasts to surrounding hexes. */
+export const STAT_LOYALTY_PRESSURE = "loyalty_pressure";
+/** Per-turn loyalty bonus applied to a TARGET city (e.g. from a Governor). */
+export const STAT_LOYALTY          = "loyalty";
 
 // ─── Effect ───────────────────────────────────────────────────────────────────
 //

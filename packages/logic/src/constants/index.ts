@@ -66,6 +66,27 @@ export const UNIT_RESOURCE_MAINTENANCE: Record<string, string> = {
   requires_horses: "horses",
 } as const;
 
+// ─── Loyalty Gradient (ADR-017) ──────────────────────────────────────────────
+
+/** Player ID assigned to cities that rebel; never a real Player record. */
+export const FREE_CITIES_PLAYER_ID = "FREE_CITIES";
+
+/** Maximum influence radius (in hex tiles) that a city broadcasts pressure. */
+export const LOYALTY_INFLUENCE_RADIUS = 9;
+
+/** Pressure decay per tile distance: 10 % reduction per tile. */
+export const LOYALTY_DECAY_PER_TILE = 0.1;
+
+/** Maximum absolute loyalty change per turn (applied after pressure + bonus). */
+export const LOYALTY_DELTA_CAP = 20;
+
+/** Default loyalty for cities that predate ADR-017 (absent loyaltyScore). */
+export const LOYALTY_DEFAULT = 100;
+
+/** Hard bounds for the loyalty score. */
+export const LOYALTY_MAX = 100;
+export const LOYALTY_MIN = 0;
+
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;
