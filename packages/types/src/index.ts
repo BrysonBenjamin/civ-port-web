@@ -1,7 +1,7 @@
 export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
 export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "ocean" | "snow";
-export type TerrainFeature = "none" | "woods" | "rainforest" | "marsh" | "mountains" | "hills" | "reef";
+export type TerrainFeature = "none" | "woods" | "rainforest" | "marsh" | "mountains" | "hills" | "reef" | "geothermal_fissure";
 
 export interface YieldModifier {
   readonly matter: number;

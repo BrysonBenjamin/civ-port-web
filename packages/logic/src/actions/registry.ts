@@ -18,6 +18,7 @@ import { AttackAction } from "./handlers/attack";
 import { BuildImprovementAction } from "./handlers/buildImprovement";
 import { AddTagAction } from "./handlers/addTag";
 import { SetGlobalModifierAction } from "./handlers/setGlobalModifier";
+import { PlaceDistrictAction } from "./handlers/placeDistrict";
 
 /**
  * The Action Registry.
@@ -34,6 +35,7 @@ const registry: Record<string, GameAction<any>> = {
   BUILD_IMPROVEMENT: BuildImprovementAction,
   ADD_TAG: AddTagAction,
   SET_GLOBAL_MODIFIER: SetGlobalModifierAction,
+  PLACE_DISTRICT: PlaceDistrictAction,
 };
 
 /** Look up a registered action by command type. Returns undefined for END_TURN. */

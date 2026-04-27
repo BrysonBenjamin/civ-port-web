@@ -227,6 +227,7 @@ function createInitialState(): GameState {
     map,
     units,
     cities: [],
+    districts: [],
     mapSize: { width: mapWidth, height: mapHeight },
     actionHistory: [],
     globalModifiers: {},
