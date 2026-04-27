@@ -136,6 +136,7 @@ function createInitialState(): GameState {
       diplomaticRelations: { p2: 0 },
       unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
       activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
+      unlockedEurekas: [],
     },
     {
       player_id: "p2",
@@ -148,6 +149,7 @@ function createInitialState(): GameState {
       diplomaticRelations: { p1: 0 },
       unlockedCards: [],
       activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
+      unlockedEurekas: [],
     },
   ];
 

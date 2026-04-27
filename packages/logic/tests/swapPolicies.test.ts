@@ -57,6 +57,7 @@ function makePlayer(id: string, overrides: Partial<Player> = {}): Player {
       "DIPLOMATIC_LEAGUE",
     ],
     activeGovernment: gov,
+    unlockedEurekas: [],
     ...overrides,
   };
 }

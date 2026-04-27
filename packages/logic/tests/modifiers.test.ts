@@ -44,6 +44,7 @@ function makePlayer(id: string): Player {
     diplomaticRelations: {},
     unlockedCards: [],
     activeGovernment: null,
+    unlockedEurekas: [],
   };
 }
 

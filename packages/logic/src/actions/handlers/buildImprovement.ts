@@ -7,10 +7,12 @@
 
 import type { GameAction, BuildImprovementCommand, Improvement, YieldModifier, ImprovementType } from "../../types";
 import { ZERO_YIELD, getActivePlayer } from "../../types";
+import { dispatch } from "../../events/bus";
 
 const IMPROVEMENT_YIELDS: Record<ImprovementType, YieldModifier> = {
   farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
   mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
+  quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
   solar_array:  { matter: 0, energy: 3, data: 0, credits: 0 },
   data_hub:     { matter: 0, energy: 0, data: 3, credits: 0 },
   trading_post: { matter: 0, energy: 0, data: 0, credits: 3 },
@@ -56,7 +58,7 @@ export const BuildImprovementAction: GameAction<BuildImprovementCommand> = {
       credits: tile.yields.credits + improvementYields.credits,
     };
 
-    return {
+    const newState = {
       ...state,
       map: {
         ...state.map,
@@ -64,5 +66,16 @@ export const BuildImprovementAction: GameAction<BuildImprovementCommand> = {
       },
       log: [...state.log, `${params.improvement_type} built at ${params.hex_id}.`],
     };
+
+    // Fire TILE_IMPROVED so the Eureka system (and any future listeners) can react.
+    return dispatch(
+      {
+        type:            "TILE_IMPROVED",
+        playerId:        getActivePlayer(state).player_id,
+        improvementType: params.improvement_type,
+        hexId:           params.hex_id,
+      },
+      newState,
+    );
   },
 };

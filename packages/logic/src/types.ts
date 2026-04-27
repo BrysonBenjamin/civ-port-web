@@ -76,6 +76,7 @@ export const ZERO_YIELD: YieldModifier = { matter: 0, energy: 0, data: 0, credit
 export type ImprovementType =
   | "farm"
   | "mine"
+  | "quarry"
   | "solar_array"
   | "data_hub"
   | "trading_post";
@@ -214,6 +215,8 @@ export interface Player {
   // ── Government / Policy (ADR-012) ──────────────────────────────────────────
   readonly unlockedCards:    readonly string[];         // card IDs available to slot
   readonly activeGovernment: ActiveGovernment | null;  // null until first government chosen
+  // ── Progression / Eurekas (ADR-013) ────────────────────────────────────────
+  readonly unlockedEurekas:  readonly string[];         // IDs of awarded Eureka boosts
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
