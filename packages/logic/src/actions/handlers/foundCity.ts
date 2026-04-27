@@ -5,7 +5,7 @@
  * LLM INSTRUCTIONS: Use HexMath.hexNeighbours for territory calculation.
  */
 
-import type { GameAction, FoundCityCommand, City, HexId } from "../../types";
+import type { GameAction, FoundCityCommand, City, District, HexId } from "../../types";
 import { getActivePlayer } from "../../types";
 import { HexMath } from "../../utils";
 
@@ -44,6 +44,8 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
     );
     const territory: HexId[] = [unit.position, ...neighbourIds];
 
+    const cityCenterDistrictId = `${cityId}:CITY_CENTER:${unit.position}`;
+
     const newCity: City = {
       city_id: cityId,
       name: params.city_name,
@@ -53,6 +55,14 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
       production_queue: [],
       territory,
       buildings: [],
+      districtIds: [cityCenterDistrictId],
+    };
+
+    const cityCenterDistrict: District = {
+      district_id: cityCenterDistrictId,
+      city_id: cityId,
+      type: "CITY_CENTER",
+      hex_id: unit.position,
     };
 
     const updatedUnits = state.units.filter((_, i) => i !== unitIdx);
@@ -76,6 +86,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
       ...state,
       units: updatedUnits,
       cities: [...state.cities, newCity],
+      districts: [...state.districts, cityCenterDistrict],
       map: updatedMap,
       log: [
         ...state.log,

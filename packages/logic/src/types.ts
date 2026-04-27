@@ -104,6 +104,25 @@ export const UNIT_TEMPLATES: Record<string, UnitTemplate> = {
   SCOUT:   { type_id: "SCOUT",   max_health: 60, base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
 };
 
+// ── Districts ────────────────────────────────────────────────────────────────
+
+export type DistrictType =
+  | "CITY_CENTER"
+  | "CAMPUS"
+  | "ENCAMPMENT"
+  | "COMMERCIAL_HUB"
+  | "HARBOR"
+  | "AQUEDUCT"
+  | "HOLY_SITE"
+  | "INDUSTRIAL_ZONE";
+
+export interface District {
+  readonly district_id: string;  // deterministic: "${cityId}:${districtType}:${hexId}"
+  readonly city_id: string;
+  readonly type: DistrictType;
+  readonly hex_id: HexId;
+}
+
 // ── Cities ───────────────────────────────────────────────────────────────────
 
 export type BuildingId = string;
@@ -124,6 +143,7 @@ export interface City {
   readonly production_queue: ProductionQueueItem[];
   readonly territory: HexId[];
   readonly buildings: BuildingId[];
+  readonly districtIds: readonly string[];
 }
 
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
@@ -166,6 +186,7 @@ export interface GameState {
   readonly map: Record<HexId, Tile>;
   readonly units: Unit[];
   readonly cities: City[];
+  readonly districts: readonly District[];
   readonly mapSize: { width: number; height: number };
   readonly actionHistory: ActionRecord[];
   readonly globalModifiers: Record<string, boolean | number>;
@@ -224,6 +245,14 @@ export interface SetGlobalModifierCommand {
   readonly value: boolean | number;
 }
 
+export interface PlaceDistrictCommand {
+  readonly type: "PLACE_DISTRICT";
+  readonly playerId: string;
+  readonly cityId: string;
+  readonly districtType: DistrictType;
+  readonly targetHex: HexCoordinate;
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -231,7 +260,8 @@ export type Command =
   | EndTurnCommand
   | BuildImprovementCommand
   | AddTagCommand
-  | SetGlobalModifierCommand;
+  | SetGlobalModifierCommand
+  | PlaceDistrictCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 
