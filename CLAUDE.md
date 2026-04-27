@@ -17,8 +17,9 @@ packages/
   assets/     — Terrain palettes, asset manifests (no browser APIs)
   protocol/   — IPC message types between portal and engine iframes
 docs/
-  adr/        — Architecture Decision Records (7 ADRs, see docs/adr/README.md)
+  adr/          — Architecture Decision Records (7 ADRs, see docs/adr/README.md)
   architecture/ — Pipeline, buffer spec, and IPC protocol docs
+  management/   — Project governance: CLAUDE.md (agent constitution), MANIFEST.md, TASKS.md, AUDIT_LOG.md
 ```
 
 ## Commands
@@ -131,6 +132,9 @@ All code uses **flat-top axial coordinates** (`q, r`). The `HexId` string format
 | `docs/architecture/ipc-protocol.md` | Portal↔Engine postMessage protocol |
 | `packages/logic/docs/logic-roadmap.md` | Planned migrations and future actions/systems |
 | `packages/logic/tests/README.md` | Test strategy and planned coverage |
+| `docs/management/MANIFEST.md` | Live project state: architecture summary, scaling milestones, tech debt log |
+| `docs/management/TASKS.md` | Action ledger: active sprint, backlog, completed tasks |
+| `docs/management/AUDIT_LOG.md` | Reasoning traces for non-obvious decisions |
 
 ## Naming Conventions
 
