@@ -18,6 +18,7 @@ import { runHealingSystem } from "./healingSystem";
 import { runProgressionSystem } from "./progression/progressionSystem";
 import { runResourceSystem } from "./resources/resourceSystem";
 import { runLoyaltySystem } from "./loyalty/loyaltySystem";
+import { runGrievanceDecaySystem } from "./diplomacy/grievanceSystem";
 
 /** Ordered list of systems to run at end-of-turn. */
 const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
@@ -26,7 +27,8 @@ const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
   runHealingSystem,       // 3. Unit healing
   runProgressionSystem,   // 4. Advance Science / Culture research (ADR-014)
   runResourceSystem,      // 5. Strategic resource accumulation & deficit (ADR-016)
-  runLoyaltySystem,       // 6. Loyalty gradient & rebellion (ADR-017)
+  runLoyaltySystem,          // 6. Loyalty gradient & rebellion (ADR-017)
+  runGrievanceDecaySystem,   // 7. Grievance decay & era advancement (ADR-018)
 ];
 
 /**

@@ -10,6 +10,8 @@
 
 import { reset, markInitialized } from "./bus";
 import { registerEurekaListeners } from "../systems/progression/eurekaListener";
+import { registerGrievanceLedgerListeners } from "../systems/diplomacy/grievanceSystem";
+import { registerEraScoreListeners } from "../systems/diplomacy/eraScoreListener";
 
 /**
  * Register all built-in event listeners in canonical order.
@@ -18,8 +20,9 @@ import { registerEurekaListeners } from "../systems/progression/eurekaListener";
 export function setupEventBus(): void {
   reset();
   // ── Built-in listeners — order is the execution order ────────────────────
-  registerEurekaListeners();      // 1. Progression: Eureka/Inspiration checks
-  // registerInspirationListeners(); // 2. (placeholder for future sprint)
+  registerEurekaListeners();           // 1. Progression: Eureka/Inspiration checks
+  registerGrievanceLedgerListeners();  // 2. Diplomacy: WAR_DECLARED → grievances (ADR-018)
+  registerEraScoreListeners();         // 3. Diplomacy: Historic Moments → Era Score (ADR-018)
   // ─────────────────────────────────────────────────────────────────────────
   markInitialized();
 }

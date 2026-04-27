@@ -253,6 +253,16 @@ export interface Player {
   // Optional for backwards-compatibility with pre-4.2 test fixtures.
   // Absent ≡ empty ledger (no resources tracked, no deficit possible).
   readonly resourceLedger?: ResourceLedger;
+  // ── Grievance Ledger & Era Score (ADR-018) ─────────────────────────────────
+  // Optional for backwards-compatibility with pre-5.2 test fixtures.
+  // grievances: victim holds grievances against aggressors (key = aggressorPlayerId).
+  // Absent grievances ≡ {} (no inter-player disputes).
+  // Absent eraScore/currentEra ≡ 0.
+  // Absent historicMoments ≡ [] (no moments yet awarded).
+  readonly grievances?:      Record<string, number>;
+  readonly eraScore?:        number;
+  readonly currentEra?:      number;
+  readonly historicMoments?: readonly string[];
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
@@ -366,6 +376,12 @@ export interface ImproveTileCommand {
   readonly improvement_type: ImprovementType;
 }
 
+export interface DeclareWarCommand {
+  readonly type:           "DECLARE_WAR";
+  readonly targetPlayerId: string;
+  readonly warType:        "SURPRISE" | "FORMAL";
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -377,7 +393,8 @@ export type Command =
   | PlaceDistrictCommand
   | SwapPoliciesCommand
   | SetResearchCommand
-  | ImproveTileCommand;
+  | ImproveTileCommand
+  | DeclareWarCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

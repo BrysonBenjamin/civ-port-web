@@ -87,6 +87,35 @@ export const LOYALTY_DEFAULT = 100;
 export const LOYALTY_MAX = 100;
 export const LOYALTY_MIN = 0;
 
+// ─── Grievance Ledger (ADR-018) ───────────────────────────────────────────────
+
+/** Grievance points removed from victim's ledger each END_TURN tick. */
+export const GRIEVANCE_DECAY_PER_TURN = 10;
+
+/** Grievances added to the victim on a surprise war declaration. */
+export const SURPRISE_WAR_GRIEVANCES = 150;
+
+/** Grievances added to the victim on a formal war declaration. */
+export const FORMAL_WAR_GRIEVANCES = 25;
+
+// ─── Era Score (ADR-018) ──────────────────────────────────────────────────────
+
+/**
+ * Era advancement thresholds.
+ * Index = currentEra (0 = Ancient, 1 = Classical, … 6 = Information).
+ * normal  = minimum score for a Normal Age next era.
+ * golden  = minimum score for a Golden Age next era.
+ */
+export const ERA_THRESHOLDS: Readonly<Record<number, { normal: number; golden: number }>> = {
+  0: { normal:  8, golden: 13 },   // Ancient → Classical
+  1: { normal: 12, golden: 19 },   // Classical → Medieval
+  2: { normal: 16, golden: 25 },   // Medieval → Renaissance
+  3: { normal: 20, golden: 31 },   // Renaissance → Industrial
+  4: { normal: 26, golden: 40 },   // Industrial → Modern
+  5: { normal: 30, golden: 47 },   // Modern → Information
+  6: { normal: 34, golden: 54 },   // Information → Future
+} as const;
+
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;

@@ -48,3 +48,15 @@ export {
   LOYALTY_MIN,
 } from "./constants";
 export { STAT_LOYALTY_PRESSURE, STAT_LOYALTY } from "./modifiers/types";
+// Grievance Ledger & Era Score (ADR-018)
+export { runGrievanceDecaySystem, registerGrievanceLedgerListeners } from "./systems/diplomacy/grievanceSystem";
+export type { HistoricMomentBlueprint } from "./systems/diplomacy/eraScoreListener";
+export { HISTORIC_MOMENT_BLUEPRINTS, registerEraScoreListeners } from "./systems/diplomacy/eraScoreListener";
+export { DeclareWarAction } from "./actions/handlers/declareWar";
+export type { DeclareWarCommand } from "./types";
+export {
+  GRIEVANCE_DECAY_PER_TURN,
+  SURPRISE_WAR_GRIEVANCES,
+  FORMAL_WAR_GRIEVANCES,
+  ERA_THRESHOLDS,
+} from "./constants";

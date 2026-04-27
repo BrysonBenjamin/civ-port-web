@@ -33,4 +33,25 @@ export type GameEvent =
       readonly playerId:   string;     // former owner (player who lost the city)
       readonly toPlayerId: string;     // new owner (FREE_CITIES_PLAYER_ID or conqueror)
       readonly cityId:     string;
+    }
+  | {
+      readonly type:        "MET_NEW_CIV";
+      readonly playerId:    string;    // the player who made first contact
+      readonly metPlayerId: string;    // the player encountered
+    }
+  | {
+      readonly type:     "CAMP_CLEARED";
+      readonly playerId: string;
+      readonly hexId:    string;
+    }
+  | {
+      readonly type:       "UNIQUE_UNIT_BUILT";
+      readonly playerId:   string;
+      readonly unitTypeId: string;
+    }
+  | {
+      readonly type:     "WAR_DECLARED";
+      readonly playerId: string;       // aggressor
+      readonly targetId: string;       // victim
+      readonly warType:  "SURPRISE" | "FORMAL";
     };

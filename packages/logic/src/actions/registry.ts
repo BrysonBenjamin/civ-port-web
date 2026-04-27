@@ -22,6 +22,7 @@ import { PlaceDistrictAction } from "./handlers/placeDistrict";
 import { SwapPoliciesAction } from "./handlers/swapPolicies";
 import { SetResearchAction } from "./handlers/setResearch";
 import { ImproveTileAction } from "./handlers/improveTile";
+import { DeclareWarAction } from "./handlers/declareWar";
 
 /**
  * The Action Registry.
@@ -42,6 +43,7 @@ const registry: Record<string, GameAction<any>> = {
   SWAP_POLICIES:   SwapPoliciesAction,
   SET_RESEARCH:    SetResearchAction,
   IMPROVE_TILE:    ImproveTileAction,
+  DECLARE_WAR:     DeclareWarAction,
 };
 
 /** Look up a registered action by command type. Returns undefined for END_TURN. */
