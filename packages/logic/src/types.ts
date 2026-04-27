@@ -44,6 +44,26 @@ export {
 
 // We need these types for use in this file
 import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit, UnitLayer } from "@civ/types";
+import type { ActiveModifier } from "./modifiers/types";
+import type { ActiveGovernment, SlottedCard } from "./types/government";
+
+// ─── Re-exports: Modifier Engine (ADR-011) ────────────────────────────────────
+export type {
+  StatName, Effect, Requirement, ModifierScope, ActiveModifier,
+  PolicyScopeTemplate, PolicyCardModifier,
+} from "./modifiers/types";
+export {
+  STAT_MATTER, STAT_ENERGY, STAT_DATA, STAT_CREDITS,
+  STAT_COMBAT_STRENGTH, STAT_MOVEMENT,
+} from "./modifiers/types";
+export { getDerivedStat, getDerivedStats, checkRequirement, scopeMatchesEntity } from "./modifiers/resolver";
+
+// ─── Re-exports: Government System (ADR-012) ──────────────────────────────────
+export type {
+  SlotType, GovernmentFrame, GovernmentSlotConfig,
+  PolicyCard, SlottedCard, ActiveGovernment,
+} from "./types/government";
+export { GOVERNMENT_FRAMES, POLICY_CARDS, isSlotCompatible, frameSlotCapacity } from "./types/government";
 
 // ─── 1. WORLD LAYER ──────────────────────────────────────────────────────────
 // BaseTerrainType, TerrainFeature, YieldModifier, and Tile are sourced from
@@ -191,6 +211,9 @@ export interface Player {
   readonly visibility: Record<HexId, VisibilityState>;
   readonly techUnlocks: Record<string, boolean>;
   readonly diplomaticRelations: Record<string, number>;
+  // ── Government / Policy (ADR-012) ──────────────────────────────────────────
+  readonly unlockedCards:    readonly string[];         // card IDs available to slot
+  readonly activeGovernment: ActiveGovernment | null;  // null until first government chosen
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
@@ -219,6 +242,8 @@ export interface GameState {
   readonly mapSize: { width: number; height: number };
   readonly actionHistory: ActionRecord[];
   readonly globalModifiers: Record<string, boolean | number>;
+  // ── Modifier pool (ADR-011) — replaces globalModifiers for new mechanics ───
+  readonly activeModifiers: readonly ActiveModifier[];
   readonly log: string[];
   /**
    * Deterministic PRNG seed. The ONLY source of randomness in the engine.
@@ -282,6 +307,13 @@ export interface PlaceDistrictCommand {
   readonly targetHex: HexCoordinate;
 }
 
+export interface SwapPoliciesCommand {
+  readonly type: "SWAP_POLICIES";
+  readonly playerId: string;
+  /** Complete new slot configuration — replaces the current slottedCards wholesale. */
+  readonly slottedCards: readonly SlottedCard[];
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -290,7 +322,8 @@ export type Command =
   | BuildImprovementCommand
   | AddTagCommand
   | SetGlobalModifierCommand
-  | PlaceDistrictCommand;
+  | PlaceDistrictCommand
+  | SwapPoliciesCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

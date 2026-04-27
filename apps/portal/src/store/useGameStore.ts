@@ -134,6 +134,8 @@ function createInitialState(): GameState {
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p2: 0 },
+      unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
+      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
     },
     {
       player_id: "p2",
@@ -144,6 +146,8 @@ function createInitialState(): GameState {
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p1: 0 },
+      unlockedCards: [],
+      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
     },
   ];
 
@@ -242,6 +246,7 @@ function createInitialState(): GameState {
     mapSize: { width: mapWidth, height: mapHeight },
     actionHistory: [],
     globalModifiers: {},
+    activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
     randomSeed: 42,
   };

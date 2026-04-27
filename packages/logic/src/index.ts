@@ -7,3 +7,6 @@ export * from "./systems/pipeline";
 export { hexNeighbours, parseHexKey, hexKey } from "./utils/hexMath";
 export * from "./utils/economyMath";
 export * from "./utils/prng";
+// Modifier engine (ADR-011) — also re-exported via types.ts; explicit here
+// for tree-shaking transparency.
+export * from "./modifiers";
