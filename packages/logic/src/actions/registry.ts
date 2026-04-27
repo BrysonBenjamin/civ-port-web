@@ -21,6 +21,7 @@ import { SetGlobalModifierAction } from "./handlers/setGlobalModifier";
 import { PlaceDistrictAction } from "./handlers/placeDistrict";
 import { SwapPoliciesAction } from "./handlers/swapPolicies";
 import { SetResearchAction } from "./handlers/setResearch";
+import { ImproveTileAction } from "./handlers/improveTile";
 
 /**
  * The Action Registry.
@@ -40,6 +41,7 @@ const registry: Record<string, GameAction<any>> = {
   PLACE_DISTRICT:  PlaceDistrictAction,
   SWAP_POLICIES:   SwapPoliciesAction,
   SET_RESEARCH:    SetResearchAction,
+  IMPROVE_TILE:    ImproveTileAction,
 };
 
 /** Look up a registered action by command type. Returns undefined for END_TURN. */

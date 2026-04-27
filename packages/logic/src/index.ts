@@ -22,3 +22,15 @@ export { CIVIC_NODES } from "./systems/progression/civicTree";
 export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from "./systems/progression/progressionSystem";
 export type { SetResearchCommand } from "./actions/handlers/setResearch";
 export { SetResearchAction } from "./actions/handlers/setResearch";
+// Builder charges & strategic resources (ADR-016)
+export type { ImproveTileCommand } from "./types";
+export { ImproveTileAction } from "./actions/handlers/improveTile";
+export { runResourceSystem } from "./systems/resources/resourceSystem";
+export {
+  BUILDER_MAX_CHARGES,
+  MAX_RESOURCE_STOCKPILE,
+  RESOURCE_DEFICIT_COMBAT_PENALTY,
+  IMPROVEMENT_TECH_REQUIRED,
+  IMPROVEMENT_RESOURCE_OUTPUT,
+  UNIT_RESOURCE_MAINTENANCE,
+} from "./constants";

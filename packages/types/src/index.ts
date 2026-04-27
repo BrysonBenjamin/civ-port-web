@@ -40,4 +40,6 @@ export interface Unit {
   readonly base_strength: number;
   readonly experience_points: number;
   readonly tags: string[];
+  /** Builder charges remaining. Absent = not a charge-based unit. 0 = exhausted. */
+  readonly charges?: number;
 }

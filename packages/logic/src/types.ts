@@ -148,13 +148,17 @@ export interface UnitTemplate {
   readonly base_strength: number;
   readonly max_movement: number;
   readonly tags: string[];
+  /** Initial charge count for builder-type units. Absent = not a builder. */
+  readonly max_charges?: number;
 }
 
 export const UNIT_TEMPLATES: Record<string, UnitTemplate> = {
-  WARRIOR: { type_id: "WARRIOR", unit_layer: "MILITARY", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
-  SETTLER: { type_id: "SETTLER", unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [] },
-  ARCHER:  { type_id: "ARCHER",  unit_layer: "MILITARY", max_health: 80,  base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
-  SCOUT:   { type_id: "SCOUT",   unit_layer: "MILITARY", max_health: 60,  base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
+  WARRIOR:   { type_id: "WARRIOR",   unit_layer: "MILITARY", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
+  SETTLER:   { type_id: "SETTLER",   unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [] },
+  ARCHER:    { type_id: "ARCHER",    unit_layer: "MILITARY", max_health: 80,  base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
+  SCOUT:     { type_id: "SCOUT",     unit_layer: "MILITARY", max_health: 60,  base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
+  BUILDER:   { type_id: "BUILDER",   unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [],                   max_charges: 3 },
+  SWORDSMAN: { type_id: "SWORDSMAN", unit_layer: "MILITARY", max_health: 100, base_strength: 35, max_movement: 2, tags: ["requires_iron"] },
 };
 
 // ── Districts ────────────────────────────────────────────────────────────────
@@ -199,6 +203,18 @@ export interface City {
   readonly districtIds: readonly string[];
 }
 
+// ─── 2b. STRATEGIC RESOURCES ─────────────────────────────────────────────────
+
+export type ResourceType = "iron" | "horses";
+
+export interface ResourceStockpile {
+  readonly amount: number;
+  readonly cap: number;
+}
+
+/** Sparse map — absent key = resource not yet in play for this player. */
+export type ResourceLedger = Partial<Record<ResourceType, ResourceStockpile>>;
+
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
 
 export interface Treasury {
@@ -229,6 +245,10 @@ export interface Player {
   // Absent ≡ EMPTY_RESEARCH_PROGRESS (no active research, no accumulated points).
   readonly scienceProgress?: ResearchProgress;
   readonly cultureProgress?: ResearchProgress;
+  // ── Strategic Resources (ADR-016) ──────────────────────────────────────────
+  // Optional for backwards-compatibility with pre-4.2 test fixtures.
+  // Absent ≡ empty ledger (no resources tracked, no deficit possible).
+  readonly resourceLedger?: ResourceLedger;
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
@@ -335,6 +355,13 @@ export interface SetResearchCommand {
   readonly nodeId: string;
 }
 
+export interface ImproveTileCommand {
+  readonly type:             "IMPROVE_TILE";
+  readonly unit_id:          string;
+  readonly hex_id:           HexId;
+  readonly improvement_type: ImprovementType;
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -345,7 +372,8 @@ export type Command =
   | SetGlobalModifierCommand
   | PlaceDistrictCommand
   | SwapPoliciesCommand
-  | SetResearchCommand;
+  | SetResearchCommand
+  | ImproveTileCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

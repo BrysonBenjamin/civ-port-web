@@ -139,6 +139,7 @@ function createInitialState(): GameState {
       unlockedEurekas: [],
       scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
       cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      resourceLedger: {},
     },
     {
       player_id: "p2",
@@ -154,6 +155,7 @@ function createInitialState(): GameState {
       unlockedEurekas: [],
       scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
       cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      resourceLedger: {},
     },
   ];
 

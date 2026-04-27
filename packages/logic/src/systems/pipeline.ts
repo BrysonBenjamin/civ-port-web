@@ -16,6 +16,7 @@ import { runProductionSystem } from "./economy/productionSystem";
 import { runGrowthSystem } from "./economy/growthSystem";
 import { runHealingSystem } from "./healingSystem";
 import { runProgressionSystem } from "./progression/progressionSystem";
+import { runResourceSystem } from "./resources/resourceSystem";
 
 /** Ordered list of systems to run at end-of-turn. */
 const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
@@ -23,6 +24,7 @@ const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
   runGrowthSystem,        // 2. Population changes
   runHealingSystem,       // 3. Unit healing
   runProgressionSystem,   // 4. Advance Science / Culture research (ADR-014)
+  runResourceSystem,      // 5. Strategic resource accumulation & deficit (ADR-016)
 ];
 
 /**
