@@ -1,5 +1,5 @@
 /**
- * @file src/engine/actions/addTag.ts
+ * @file src/actions/handlers/addTag.ts
  * @description Player Action: Append a vibe-string tag to a unit.
  *
  * This is the core hook for "vibe-coding." Tags are read by
@@ -9,7 +9,7 @@
  * a reference when generating new actions.
  */
 
-import type { GameAction, AddTagCommand } from "../types";
+import type { GameAction, AddTagCommand } from "../../types";
 
 export const AddTagAction: GameAction<AddTagCommand> = {
   id: "ADD_TAG",

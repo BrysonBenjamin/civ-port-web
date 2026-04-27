@@ -15,10 +15,10 @@
  * If an action needs a new variable, add it to types.ts first.
  */
 
-import type { GameState, Command, ActionRecord } from "./types";
-import { getActivePlayer } from "./types";
-import { getAction } from "./core/registry";
-import { runSystems } from "./core/systemRunner";
+import type { GameState, Command, ActionRecord } from "../types";
+import { getActivePlayer } from "../types";
+import { getAction } from "../actions/registry";
+import { runSystems } from "../systems/pipeline";
 
 const MAX_HISTORY = 50;
 

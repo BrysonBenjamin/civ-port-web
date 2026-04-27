@@ -6,9 +6,9 @@
  * Actions MUST NOT import or call this directly.
  */
 
-import type { GameState } from "../types";
-import { getActivePlayer } from "../types";
-import * as Economy from "./economyMath";
+import type { GameState } from "../../types";
+import { getActivePlayer } from "../../types";
+import * as Economy from "../../utils/economyMath";
 
 export function runProductionSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);

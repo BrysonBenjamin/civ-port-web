@@ -1,14 +1,14 @@
 /**
- * @file src/engine/actions/move.ts
+ * @file src/actions/handlers/move.ts
  * @description Player Action: Move a unit to an adjacent hex.
  *
  * LLM INSTRUCTIONS: Use HexMath helpers for all coordinate operations.
  * Check tags[] for movement modifiers before calculating cost.
  */
 
-import type { GameAction, MoveUnitCommand, HexId } from "../types";
-import { getActivePlayer } from "../types";
-import { HexMath } from "../helpers";
+import type { GameAction, MoveUnitCommand, HexId } from "../../types";
+import { getActivePlayer } from "../../types";
+import { HexMath } from "../../utils";
 
 export const MoveAction: GameAction<MoveUnitCommand> = {
   id: "MOVE_UNIT",

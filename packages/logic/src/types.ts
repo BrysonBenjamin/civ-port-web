@@ -39,7 +39,7 @@ export {
   hexRing,
   hexArea,
   HEX_DIRECTIONS,
-} from "./helpers/hexMath";
+} from "./utils/hexMath";
 
 // We need these types for use in this file
 import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit } from "@civ/types";

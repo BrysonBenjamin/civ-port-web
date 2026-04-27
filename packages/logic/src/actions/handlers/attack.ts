@@ -1,14 +1,14 @@
 /**
- * @file src/engine/actions/attack.ts
+ * @file src/actions/handlers/attack.ts
  * @description Player Action: Attack an enemy unit.
  *
  * LLM INSTRUCTIONS: Use HexMath.hexDistance for range checks.
  * Check tags[] for combat modifiers (ranged_attack, fortified, flanking).
  */
 
-import type { GameAction, AttackCommand } from "../types";
-import { getActivePlayer } from "../types";
-import { HexMath } from "../helpers";
+import type { GameAction, AttackCommand } from "../../types";
+import { getActivePlayer } from "../../types";
+import { HexMath } from "../../utils";
 
 export const AttackAction: GameAction<AttackCommand> = {
   id: "ATTACK",

@@ -3,7 +3,7 @@
  * @description Central registry mapping Command types to GameAction handlers.
  *
  * To register a new action:
- *   1. Create src/engine/actions/MyAction.ts following the GameAction template.
+ *   1. Create src/actions/handlers/MyAction.ts following the GameAction template.
  *   2. Import and add it to this registry.
  *   3. Add the Command variant to types.ts.
  *
@@ -12,12 +12,12 @@
  */
 
 import type { GameAction, Command } from "../types";
-import { MoveAction } from "../movement/move";
-import { FoundCityAction } from "../economy/foundCity";
-import { AttackAction } from "../combat/attack";
-import { BuildImprovementAction } from "../economy/buildImprovement";
-import { AddTagAction } from "./addTag";
-import { SetGlobalModifierAction } from "./setGlobalModifier";
+import { MoveAction } from "./handlers/move";
+import { FoundCityAction } from "./handlers/foundCity";
+import { AttackAction } from "./handlers/attack";
+import { BuildImprovementAction } from "./handlers/buildImprovement";
+import { AddTagAction } from "./handlers/addTag";
+import { SetGlobalModifierAction } from "./handlers/setGlobalModifier";
 
 /**
  * The Action Registry.

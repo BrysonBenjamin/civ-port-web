@@ -1,12 +1,12 @@
 /**
- * @file src/engine/actions/buildImprovement.ts
+ * @file src/actions/handlers/buildImprovement.ts
  * @description Player Action: Place an improvement on an owned tile.
  *
  * LLM INSTRUCTIONS: Use Economy helpers for any cost checks.
  */
 
-import type { GameAction, BuildImprovementCommand, Improvement, YieldModifier, ImprovementType } from "../types";
-import { ZERO_YIELD, getActivePlayer } from "../types";
+import type { GameAction, BuildImprovementCommand, Improvement, YieldModifier, ImprovementType } from "../../types";
+import { ZERO_YIELD, getActivePlayer } from "../../types";
 
 const IMPROVEMENT_YIELDS: Record<ImprovementType, YieldModifier> = {
   farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
