@@ -3,6 +3,10 @@ export type HexCoordinate = { q: number; r: number };
 export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "ocean" | "snow";
 export type TerrainFeature = "none" | "woods" | "rainforest" | "marsh" | "mountains" | "hills" | "reef" | "geothermal_fissure";
 
+// Unit layer for the slot-based stacking system (ADR-010).
+// One unit per layer per tile — MILITARY blocks MILITARY, not CIVILIAN.
+export type UnitLayer = "MILITARY" | "CIVILIAN" | "SUPPORT" | "TRADE";
+
 export interface YieldModifier {
   readonly matter: number;
   readonly energy: number;
@@ -26,6 +30,7 @@ export interface Unit {
   readonly unit_id: string;
   readonly owner_id: string;
   readonly type_id: string;
+  readonly unit_layer: UnitLayer;
   readonly position: HexId;
   readonly movement_remaining: number;
   readonly max_movement: number;

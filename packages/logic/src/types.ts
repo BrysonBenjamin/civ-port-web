@@ -26,6 +26,7 @@ export type {
   TerrainFeature,
   YieldModifier,
   Unit,
+  UnitLayer,
 } from "@civ/types";
 
 // Hex utility functions remain in the helper library.
@@ -42,7 +43,7 @@ export {
 } from "./utils/hexMath";
 
 // We need these types for use in this file
-import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit } from "@civ/types";
+import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit, UnitLayer } from "@civ/types";
 
 // ─── 1. WORLD LAYER ──────────────────────────────────────────────────────────
 // BaseTerrainType, TerrainFeature, YieldModifier, and Tile are sourced from
@@ -88,9 +89,33 @@ export interface Tile {
 /** Open-ended unit type identifier (e.g., "WARRIOR", "SETTLER"). */
 export type UnitTypeId = string;
 
+// ── Unit Slot System (ADR-010) ────────────────────────────────────────────────
+//
+// One unit per layer per tile. Undefined = vacant. Slot keys are the
+// lowercase counterparts of the UnitLayer string literals.
+
+export interface UnitSlots {
+  readonly military?: string;  // unit_id occupying the MILITARY slot
+  readonly civilian?: string;
+  readonly support?: string;
+  readonly trade?: string;
+}
+
+/** Map a UnitLayer to its lowercase UnitSlots key. */
+export function slotKey(layer: UnitLayer): keyof UnitSlots {
+  const map: Record<UnitLayer, keyof UnitSlots> = {
+    MILITARY: "military",
+    CIVILIAN: "civilian",
+    SUPPORT:  "support",
+    TRADE:    "trade",
+  };
+  return map[layer];
+}
+
 /** Template for spawning units. Pure data, no logic. */
 export interface UnitTemplate {
   readonly type_id: UnitTypeId;
+  readonly unit_layer: UnitLayer;
   readonly max_health: number;
   readonly base_strength: number;
   readonly max_movement: number;
@@ -98,10 +123,10 @@ export interface UnitTemplate {
 }
 
 export const UNIT_TEMPLATES: Record<string, UnitTemplate> = {
-  WARRIOR: { type_id: "WARRIOR", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
-  SETTLER: { type_id: "SETTLER", max_health: 50, base_strength: 0, max_movement: 2, tags: [] },
-  ARCHER:  { type_id: "ARCHER",  max_health: 80, base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
-  SCOUT:   { type_id: "SCOUT",   max_health: 60, base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
+  WARRIOR: { type_id: "WARRIOR", unit_layer: "MILITARY", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
+  SETTLER: { type_id: "SETTLER", unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [] },
+  ARCHER:  { type_id: "ARCHER",  unit_layer: "MILITARY", max_health: 80,  base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
+  SCOUT:   { type_id: "SCOUT",   unit_layer: "MILITARY", max_health: 60,  base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
 };
 
 // ── Districts ────────────────────────────────────────────────────────────────
@@ -187,6 +212,10 @@ export interface GameState {
   readonly units: Unit[];
   readonly cities: City[];
   readonly districts: readonly District[];
+  // Sparse spatial slot index for layered unit stacking (ADR-010).
+  // Key = HexId; value = one slot entry per UnitLayer present on that tile.
+  // Invariant: unitSlots[h] values === map[h].unitIds (same set, different shape).
+  readonly unitSlots: Record<HexId, UnitSlots>;
   readonly mapSize: { width: number; height: number };
   readonly actionHistory: ActionRecord[];
   readonly globalModifiers: Record<string, boolean | number>;
