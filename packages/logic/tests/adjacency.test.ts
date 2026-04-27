@@ -45,6 +45,9 @@ function makePlayer(): Player {
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
+    unlockedCards: [],
+    activeGovernment: null,
+    unlockedEurekas: [],
   };
 }
 

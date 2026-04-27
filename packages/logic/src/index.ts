@@ -7,3 +7,56 @@ export * from "./systems/pipeline";
 export { hexNeighbours, parseHexKey, hexKey } from "./utils/hexMath";
 export * from "./utils/economyMath";
 export * from "./utils/prng";
+// Modifier engine (ADR-011) — also re-exported via types.ts; explicit here
+// for tree-shaking transparency.
+export * from "./modifiers";
+// Event bus (ADR-013)
+export * from "./events/events";
+export { register, dispatch, reset } from "./events/bus";
+export { setupEventBus } from "./events/setup";
+export type { EurekaBlueprint, EurekaReward } from "./systems/progression/eurekaListener";
+export { EUREKA_BLUEPRINTS } from "./systems/progression/eurekaListener";
+// Progression DAG (ADR-014)
+export { TECH_NODES } from "./systems/progression/techTree";
+export { CIVIC_NODES } from "./systems/progression/civicTree";
+export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from "./systems/progression/progressionSystem";
+export type { SetResearchCommand } from "./actions/handlers/setResearch";
+export { SetResearchAction } from "./actions/handlers/setResearch";
+// Builder charges & strategic resources (ADR-016)
+export type { ImproveTileCommand } from "./types";
+export { ImproveTileAction } from "./actions/handlers/improveTile";
+export { runResourceSystem } from "./systems/resources/resourceSystem";
+export {
+  BUILDER_MAX_CHARGES,
+  MAX_RESOURCE_STOCKPILE,
+  RESOURCE_DEFICIT_COMBAT_PENALTY,
+  IMPROVEMENT_TECH_REQUIRED,
+  IMPROVEMENT_RESOURCE_OUTPUT,
+  UNIT_RESOURCE_MAINTENANCE,
+} from "./constants";
+// Loyalty Gradient (ADR-017)
+export { calculateLoyaltyPressure } from "./systems/loyalty/calculateLoyaltyPressure";
+export type { LoyaltyPressureResult } from "./systems/loyalty/calculateLoyaltyPressure";
+export { runLoyaltySystem } from "./systems/loyalty/loyaltySystem";
+export {
+  FREE_CITIES_PLAYER_ID,
+  LOYALTY_INFLUENCE_RADIUS,
+  LOYALTY_DECAY_PER_TILE,
+  LOYALTY_DELTA_CAP,
+  LOYALTY_DEFAULT,
+  LOYALTY_MAX,
+  LOYALTY_MIN,
+} from "./constants";
+export { STAT_LOYALTY_PRESSURE, STAT_LOYALTY } from "./modifiers/types";
+// Grievance Ledger & Era Score (ADR-018)
+export { runGrievanceDecaySystem, registerGrievanceLedgerListeners } from "./systems/diplomacy/grievanceSystem";
+export type { HistoricMomentBlueprint } from "./systems/diplomacy/eraScoreListener";
+export { HISTORIC_MOMENT_BLUEPRINTS, registerEraScoreListeners } from "./systems/diplomacy/eraScoreListener";
+export { DeclareWarAction } from "./actions/handlers/declareWar";
+export type { DeclareWarCommand } from "./types";
+export {
+  GRIEVANCE_DECAY_PER_TURN,
+  SURPRISE_WAR_GRIEVANCES,
+  FORMAL_WAR_GRIEVANCES,
+  ERA_THRESHOLDS,
+} from "./constants";

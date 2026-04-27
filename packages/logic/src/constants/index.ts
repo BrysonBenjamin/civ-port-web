@@ -28,6 +28,94 @@ export const POPULATION_MATTER_CONSUMPTION      = 1;
 /** data produced per city per population point */
 export const CITY_DATA_PER_POPULATION           = 1;
 
+// ─── Builder Units ────────────────────────────────────────────────────────────
+
+export const BUILDER_MAX_CHARGES = 3;
+
+// ─── Strategic Resources (ADR-016) ────────────────────────────────────────────
+
+export const MAX_RESOURCE_STOCKPILE = 20;
+
+/** FLAT_ADD to combat_strength for units in resource deficit. */
+export const RESOURCE_DEFICIT_COMBAT_PENALTY = -10;
+
+/**
+ * Which tech node must be unlocked before a player may build each improvement.
+ * Absent = no tech requirement (e.g. farm, trading_post).
+ */
+export const IMPROVEMENT_TECH_REQUIRED: Partial<Record<string, string>> = {
+  mine:   "MINING",
+  quarry: "MASONRY",
+} as const;
+
+/**
+ * Which strategic resource an improvement generates (+1/turn per tile).
+ * Absent = improvement produces no strategic resource.
+ */
+export const IMPROVEMENT_RESOURCE_OUTPUT: Partial<Record<string, string>> = {
+  mine: "iron",
+  farm: "horses",
+} as const;
+
+/**
+ * Maps a unit tag to the strategic resource it consumes for maintenance.
+ * A unit with the tag costs 1 of that resource per turn.
+ */
+export const UNIT_RESOURCE_MAINTENANCE: Record<string, string> = {
+  requires_iron:   "iron",
+  requires_horses: "horses",
+} as const;
+
+// ─── Loyalty Gradient (ADR-017) ──────────────────────────────────────────────
+
+/** Player ID assigned to cities that rebel; never a real Player record. */
+export const FREE_CITIES_PLAYER_ID = "FREE_CITIES";
+
+/** Maximum influence radius (in hex tiles) that a city broadcasts pressure. */
+export const LOYALTY_INFLUENCE_RADIUS = 9;
+
+/** Pressure decay per tile distance: 10 % reduction per tile. */
+export const LOYALTY_DECAY_PER_TILE = 0.1;
+
+/** Maximum absolute loyalty change per turn (applied after pressure + bonus). */
+export const LOYALTY_DELTA_CAP = 20;
+
+/** Default loyalty for cities that predate ADR-017 (absent loyaltyScore). */
+export const LOYALTY_DEFAULT = 100;
+
+/** Hard bounds for the loyalty score. */
+export const LOYALTY_MAX = 100;
+export const LOYALTY_MIN = 0;
+
+// ─── Grievance Ledger (ADR-018) ───────────────────────────────────────────────
+
+/** Grievance points removed from victim's ledger each END_TURN tick. */
+export const GRIEVANCE_DECAY_PER_TURN = 10;
+
+/** Grievances added to the victim on a surprise war declaration. */
+export const SURPRISE_WAR_GRIEVANCES = 150;
+
+/** Grievances added to the victim on a formal war declaration. */
+export const FORMAL_WAR_GRIEVANCES = 25;
+
+// ─── Era Score (ADR-018) ──────────────────────────────────────────────────────
+
+/**
+ * Era advancement thresholds.
+ * Index = currentEra (0 = Ancient, 1 = Classical, … 6 = Information).
+ * normal  = minimum score for a Normal Age next era.
+ * golden  = minimum score for a Golden Age next era.
+ */
+export const ERA_THRESHOLDS: Readonly<Record<number, { normal: number; golden: number }>> = {
+  0: { normal:  8, golden: 13 },   // Ancient → Classical
+  1: { normal: 12, golden: 19 },   // Classical → Medieval
+  2: { normal: 16, golden: 25 },   // Medieval → Renaissance
+  3: { normal: 20, golden: 31 },   // Renaissance → Industrial
+  4: { normal: 26, golden: 40 },   // Industrial → Modern
+  5: { normal: 30, golden: 47 },   // Modern → Information
+  6: { normal: 34, golden: 54 },   // Information → Future
+} as const;
+
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;

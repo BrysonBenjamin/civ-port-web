@@ -1,0 +1,37 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Culture research — multi-turn simulation > snapshot: culture progression state after CRAFTSMANSHIP 1`] = `
+{
+  "activeResearch": null,
+  "unlockedCards": [
+    "DISCIPLINE",
+  ],
+  "unlockedNodes": [
+    "CODE_OF_LAWS",
+    "CRAFTSMANSHIP",
+  ],
+}
+`;
+
+exports[`Science research — multi-turn simulation > snapshot: full progression + modifier state after MASONRY research 1`] = `
+{
+  "activeResearch": null,
+  "modifiers": [
+    {
+      "effect": {
+        "amount": 1,
+        "stat": "matter",
+        "type": "FLAT_ADD",
+      },
+      "id": "tech:MASONRY:0",
+      "scope": {
+        "kind": "GLOBAL",
+      },
+    },
+  ],
+  "unlockedNodes": [
+    "MINING",
+    "MASONRY",
+  ],
+}
+`;

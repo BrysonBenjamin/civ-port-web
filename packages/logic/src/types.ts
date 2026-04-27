@@ -26,6 +26,7 @@ export type {
   TerrainFeature,
   YieldModifier,
   Unit,
+  UnitLayer,
 } from "@civ/types";
 
 // Hex utility functions remain in the helper library.
@@ -42,7 +43,34 @@ export {
 } from "./utils/hexMath";
 
 // We need these types for use in this file
-import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit } from "@civ/types";
+import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit, UnitLayer } from "@civ/types";
+import type { ActiveModifier } from "./modifiers/types";
+import type { ActiveGovernment, SlottedCard } from "./types/government";
+import type { ResearchProgress } from "./systems/progression/progressionTypes";
+
+// ─── Re-exports: Modifier Engine (ADR-011) ────────────────────────────────────
+export type {
+  StatName, Effect, Requirement, ModifierScope, ActiveModifier,
+  PolicyScopeTemplate, PolicyCardModifier,
+} from "./modifiers/types";
+export {
+  STAT_MATTER, STAT_ENERGY, STAT_DATA, STAT_CREDITS,
+  STAT_COMBAT_STRENGTH, STAT_MOVEMENT,
+} from "./modifiers/types";
+export { getDerivedStat, getDerivedStats, checkRequirement, scopeMatchesEntity } from "./modifiers/resolver";
+
+// ─── Re-exports: Government System (ADR-012) ──────────────────────────────────
+export type {
+  SlotType, GovernmentFrame, GovernmentSlotConfig,
+  PolicyCard, SlottedCard, ActiveGovernment,
+} from "./types/government";
+export { GOVERNMENT_FRAMES, POLICY_CARDS, isSlotCompatible, frameSlotCapacity } from "./types/government";
+
+// ─── Re-exports: Progression System (ADR-014) ─────────────────────────────────
+export type {
+  ProgressionNode, TechNode, CivicNode, NodeUnlock, ResearchProgress,
+} from "./systems/progression/progressionTypes";
+export { EMPTY_RESEARCH_PROGRESS } from "./systems/progression/progressionTypes";
 
 // ─── 1. WORLD LAYER ──────────────────────────────────────────────────────────
 // BaseTerrainType, TerrainFeature, YieldModifier, and Tile are sourced from
@@ -55,6 +83,7 @@ export const ZERO_YIELD: YieldModifier = { matter: 0, energy: 0, data: 0, credit
 export type ImprovementType =
   | "farm"
   | "mine"
+  | "quarry"
   | "solar_array"
   | "data_hub"
   | "trading_post";
@@ -88,20 +117,48 @@ export interface Tile {
 /** Open-ended unit type identifier (e.g., "WARRIOR", "SETTLER"). */
 export type UnitTypeId = string;
 
+// ── Unit Slot System (ADR-010) ────────────────────────────────────────────────
+//
+// One unit per layer per tile. Undefined = vacant. Slot keys are the
+// lowercase counterparts of the UnitLayer string literals.
+
+export interface UnitSlots {
+  readonly military?: string;  // unit_id occupying the MILITARY slot
+  readonly civilian?: string;
+  readonly support?: string;
+  readonly trade?: string;
+}
+
+/** Map a UnitLayer to its lowercase UnitSlots key. */
+export function slotKey(layer: UnitLayer): keyof UnitSlots {
+  const map: Record<UnitLayer, keyof UnitSlots> = {
+    MILITARY: "military",
+    CIVILIAN: "civilian",
+    SUPPORT:  "support",
+    TRADE:    "trade",
+  };
+  return map[layer];
+}
+
 /** Template for spawning units. Pure data, no logic. */
 export interface UnitTemplate {
   readonly type_id: UnitTypeId;
+  readonly unit_layer: UnitLayer;
   readonly max_health: number;
   readonly base_strength: number;
   readonly max_movement: number;
   readonly tags: string[];
+  /** Initial charge count for builder-type units. Absent = not a builder. */
+  readonly max_charges?: number;
 }
 
 export const UNIT_TEMPLATES: Record<string, UnitTemplate> = {
-  WARRIOR: { type_id: "WARRIOR", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
-  SETTLER: { type_id: "SETTLER", max_health: 50, base_strength: 0, max_movement: 2, tags: [] },
-  ARCHER:  { type_id: "ARCHER",  max_health: 80, base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
-  SCOUT:   { type_id: "SCOUT",   max_health: 60, base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
+  WARRIOR:   { type_id: "WARRIOR",   unit_layer: "MILITARY", max_health: 100, base_strength: 20, max_movement: 2, tags: [] },
+  SETTLER:   { type_id: "SETTLER",   unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [] },
+  ARCHER:    { type_id: "ARCHER",    unit_layer: "MILITARY", max_health: 80,  base_strength: 25, max_movement: 2, tags: ["ranged_attack"] },
+  SCOUT:     { type_id: "SCOUT",     unit_layer: "MILITARY", max_health: 60,  base_strength: 10, max_movement: 3, tags: ["ignores_forest_penalty"] },
+  BUILDER:   { type_id: "BUILDER",   unit_layer: "CIVILIAN", max_health: 50,  base_strength: 0,  max_movement: 2, tags: [],                   max_charges: 3 },
+  SWORDSMAN: { type_id: "SWORDSMAN", unit_layer: "MILITARY", max_health: 100, base_strength: 35, max_movement: 2, tags: ["requires_iron"] },
 };
 
 // ── Districts ────────────────────────────────────────────────────────────────
@@ -144,7 +201,23 @@ export interface City {
   readonly territory: HexId[];
   readonly buildings: BuildingId[];
   readonly districtIds: readonly string[];
+  // ── Loyalty (ADR-017) — optional for backwards-compatibility ───────────────
+  // Absent loyaltyScore ≡ 100 (full loyalty). loyaltyTrend is informational only.
+  readonly loyaltyScore?: number;   // 0–100
+  readonly loyaltyTrend?: number;   // last-turn net delta (written by loyaltySystem)
 }
+
+// ─── 2b. STRATEGIC RESOURCES ─────────────────────────────────────────────────
+
+export type ResourceType = "iron" | "horses";
+
+export interface ResourceStockpile {
+  readonly amount: number;
+  readonly cap: number;
+}
+
+/** Sparse map — absent key = resource not yet in play for this player. */
+export type ResourceLedger = Partial<Record<ResourceType, ResourceStockpile>>;
 
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
 
@@ -166,6 +239,30 @@ export interface Player {
   readonly visibility: Record<HexId, VisibilityState>;
   readonly techUnlocks: Record<string, boolean>;
   readonly diplomaticRelations: Record<string, number>;
+  // ── Government / Policy (ADR-012) ──────────────────────────────────────────
+  readonly unlockedCards:    readonly string[];         // card IDs available to slot
+  readonly activeGovernment: ActiveGovernment | null;  // null until first government chosen
+  // ── Progression / Eurekas (ADR-013) ────────────────────────────────────────
+  readonly unlockedEurekas:  readonly string[];         // IDs of awarded Eureka boosts
+  // ── Tech / Civic research state (ADR-014) ──────────────────────────────────
+  // Optional for backwards-compatibility with pre-3.2 test fixtures.
+  // Absent ≡ EMPTY_RESEARCH_PROGRESS (no active research, no accumulated points).
+  readonly scienceProgress?: ResearchProgress;
+  readonly cultureProgress?: ResearchProgress;
+  // ── Strategic Resources (ADR-016) ──────────────────────────────────────────
+  // Optional for backwards-compatibility with pre-4.2 test fixtures.
+  // Absent ≡ empty ledger (no resources tracked, no deficit possible).
+  readonly resourceLedger?: ResourceLedger;
+  // ── Grievance Ledger & Era Score (ADR-018) ─────────────────────────────────
+  // Optional for backwards-compatibility with pre-5.2 test fixtures.
+  // grievances: victim holds grievances against aggressors (key = aggressorPlayerId).
+  // Absent grievances ≡ {} (no inter-player disputes).
+  // Absent eraScore/currentEra ≡ 0.
+  // Absent historicMoments ≡ [] (no moments yet awarded).
+  readonly grievances?:      Record<string, number>;
+  readonly eraScore?:        number;
+  readonly currentEra?:      number;
+  readonly historicMoments?: readonly string[];
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
@@ -187,9 +284,15 @@ export interface GameState {
   readonly units: Unit[];
   readonly cities: City[];
   readonly districts: readonly District[];
+  // Sparse spatial slot index for layered unit stacking (ADR-010).
+  // Key = HexId; value = one slot entry per UnitLayer present on that tile.
+  // Invariant: unitSlots[h] values === map[h].unitIds (same set, different shape).
+  readonly unitSlots: Record<HexId, UnitSlots>;
   readonly mapSize: { width: number; height: number };
   readonly actionHistory: ActionRecord[];
   readonly globalModifiers: Record<string, boolean | number>;
+  // ── Modifier pool (ADR-011) — replaces globalModifiers for new mechanics ───
+  readonly activeModifiers: readonly ActiveModifier[];
   readonly log: string[];
   /**
    * Deterministic PRNG seed. The ONLY source of randomness in the engine.
@@ -253,6 +356,32 @@ export interface PlaceDistrictCommand {
   readonly targetHex: HexCoordinate;
 }
 
+export interface SwapPoliciesCommand {
+  readonly type: "SWAP_POLICIES";
+  readonly playerId: string;
+  /** Complete new slot configuration — replaces the current slottedCards wholesale. */
+  readonly slottedCards: readonly SlottedCard[];
+}
+
+export interface SetResearchCommand {
+  readonly type:   "SET_RESEARCH";
+  readonly tree:   "science" | "culture";
+  readonly nodeId: string;
+}
+
+export interface ImproveTileCommand {
+  readonly type:             "IMPROVE_TILE";
+  readonly unit_id:          string;
+  readonly hex_id:           HexId;
+  readonly improvement_type: ImprovementType;
+}
+
+export interface DeclareWarCommand {
+  readonly type:           "DECLARE_WAR";
+  readonly targetPlayerId: string;
+  readonly warType:        "SURPRISE" | "FORMAL";
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -261,7 +390,11 @@ export type Command =
   | BuildImprovementCommand
   | AddTagCommand
   | SetGlobalModifierCommand
-  | PlaceDistrictCommand;
+  | PlaceDistrictCommand
+  | SwapPoliciesCommand
+  | SetResearchCommand
+  | ImproveTileCommand
+  | DeclareWarCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

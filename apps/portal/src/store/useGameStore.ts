@@ -134,6 +134,12 @@ function createInitialState(): GameState {
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p2: 0 },
+      unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
+      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
+      unlockedEurekas: [],
+      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      resourceLedger: {},
     },
     {
       player_id: "p2",
@@ -144,6 +150,12 @@ function createInitialState(): GameState {
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p1: 0 },
+      unlockedCards: [],
+      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
+      unlockedEurekas: [],
+      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      resourceLedger: {},
     },
   ];
 
@@ -154,6 +166,7 @@ function createInitialState(): GameState {
     {
       unit_id: "u1",
       type_id: "SETTLER",
+      unit_layer: tmplSettler.unit_layer,
       owner_id: "p1",
       position: hexKey({ q: 3, r: 3 }),
       movement_remaining: tmplSettler.max_movement,
@@ -168,6 +181,7 @@ function createInitialState(): GameState {
     {
       unit_id: "u2",
       type_id: "WARRIOR",
+      unit_layer: tmplWarrior.unit_layer,
       owner_id: "p1",
       position: hexKey({ q: 4, r: 3 }),
       movement_remaining: tmplWarrior.max_movement,
@@ -182,6 +196,7 @@ function createInitialState(): GameState {
     {
       unit_id: "u3",
       type_id: "WARRIOR",
+      unit_layer: tmplWarrior.unit_layer,
       owner_id: "p2",
       position: hexKey({ q: 7, r: 7 }),
       movement_remaining: tmplWarrior.max_movement,
@@ -196,6 +211,7 @@ function createInitialState(): GameState {
     {
       unit_id: "u4",
       type_id: "SETTLER",
+      unit_layer: tmplSettler.unit_layer,
       owner_id: "p2",
       position: hexKey({ q: 6, r: 7 }),
       movement_remaining: tmplSettler.max_movement,
@@ -209,7 +225,8 @@ function createInitialState(): GameState {
     },
   ];
 
-  // Place units on the map
+  // Place units on the map and build the initial unitSlots index
+  const unitSlots: Record<string, Record<string, string>> = {};
   for (const unit of units) {
     if (map[unit.position]) {
       map[unit.position] = {
@@ -217,6 +234,11 @@ function createInitialState(): GameState {
         unitIds: [...map[unit.position].unitIds, unit.unit_id],
       };
     }
+    const slotName = unit.unit_layer.toLowerCase();
+    unitSlots[unit.position] = {
+      ...(unitSlots[unit.position] ?? {}),
+      [slotName]: unit.unit_id,
+    };
   }
 
   return {
@@ -228,9 +250,11 @@ function createInitialState(): GameState {
     units,
     cities: [],
     districts: [],
+    unitSlots,
     mapSize: { width: mapWidth, height: mapHeight },
     actionHistory: [],
     globalModifiers: {},
+    activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
     randomSeed: 42,
   };

@@ -4,9 +4,9 @@
 
 | ID | Task | Linked Debt / ADR | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| T-001 | Set up Vitest and write the 10 planned test modules in `packages/logic/tests/` | D-008 | Backlog | Highest-priority gap — state machine is untested. See `packages/logic/tests/README.md` for planned coverage. |
-| T-002 | Replace hardcoded engine URL with `NEXT_PUBLIC_ENGINE_URL` env var in `apps/portal/src/app/page.tsx:31` | D-004 | Backlog | Single-line fix; blocking any non-localhost deployment. |
-| T-003 | Create `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` | D-009 | Backlog | Required before any new developer can run the project end-to-end. |
+| T-001 | Set up Vitest and write the 10 planned test modules in `packages/logic/tests/` | D-008 | ✅ Done | 45 tests passing across placeDistrict, adjacency, unitStacking. See sprints 1.1–1.3. |
+| T-002 | Replace hardcoded engine URL with `NEXT_PUBLIC_ENGINE_URL` env var in `apps/portal/src/app/page.tsx:31` | D-004 | ✅ Done | `process.env.NEXT_PUBLIC_ENGINE_URL \|\| "http://localhost:5173"`. |
+| T-003 | Create `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` | D-009 | ✅ Done | Created at repo root with inline comments. |
 
 ---
 
