@@ -16,3 +16,9 @@ export { register, dispatch, reset } from "./events/bus";
 export { setupEventBus } from "./events/setup";
 export type { EurekaBlueprint, EurekaReward } from "./systems/progression/eurekaListener";
 export { EUREKA_BLUEPRINTS } from "./systems/progression/eurekaListener";
+// Progression DAG (ADR-014)
+export { TECH_NODES } from "./systems/progression/techTree";
+export { CIVIC_NODES } from "./systems/progression/civicTree";
+export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from "./systems/progression/progressionSystem";
+export type { SetResearchCommand } from "./actions/handlers/setResearch";
+export { SetResearchAction } from "./actions/handlers/setResearch";

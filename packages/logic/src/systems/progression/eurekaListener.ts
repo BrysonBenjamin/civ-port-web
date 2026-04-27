@@ -12,6 +12,7 @@
 import type { GameState } from "../../types";
 import type { GameEvent } from "../../events/events";
 import { register } from "../../events/bus";
+import { applyEurekaBoostToProgress } from "./progressionSystem";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -92,7 +93,7 @@ function awardEureka(
     unlockedEurekas: [...player.unlockedEurekas, blueprint.id],
   };
 
-  return {
+  let newState: GameState = {
     ...state,
     players: state.players.map((p, i) => (i === playerIdx ? updatedPlayer : p)),
     log: [
@@ -100,6 +101,17 @@ function awardEureka(
       `Eureka! ${blueprint.name} unlocked by ${player.name}.`,
     ],
   };
+
+  // Apply the research boost (ADR-014). May instantly unlock the node
+  // if accumulated progress now meets or exceeds the node cost.
+  newState = applyEurekaBoostToProgress(
+    newState,
+    playerId,
+    blueprint.reward.techId,
+    blueprint.reward.percent,
+  );
+
+  return newState;
 }
 
 // ─── Listener registration ────────────────────────────────────────────────────

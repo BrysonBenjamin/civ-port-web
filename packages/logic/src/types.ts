@@ -46,6 +46,7 @@ export {
 import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit, UnitLayer } from "@civ/types";
 import type { ActiveModifier } from "./modifiers/types";
 import type { ActiveGovernment, SlottedCard } from "./types/government";
+import type { ResearchProgress } from "./systems/progression/progressionTypes";
 
 // ─── Re-exports: Modifier Engine (ADR-011) ────────────────────────────────────
 export type {
@@ -64,6 +65,12 @@ export type {
   PolicyCard, SlottedCard, ActiveGovernment,
 } from "./types/government";
 export { GOVERNMENT_FRAMES, POLICY_CARDS, isSlotCompatible, frameSlotCapacity } from "./types/government";
+
+// ─── Re-exports: Progression System (ADR-014) ─────────────────────────────────
+export type {
+  ProgressionNode, TechNode, CivicNode, NodeUnlock, ResearchProgress,
+} from "./systems/progression/progressionTypes";
+export { EMPTY_RESEARCH_PROGRESS } from "./systems/progression/progressionTypes";
 
 // ─── 1. WORLD LAYER ──────────────────────────────────────────────────────────
 // BaseTerrainType, TerrainFeature, YieldModifier, and Tile are sourced from
@@ -217,6 +224,11 @@ export interface Player {
   readonly activeGovernment: ActiveGovernment | null;  // null until first government chosen
   // ── Progression / Eurekas (ADR-013) ────────────────────────────────────────
   readonly unlockedEurekas:  readonly string[];         // IDs of awarded Eureka boosts
+  // ── Tech / Civic research state (ADR-014) ──────────────────────────────────
+  // Optional for backwards-compatibility with pre-3.2 test fixtures.
+  // Absent ≡ EMPTY_RESEARCH_PROGRESS (no active research, no accumulated points).
+  readonly scienceProgress?: ResearchProgress;
+  readonly cultureProgress?: ResearchProgress;
 }
 
 // ─── 4. META LAYER ───────────────────────────────────────────────────────────
@@ -317,6 +329,12 @@ export interface SwapPoliciesCommand {
   readonly slottedCards: readonly SlottedCard[];
 }
 
+export interface SetResearchCommand {
+  readonly type:   "SET_RESEARCH";
+  readonly tree:   "science" | "culture";
+  readonly nodeId: string;
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -326,7 +344,8 @@ export type Command =
   | AddTagCommand
   | SetGlobalModifierCommand
   | PlaceDistrictCommand
-  | SwapPoliciesCommand;
+  | SwapPoliciesCommand
+  | SetResearchCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

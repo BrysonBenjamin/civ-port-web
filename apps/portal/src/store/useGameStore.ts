@@ -137,6 +137,8 @@ function createInitialState(): GameState {
       unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
       activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
       unlockedEurekas: [],
+      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
     },
     {
       player_id: "p2",
@@ -150,6 +152,8 @@ function createInitialState(): GameState {
       unlockedCards: [],
       activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
       unlockedEurekas: [],
+      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
+      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
     },
   ];
 
