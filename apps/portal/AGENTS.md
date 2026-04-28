@@ -42,6 +42,7 @@ Two Zustand stores — never conflate them:
 | **Camera / 60fps** | `src/store/gameStore.ts` | Camera position, entity render state — no game logic |
 
 Rule: **game logic never goes in `gameStore.ts`**. Dispatch commands only via `useGameStore.dispatch()`.
+The store bridge is the one place in the portal that intentionally wraps `@civ/logic` for React consumers.
 
 ## IPC Boundary
 
@@ -49,7 +50,7 @@ The portal communicates with the engine iframe via `window.postMessage`:
 
 - **Send**: `IpcMessage` from `@civ/protocol` — e.g. `INIT_MAP` with map data + units
 - **Receive**: `HEX_CLICKED` events from engine
-- **Never** import directly from `packages/logic` — only call `dispatch()` on the store
+- Portal UI, route handlers, and iframe layers should not import `@civ/logic` directly — go through `src/store/useGameStore.ts`
 
 @docs/architecture/ipc-protocol.md
 
@@ -57,12 +58,10 @@ The portal communicates with the engine iframe via `window.postMessage`:
 
 Before merging any portal PR:
 
-- [ ] Game logic never imported directly — dispatch only via `useGameStore.dispatch()`
+- [ ] Portal UI, route handlers, and iframe layers use `useGameStore.ts` as the only `@civ/logic` bridge
 - [ ] Camera/render state in `gameStore.ts`, not `useGameStore.ts` (ADR-004)
 - [ ] IPC messages use `IpcMessage` union from `@civ/protocol` (ADR-003)
 - [ ] Env vars via `process.env.NEXT_PUBLIC_*` — no hardcoded URLs
-- [ ] `lucide-react` installed before use: `npm install lucide-react`
-- [ ] `postprocessing` presence verified: `ls node_modules | grep postprocessing`
 
 ## Environment Variables
 
@@ -73,7 +72,7 @@ Before merging any portal PR:
 
 ## New Ideas
 
-Append discoveries and improvement ideas to `backlog/portal.md` — see `docs/management/AGENTS.md` for the backlog item format. A routine converts pending items to task files daily.
+Append discoveries and improvement ideas to `backlog/portal.md` — see `docs/management/AGENTS.md` for the backlog item format. Pending items can later be promoted into `tasks/active/` during triage.
 
 ## Task ID
 

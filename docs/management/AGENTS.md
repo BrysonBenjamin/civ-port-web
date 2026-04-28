@@ -10,7 +10,7 @@ Before proposing any code changes or starting a task:
 
 ## Task Execution Protocol
 
-- Task IDs use domain prefixes: **`T-L`** (Logic), **`T-P`** (Portal), **`T-E`** (Engine), **`T-X`** (Cross-domain).
+- Active task IDs use domain prefixes: **`T-L`** (Logic), **`T-P`** (Portal), **`T-E`** (Engine), **`T-X`** (Cross-domain). Historical completed bootstrap records may use **`C-*`**.
 - Task source of truth lives in `tasks/active/*.md` — one file per task, YAML frontmatter + description.
 - When starting a task, set `claimed_by: <worktree-branch>` and `status: in-progress` in its file.
 - If a shortcut is taken for speed, log it immediately in the `Technical Debt` table in `MANIFEST.md`.
@@ -19,7 +19,7 @@ Before proposing any code changes or starting a task:
   - Set `status: done` and add `completed_date`
   - Add `adr_impact` — which ADRs the task implements, validates, or depends on
   - Add a 1-sentence reasoning trace to `AUDIT_LOG.md` with the ADR number(s) referenced
-- `docs/management/TASKS.md` is **read-only** — auto-regenerated daily from task file frontmatter.
+- `docs/management/TASKS.md` is a checked-in summary. If it drifts, trust task frontmatter in `tasks/active/` and `tasks/completed/`.
 
 ## Non-Negotiable Architecture Rules
 
@@ -49,7 +49,7 @@ Use these before merging any PR. Each item maps to an enforced ADR.
 
 ### Portal Track (`apps/portal`)
 
-- [ ] Game logic never imported directly — dispatch commands only via `useGameStore.dispatch()`
+- [ ] Portal UI, route handlers, and iframe layers use `useGameStore.ts` as the only `@civ/logic` bridge
 - [ ] Camera/render state lives in `gameStore.ts`, not `useGameStore.ts` (ADR-004)
 - [ ] IPC messages use `IpcMessage` union from `@civ/protocol` (ADR-003)
 - [ ] Env vars referenced via `process.env.NEXT_PUBLIC_*` — no hardcoded URLs
@@ -60,6 +60,7 @@ Use these before merging any PR. Each item maps to an enforced ADR.
 - [ ] Hex world projections use flat-top axial formula: `x = 1.5 * q * SIZE`, `z = √3 * (r + q/2) * SIZE` (ADR-007)
 - [ ] Buffer stride unchanged (4 floats/tile) unless T-E007 / ADR-005 v2 is being implemented as a coordinated PR
 - [ ] `HeightmapCompute.ts` is the **only** WGSL file in the project; TSL everywhere else (ADR-006)
+- [ ] Engine stays display-only: no command resolution, validation ownership, or game-state mutation; helper-only imports do not change that boundary
 
 ## Adding a New Action
 
@@ -87,13 +88,13 @@ Priority order once T-L010 ships:
 
 ## Backlog Protocol
 
-The `backlog/` folder is the pre-triage queue. Use it to capture ideas and discoveries without creating a full task file — a routine converts pending items into `tasks/active/` daily at 8:47am PDT.
+The `backlog/` folder is the pre-triage queue. Use it to capture ideas and discoveries without creating a full task file. Pending items can later be promoted into `tasks/active/` during triage.
 
 **Writing to the backlog:**
 - Append `- [ ] [PRIORITY] **Title** — Description. (linked-ids)` to the correct domain file
 - Use `##` category headers to group related items
 - Do NOT check off, delete, or reorder existing items
-- Do NOT create task files directly for items you add to the backlog — let the routine do it
+- Do NOT create task files directly for casual idea capture — backlog promotion happens separately during triage
 
 **Format:**
 ```
@@ -105,7 +106,7 @@ The `backlog/` folder is the pre-triage queue. Use it to capture ideas and disco
 - `backlog/portal.md` — apps/portal changes (T-P* tasks)
 - `backlog/engine.md` — apps/engine or packages/math changes (T-E* tasks)
 
-The conversion routine marks converted items `[x]` with their assigned task ID and moves them to `backlog/archive/{domain}.md`.
+When an item is promoted, mark it `[x]` with its assigned task ID and move it to `backlog/archive/{domain}.md`.
 
 ---
 

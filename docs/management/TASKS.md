@@ -1,9 +1,10 @@
-# Task Management — Daily Summary
-<!-- AUTO-GENERATED: do not edit directly. Source of truth: /tasks/active/*.md -->
-<!-- Last updated: 2026-04-28 by scheduled routine -->
-<!-- To update manually: read /tasks/active/*.md frontmatter and regenerate the tables below -->
+# Task Management Summary
+<!-- Agent-facing summary. Source of truth: /tasks/active/*.md -->
+<!-- Completed records below also include historical C-* bootstrap entries. -->
+<!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
-Task IDs: **`T-L`** (Logic) · **`T-P`** (Portal) · **`T-E`** (Engine) · **`T-X`** (Cross-domain)
+Active Task IDs: **`T-L`** (Logic) · **`T-P`** (Portal) · **`T-E`** (Engine) · **`T-X`** (Cross-domain)
+Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 ---
 
