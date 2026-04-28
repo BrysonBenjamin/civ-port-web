@@ -7,29 +7,21 @@ import {
   mix,
   normalWorld,
   positionLocal,
-  vec2,
   vec3,
   float,
   add,
-  sub,
   mul,
-  div,
   select,
   equal,
-  texture,
-  clamp,
   smoothstep,
-  varying,
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
 import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT } from '@civ/math';
 import { HexConstants } from './constants';
-import { TERRAIN_BAKE_RESOLUTION } from './renderer/compute/HeightmapCompute';
 
 interface TileGridProps {
   mapBuffer: Float32Array;
   count: number;
-  heightmapTexture?: any;
   terrainPalette: TerrainPalettePreset;
   showGrid?: boolean;
 }
@@ -37,7 +29,6 @@ interface TileGridProps {
 export default function TileGrid({
   mapBuffer,
   count,
-  heightmapTexture,
   terrainPalette,
   showGrid = false,
 }: TileGridProps) {
@@ -60,23 +51,7 @@ export default function TileGrid({
       const pzTerm = add(rNode, mul(qNode, float(0.5)));
       const pz = mul(mul(radius, sqrt3), pzTerm);
 
-      const texel = float(1.0 / TERRAIN_BAKE_RESOLUTION);
-      const heightmapSize = float(TERRAIN_BAKE_RESOLUTION);
-      const halfWidth = div(heightmapSize, float(2.0));
-      const uRaw = div(add(qNode, halfWidth), heightmapSize);
-      const vRaw = div(add(rNode, halfWidth), heightmapSize);
-      const uv0 = vec2(
-        clamp(uRaw, texel, sub(float(1.0), texel)),
-        clamp(vRaw, texel, sub(float(1.0), texel)),
-      );
-
-      let heightVar: any = float(0.0);
-      if (heightmapTexture) {
-        heightVar = varying(texture(heightmapTexture, uv0).r, 'vHeight');
-      }
-
-      const heightDisplacement = mul(heightVar, float(HexConstants.ELEV_SCALE));
-      const finalPosition = add(positionLocal, vec3(px, heightDisplacement, pz));
+      const finalPosition = add(positionLocal, vec3(px, float(0.0), pz));
 
       const plainsColor = color(terrainPalette.terrain.plains);
       const grasslandColor = color(terrainPalette.terrain.grassland);
@@ -124,7 +99,7 @@ export default function TileGrid({
       document.body.innerHTML = `<h1 style="color:red;z-index:9999;position:absolute;">${e.message}<br/>${e.stack}</h1>`;
       return new THREE.MeshBasicMaterial({ color: 'red' });
     }
-  }, [bufferAttr, count, heightmapTexture, showGrid, terrainPalette]);
+  }, [bufferAttr, count, showGrid, terrainPalette]);
 
   return (
     <instancedMesh
