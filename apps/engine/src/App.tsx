@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { WebGPURenderer } from 'three/webgpu'
@@ -16,17 +16,64 @@ import ClutterInstanced from './ClutterInstanced'
 import { SplineManager } from './terrain/SplineManager'
 import { UnitManager } from './entities/UnitManager'
 import { InputManager } from './systems/InputManager'
-import { createHeightmapComputeBinding } from './renderer/compute/HeightmapCompute'
 import { computeWorldBounds, HexConstants, type WorldBounds } from './constants'
 import type { IpcMessage } from '@civ/protocol'
+import type { SplatUniforms } from './renderer/materials/SplatMaterial'
 
 const SEARCH_PARAMS = new URLSearchParams(window.location.search);
 const SHOW_LIGHT_DEBUG = SEARCH_PARAMS.has('lightdebug');
 const SHOW_TERRAIN_GRID = SEARCH_PARAMS.has('terraingrid');
 const SHOW_SPLINE_DEBUG = SEARCH_PARAMS.has('splines');
+const SHOW_SPLAT_DEBUG = SEARCH_PARAMS.has('splatdebug');
 const SHOW_TERRAIN_PALETTE_DEBUG = true;
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
 const DEFAULT_EXPOSURE = 1.15;
+
+// ─── Procedural placeholder textures ────────────────────────────────────────
+// Replace these with TextureLoader calls once real asset files are available.
+// The DataTextures use a simple hash-noise pattern so they look reasonable even
+// at this small (64×64) resolution.
+
+function hashNoise(x: number, y: number): number {
+  const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return v - Math.floor(v);
+}
+
+function makeProceduralTexture(
+  size: number,
+  fn: (x: number, y: number) => [number, number, number],
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const [r, g, b] = fn(x, y);
+      data[idx]     = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const GRASS_TEXTURE = makeProceduralTexture(64, (x, y) => {
+  const n = hashNoise(x, y);
+  return [
+    Math.round(55  + n * 25),
+    Math.round(100 + n * 45),
+    Math.round(35  + n * 20),
+  ];
+});
+
+const ROCK_TEXTURE = makeProceduralTexture(64, (x, y) => {
+  const n = hashNoise(x * 2.3, y * 1.7);
+  const base = Math.round(85 + n * 40);
+  return [base, Math.round(base * 0.93), Math.round(base * 0.85)];
+});
 
 function paletteSwatch(colorValue: string): string {
   return colorValue;
@@ -42,51 +89,6 @@ function parseClampedNumber(value: string | null, fallback: number, min: number,
   return Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
 }
 
-function createFilterableHalfFloatTexture(width: number, height: number, name: string): THREE.DataTexture {
-  const tex = new THREE.DataTexture(
-    new Uint16Array(width * height * 4),
-    width,
-    height,
-    THREE.RGBAFormat,
-    THREE.HalfFloatType,
-  );
-  tex.name = name;
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createTerrainDataTexture(buffer: Float32Array, width: number, height: number): THREE.DataTexture {
-  const encoded = new Uint8Array(width * height * 4);
-
-  for (let i = 0; i < width * height; i++) {
-    encoded[i * 4] = clamp(Math.round(buffer[i * 4 + 2]), 0, 255);
-    encoded[i * 4 + 3] = clamp(Math.round(buffer[i * 4 + 3] * 255), 0, 255);
-  }
-
-  const tex = new THREE.DataTexture(
-    encoded,
-    width,
-    height,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
-  );
-  tex.name = 'terrain-data';
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function sphericalToCartesian(azimuthDeg: number, elevationDeg: number, radius: number): [number, number, number] {
   const azimuth = azimuthDeg * (Math.PI / 180);
   const elevation = elevationDeg * (Math.PI / 180);
@@ -97,85 +99,6 @@ function sphericalToCartesian(azimuthDeg: number, elevationDeg: number, radius: 
     Math.sin(elevation) * radius,
     Math.cos(azimuth) * cosElevation * radius,
   ];
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
-function axialRound(q: number, r: number): [number, number] {
-  const s = -q - r;
-  let rq = Math.round(q);
-  let rr = Math.round(r);
-  let rs = Math.round(s);
-
-  const qDiff = Math.abs(rq - q);
-  const rDiff = Math.abs(rr - r);
-  const sDiff = Math.abs(rs - s);
-
-  if (qDiff > rDiff && qDiff > sDiff) {
-    rq = -rr - rs;
-  } else if (rDiff > sDiff) {
-    rr = -rq - rs;
-  } else {
-    rs = -rq - rr;
-  }
-
-  return [rq, rr];
-}
-
-function sampleTerrainTier(buffer: Float32Array, width: number, height: number, q: number, r: number): number | null {
-  const row = Math.round(r);
-  const col = Math.round(q) + Math.floor(r * 0.5);
-  if (row < 0 || row >= height || col < 0 || col >= width) return null;
-  return buffer[(row * width + col) * 4 + 2] ?? null;
-}
-
-function dominantNeighborOffset(dq: number, dr: number, ds: number): [number, number] {
-  const aq = Math.abs(dq);
-  const ar = Math.abs(dr);
-  const as = Math.abs(ds);
-
-  if (aq >= ar && aq >= as) {
-    return dq >= 0 ? [1, 0] : [-1, 0];
-  }
-
-  if (ar >= as) {
-    return dr >= 0 ? [0, 1] : [0, -1];
-  }
-
-  return ds >= 0 ? [-1, 1] : [1, -1];
-}
-
-function createSteppedTerrainSampler({
-  mapBuffer,
-  width,
-  height,
-}: {
-  mapBuffer: Float32Array;
-  width: number;
-  height: number;
-}) {
-  const sqrt3 = Math.sqrt(3);
-
-  return (worldX: number, worldZ: number) => {
-    const q = ((2 / 3) * worldX) / HexConstants.SIZE;
-    const r = (((sqrt3 / 3) * worldZ) - (worldX / 3)) / HexConstants.SIZE;
-    const [centerQ, centerR] = axialRound(q, r);
-    const dq = q - centerQ;
-    const dr = r - centerR;
-    const ds = -dq - dr;
-    const edgeMetric = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds)) * 2;
-    const rampMask = smoothstep(HexConstants.PLATEAU_FRACTION, 1, edgeMetric);
-
-    const centerTier = sampleTerrainTier(mapBuffer, width, height, centerQ, centerR) ?? 0;
-    const [offsetQ, offsetR] = dominantNeighborOffset(dq, dr, ds);
-    const neighborTier =
-      sampleTerrainTier(mapBuffer, width, height, centerQ + offsetQ, centerR + offsetR) ?? centerTier;
-
-    return THREE.MathUtils.lerp(centerTier, neighborTier, rampMask) * HexConstants.ELEV_SCALE;
-  };
 }
 
 function LightDebugPanel({
@@ -349,6 +272,76 @@ function TerrainPaletteDebugPanel({
   );
 }
 
+function SplatDebugPanel({ uniforms }: { uniforms: SplatUniforms }) {
+  const [edge0, setEdge0] = useState(uniforms.edge0.value);
+  const [edge1, setEdge1] = useState(uniforms.edge1.value);
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        bottom: 16,
+        left: 16,
+        zIndex: 20,
+        width: 220,
+        padding: 12,
+        borderRadius: 10,
+        background: 'rgba(14, 18, 20, 0.82)',
+        color: '#f2efe3',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: 12,
+        backdropFilter: 'blur(10px)',
+        border: '1px solid rgba(242, 239, 227, 0.14)',
+        boxShadow: '0 12px 30px rgba(0, 0, 0, 0.22)',
+      }}
+    >
+      <div style={{ marginBottom: 10, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        Splat Threshold
+      </div>
+
+      <label style={{ display: 'block', marginBottom: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Edge 0 (rock start)</span>
+          <span>{edge0.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={edge0}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setEdge0(v);
+            uniforms.edge0.value = v;
+          }}
+          style={{ width: '100%' }}
+        />
+      </label>
+
+      <label style={{ display: 'block' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Edge 1 (grass start)</span>
+          <span>{edge1.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={edge1}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setEdge1(v);
+            uniforms.edge1.value = v;
+          }}
+          style={{ width: '100%' }}
+        />
+      </label>
+    </div>
+  );
+}
+
 function SceneLighting({
   azimuth,
   elevation,
@@ -419,9 +412,7 @@ export default function App() {
   const [hexCount,  setHexCount]        = useState<number>(0);
   const [mapDataStore, setMapDataStore] = useState<Record<string, unknown> | null>(null);
   const [unitStore, setUnitStore] = useState<unknown[] | null>(null);
-  const [heightmapTexture, setHeightmapTexture] = useState<THREE.Texture | null>(null);
   const [worldBounds, setWorldBounds] = useState<WorldBounds | null>(null);
-  const [heightSampler, setHeightSampler] = useState<((worldX: number, worldZ: number) => number) | null>(null);
   const [lightAzimuth, setLightAzimuth] = useState<number>(63);
   const [lightElevation, setLightElevation] = useState<number>(61);
   const [toneMappingExposure, setToneMappingExposure] = useState<number>(
@@ -436,9 +427,9 @@ export default function App() {
     [terrainPaletteId],
   );
 
-  const rendererRef = useRef<WebGPURenderer | null>(null);
-  const terrainBakedRef = useRef(false);
-  const mapParamsRef = useRef<{ buffer: Float32Array; width: number; height: number } | null>(null);
+  const rendererRef       = useRef<WebGPURenderer | null>(null);
+  const splatUniformsRef  = useRef<SplatUniforms | null>(null);
+  const [splatUniformsReady, setSplatUniformsReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -453,42 +444,6 @@ export default function App() {
     rendererRef.current.toneMappingExposure = toneMappingExposure;
   }, [toneMappingExposure]);
 
-  const bakeTerrainResources = useCallback(async () => {
-    if (terrainBakedRef.current || !rendererRef.current || !mapParamsRef.current) return;
-    terrainBakedRef.current = true;
-
-    const renderer = rendererRef.current;
-    const { buffer, width, height } = mapParamsRef.current;
-
-    try {
-      const terrainTex = createTerrainDataTexture(buffer, width, height);
-      const { storeTexture: heightTex, computeNode: heightNode } = createHeightmapComputeBinding(terrainTex, width, height);
-      await renderer.computeAsync(heightNode);
-
-      const heightImage = heightTex.image as { width: number; height: number };
-      const sampledHeightTex = createFilterableHalfFloatTexture(
-        heightImage.width,
-        heightImage.height,
-        'terrain-height-sampled',
-      );
-      renderer.initTexture(sampledHeightTex);
-      renderer.copyTextureToTexture(heightTex, sampledHeightTex);
-
-      const bounds = computeWorldBounds(width, height);
-      const sampler = createSteppedTerrainSampler({ mapBuffer: buffer, width, height });
-
-      setHeightmapTexture(sampledHeightTex);
-      setWorldBounds(bounds);
-      setHeightSampler(() => sampler);
-      terrainTex.dispose();
-
-      console.log('[Engine] Stepped rug resources baked.');
-    } catch (err) {
-      terrainBakedRef.current = false;
-      console.error('[Engine] Terrain resource bake failed:', err);
-    }
-  }, []);
-
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const data = event.data as IpcMessage;
@@ -497,16 +452,11 @@ export default function App() {
         const { width, height, mapData, units } = data;
         const generatedBuffer = generateMapBuffer(width, height, mapData);
         const bounds = computeWorldBounds(width, height);
-        terrainBakedRef.current = false;
-        setHeightmapTexture(null);
         setMapBuffer(generatedBuffer);
-        mapParamsRef.current = { buffer: generatedBuffer, width, height };
         setHexCount(width * height);
         setWorldBounds(bounds);
-        setHeightSampler(() => createSteppedTerrainSampler({ mapBuffer: generatedBuffer, width, height }));
         setMapDataStore(mapData as Record<string, unknown>);
         setUnitStore(units as unknown[]);
-        bakeTerrainResources();
       }
     };
 
@@ -580,7 +530,7 @@ export default function App() {
     }
 
     return () => window.removeEventListener('message', handler);
-  }, [bakeTerrainResources]);
+  }, []);
 
   const cameraTarget = worldBounds
     ? ([worldBounds.centerX, 0, worldBounds.centerZ] as [number, number, number])
@@ -604,6 +554,9 @@ export default function App() {
           onPaletteChange={setTerrainPaletteId}
         />
       )}
+      {SHOW_SPLAT_DEBUG && splatUniformsReady && splatUniformsRef.current && (
+        <SplatDebugPanel uniforms={splatUniformsRef.current} />
+      )}
       <Canvas
         gl={async (props: Record<string, unknown>) => {
           const renderer = new WebGPURenderer({
@@ -615,7 +568,6 @@ export default function App() {
           renderer.toneMappingExposure = toneMappingExposure;
           renderer.outputColorSpace = SRGBColorSpace;
           rendererRef.current = renderer;
-          bakeTerrainResources();
           return renderer;
         }}
         camera={{ position: [24, 60, 120], fov: 45 }}
@@ -629,15 +581,17 @@ export default function App() {
           <TileGrid
             mapBuffer={mapBuffer}
             count={hexCount}
-            heightmapTexture={heightmapTexture}
             terrainPalette={terrainPalette}
             showGrid={SHOW_TERRAIN_GRID}
+            grassTexture={GRASS_TEXTURE}
+            rockTexture={ROCK_TEXTURE}
+            onSplatReady={(u) => { splatUniformsRef.current = u; setSplatUniformsReady(true); }}
           />
         )}
 
         {mapDataStore && (
           <>
-            <ClutterInstanced mapData={mapDataStore} heightSampler={heightSampler ?? undefined} />
+            <ClutterInstanced mapData={mapDataStore} />
             {SHOW_SPLINE_DEBUG && <SplineManager mapData={mapDataStore} worldScale={1.0} />}
           </>
         )}
@@ -645,7 +599,6 @@ export default function App() {
           <UnitManager
             units={unitStore as never[]}
             worldScale={1.0}
-            heightSampler={heightSampler ?? undefined}
             terrainPalette={terrainPalette}
           />
         )}
