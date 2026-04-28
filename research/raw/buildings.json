@@ -1,0 +1,313 @@
+{
+  "BUILDING_ARENA": {
+    "district": "DISTRICT_ENTERTAINMENT_COMPLEX",
+    "era": "ANCIENT",
+    "cost_base": 150,
+    "maintenance_gold": 1,
+    "base_yields": { "CULTURE": 1 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Provides +1 Amenity from entertainment."
+    ]
+  },
+  "BUILDING_ZOO": {
+    "district": "DISTRICT_ENTERTAINMENT_COMPLEX",
+    "era": "INDUSTRIAL",
+    "cost_base": 290,
+    "maintenance_gold": 2,
+    "base_yields": { "SCIENCE": 1 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Provides +1 Amenity to all City Centers within 6 tiles.",
+      "+1 Science for every Marsh and Rainforest in this city."
+    ]
+  },
+  "BUILDING_STADIUM": {
+    "district": "DISTRICT_ENTERTAINMENT_COMPLEX",
+    "era": "MODERN",
+    "cost_base": 440,
+    "maintenance_gold": 3,
+    "base_yields": { "CULTURE": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Provides +2 Amenities to all City Centers within 6 tiles.",
+      "If Powered: Provides +2 additional Amenities to those cities."
+    ]
+  },
+  "BUILDING_FERRIS_WHEEL": {
+    "district": "DISTRICT_WATER_PARK",
+    "era": "MODERN",
+    "cost_base": 290,
+    "maintenance_gold": 1,
+    "base_yields": { "CULTURE": 3 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Provides +1 Amenity from entertainment."
+    ]
+  },
+  "BUILDING_ANCESTRAL_HALL": {
+    "district": "DISTRICT_GOVERNMENT_PLAZA",
+    "era": "CLASSICAL",
+    "cost_base": 150,
+    "maintenance_gold": 1,
+    "base_yields": {},
+    "housing": 0,
+    "custom_logic_flag": [
+      "Tier 1 exclusive.",
+      "+50% Production toward Settlers.",
+      "New cities receive a free Builder."
+    ]
+  },
+  "BUILDING_INTELLIGENCE_AGENCY": {
+    "district": "DISTRICT_GOVERNMENT_PLAZA",
+    "era": "RENAISSANCE",
+    "cost_base": 290,
+    "maintenance_gold": 1,
+    "base_yields": {},
+    "housing": 0,
+    "custom_logic_flag": [
+      "Tier 2 exclusive.",
+      "+1 Spy and +1 Spy Capacity.",
+      "All Spy operations have a higher chance of success."
+    ]
+  },
+  "BUILDING_ROYAL_SOCIETY": {
+    "district": "DISTRICT_GOVERNMENT_PLAZA",
+    "era": "MODERN",
+    "cost_base": 440,
+    "maintenance_gold": 1,
+    "base_yields": {},
+    "housing": 0,
+    "custom_logic_flag": [
+      "Tier 3 exclusive.",
+      "Allows Builders to use charges to provide Production toward Space Race projects."
+    ]
+  },
+  "BUILDING_AIRPORT": {
+    "district": "DISTRICT_AERODROME",
+    "era": "ATOMIC",
+    "cost_base": 440,
+    "maintenance_gold": 2,
+    "base_yields": { "PRODUCTION": 3 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Provides +2 Air Slot capacity.",
+      "Allows rapid deployment (teleportation) of land units between Airports."
+    ]
+  },
+  "BUILDING_SHRINE": {
+    "district": "DISTRICT_HOLY_SITE",
+    "era": "ANCIENT",
+    "cost_base": 70,
+    "maintenance_gold": 1,
+    "base_yields": { "FAITH": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Allows the purchase of Missionaries with Faith."
+    ]
+  },
+  "BUILDING_TEMPLE": {
+    "district": "DISTRICT_HOLY_SITE",
+    "era": "CLASSICAL",
+    "cost_base": 120,
+    "maintenance_gold": 2,
+    "base_yields": { "FAITH": 4 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Prophet Point.",
+      "Contains 1 Relic slot.",
+      "Allows the purchase of Apostles, Inquisitors, and Gurus with Faith."
+    ]
+  },
+  "BUILDING_WORKSHOP": {
+    "district": "DISTRICT_INDUSTRIAL_ZONE",
+    "era": "MEDIEVAL",
+    "cost_base": 195,
+    "maintenance_gold": 1,
+    "base_yields": { "PRODUCTION": 3 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Engineer Point."
+    ]
+  },
+  "BUILDING_FACTORY": {
+    "district": "DISTRICT_INDUSTRIAL_ZONE",
+    "era": "INDUSTRIAL",
+    "cost_base": 390,
+    "maintenance_gold": 2,
+    "base_yields": { "PRODUCTION": 3 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Engineer Point.",
+      "Yield reaches all City Centers within 6 tiles.",
+      "If Powered: Grants +3 additional Production."
+    ]
+  },
+  "BUILDING_POWER_PLANT_COAL": {
+    "district": "DISTRICT_INDUSTRIAL_ZONE",
+    "era": "MODERN",
+    "cost_base": 525,
+    "maintenance_gold": 3,
+    "base_yields": { "PRODUCTION": 0 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Engineer Point.",
+      "Provides Production equal to the Industrial Zone's adjacency bonus.",
+      "Converts Coal into Power (Regional, 6 tiles).",
+      "Increases CO2 levels."
+    ]
+  },
+  "BUILDING_BARRACKS": {
+    "district": "DISTRICT_ENCAMPMENT",
+    "era": "ANCIENT",
+    "cost_base": 90,
+    "maintenance_gold": 1,
+    "base_yields": { "PRODUCTION": 1 },
+    "housing": 1,
+    "custom_logic_flag": [
+      "Mutually exclusive with Stable.",
+      "Grants +1 Great General point.",
+      "25% Combat Experience for all melee and ranged land units trained in city."
+    ]
+  },
+  "BUILDING_LIBRARY": {
+    "district": "DISTRICT_CAMPUS",
+    "era": "ANCIENT",
+    "cost_base": 90,
+    "maintenance_gold": 1,
+    "base_yields": { "SCIENCE": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Scientist Point.",
+      "Contains 1 Great Work of Writing slot."
+    ]
+  },
+  "BUILDING_UNIVERSITY": {
+    "district": "DISTRICT_CAMPUS",
+    "era": "MEDIEVAL",
+    "cost_base": 250,
+    "maintenance_gold": 2,
+    "base_yields": { "SCIENCE": 4 },
+    "housing": 1,
+    "custom_logic_flag": [
+      "Grants 1 Great Scientist Point.",
+      "Grants +1 Science for every Rainforest tile in this city."
+    ]
+  },
+  "BUILDING_RESEARCH_LAB": {
+    "district": "DISTRICT_CAMPUS",
+    "era": "MODERN",
+    "cost_base": 440,
+    "maintenance_gold": 3,
+    "base_yields": { "SCIENCE": 5 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Scientist Point.",
+      "If Powered: Grants +3 additional Science.",
+      "If Powered: Grants +10% Science in city."
+    ]
+  },
+  "BUILDING_AMPHITHEATER": {
+    "district": "DISTRICT_THEATER_SQUARE",
+    "era": "CLASSICAL",
+    "cost_base": 150,
+    "maintenance_gold": 1,
+    "base_yields": { "CULTURE": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Writer Point.",
+      "Contains 2 Great Work of Writing slots."
+    ]
+  },
+  "BUILDING_MUSEUM_ART": {
+    "district": "DISTRICT_THEATER_SQUARE",
+    "era": "RENAISSANCE",
+    "cost_base": 290,
+    "maintenance_gold": 2,
+    "base_yields": { "CULTURE": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Mutually exclusive with Museum Archeology.",
+      "Grants 2 Great Artist Points.",
+      "Contains 3 Art slots (cannot be Artifacts).",
+      "Theming Bonus: +100% yields if slots are filled with same type of art by different artists."
+    ]
+  },
+  "BUILDING_MUSEUM_ARCHEOLOGY": {
+    "district": "DISTRICT_THEATER_SQUARE",
+    "era": "RENAISSANCE",
+    "cost_base": 290,
+    "maintenance_gold": 2,
+    "base_yields": { "CULTURE": 2 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Mutually exclusive with Museum Art.",
+      "Grants 2 Great Artist Points.",
+      "Contains 3 Artifact slots.",
+      "Allows the city to train Archeologists.",
+      "Theming Bonus: +100% yields if slots are filled with same era artifacts from different civilizations."
+    ]
+  },
+  "BUILDING_MARKET": {
+    "district": "DISTRICT_COMMERCIAL_HUB",
+    "era": "CLASSICAL",
+    "cost_base": 120,
+    "maintenance_gold": 0,
+    "base_yields": { "GOLD": 3 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Merchant Point.",
+      "Contains 1 Great Work of Writing slot (only if built by certain Civs, else 0)."
+    ]
+  },
+  "BUILDING_BANK": {
+    "district": "DISTRICT_COMMERCIAL_HUB",
+    "era": "RENAISSANCE",
+    "cost_base": 290,
+    "maintenance_gold": 0,
+    "base_yields": { "GOLD": 5 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Merchant Point."
+    ]
+  },
+  "BUILDING_STOCK_EXCHANGE": {
+    "district": "DISTRICT_COMMERCIAL_HUB",
+    "era": "MODERN",
+    "cost_base": 440,
+    "maintenance_gold": 0,
+    "base_yields": { "GOLD": 7 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Merchant Point.",
+      "If Powered: Grants +7 additional Gold."
+    ]
+  },
+  "BUILDING_LIGHTHOUSE": {
+    "district": "DISTRICT_HARBOR",
+    "era": "CLASSICAL",
+    "cost_base": 120,
+    "maintenance_gold": 0,
+    "base_yields": { "FOOD": 1 },
+    "housing": 1,
+    "custom_logic_flag": [
+      "Grants 1 Great Admiral Point.",
+      "Grants +1 Gold to all Coast tiles in city.",
+      "Grants +2 Housing if adjacent to City Center."
+    ]
+  },
+  "BUILDING_SHIPYARD": {
+    "district": "DISTRICT_HARBOR",
+    "era": "RENAISSANCE",
+    "cost_base": 290,
+    "maintenance_gold": 0,
+    "base_yields": { "PRODUCTION": 0 },
+    "housing": 0,
+    "custom_logic_flag": [
+      "Grants 1 Great Admiral Point.",
+      "Grants Production bonus equal to the Gold adjacency bonus of the Harbor district.",
+      "Grants +1 Production to all Coast tiles in city.",
+      "Allows training of naval units with +25% combat experience."
+    ]
+  }
+}

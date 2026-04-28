@@ -18,17 +18,17 @@
 
 ## Technical Debt & Prototyping Shortcuts
 
-| Entry Date | ID | Component | Description | Refactor Priority |
-| :--- | :--- | :--- | :--- | :--- |
-| 2026-04-27 | D-001 | `packages/logic/src/state/initial.ts` | `createInitialState()` and `generateHexMap()` still live in `apps/portal/src/store/useGameStore.ts`. Stub placeholder only. | High |
-| 2026-04-27 | D-002 | `packages/logic/src/modifiers/index.ts` | Civ6-style Effect/Requirement engine is scaffold only — `export {}`. Modifiers are not data-driven yet. | Medium |
-| 2026-04-27 | D-003 | `apps/portal/src/app/api/ai/route.ts` | AI Vibe Console route stubs hardcoded response. Vercel AI SDK streaming commented out pending `OPENAI_API_KEY`. | Medium |
-| 2026-04-27 | D-004 | `apps/portal/src/app/page.tsx:31` | Engine iframe URL hardcoded to `http://localhost:5173`. Breaks in any non-localhost deployment. | High |
-| 2026-04-27 | D-005 | `apps/portal/src/store/useGameStore.ts` | `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables belong in `packages/logic/constants/index.ts` but remain portal-side. | Medium |
-| 2026-04-27 | D-006 | `systems/healingSystem.ts` | Defines `const HEAL_PER_TURN = 5` locally — duplicates the constant already in `constants/index.ts`. | Low |
-| 2026-04-27 | D-007 | `systems/economy/growthSystem.ts` | Inline magic numbers for growth threshold — should import from `constants/index.ts`. | Low |
-| 2026-04-27 | D-008 | Entire monorepo | Zero test files. 10 test modules planned in `packages/logic/tests/README.md`, none implemented. No test runner configured. | Critical |
-| 2026-04-27 | D-009 | Root / `apps/portal` | No `.env.example` file. `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` are undocumented. | High |
+| Entry Date | ID | Domain | Component | Description | Refactor Priority |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-04-27 | D-001 | Logic | `packages/logic/src/state/initial.ts` | `createInitialState()` and `generateHexMap()` still live in `apps/portal/src/store/useGameStore.ts`. Stub placeholder only. | High |
+| 2026-04-27 | D-002 | Logic | `packages/logic/src/modifiers/index.ts` | Civ6-style Effect/Requirement engine is scaffold only — `export {}`. Modifiers are not data-driven yet. | Medium |
+| 2026-04-27 | D-003 | Portal | `apps/portal/src/app/api/ai/route.ts` | AI Vibe Console route stubs hardcoded response. Vercel AI SDK streaming commented out pending `OPENAI_API_KEY`. | Medium |
+| 2026-04-27 | D-004 | Portal | `apps/portal/src/app/page.tsx:31` | Engine iframe URL hardcoded to `http://localhost:5173`. Breaks in any non-localhost deployment. | ~~High~~ Resolved by T-P002 |
+| 2026-04-27 | D-005 | Portal | `apps/portal/src/store/useGameStore.ts` | `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables belong in `packages/logic/constants/index.ts` but remain portal-side. | Medium |
+| 2026-04-27 | D-006 | Logic | `systems/healingSystem.ts` | Defines `const HEAL_PER_TURN = 5` locally — duplicates the constant already in `constants/index.ts`. | Low |
+| 2026-04-27 | D-007 | Logic | `systems/economy/growthSystem.ts` | Inline magic numbers for growth threshold — should import from `constants/index.ts`. | Low |
+| 2026-04-27 | D-008 | Cross | Entire monorepo | Zero test files. 10 test modules planned in `packages/logic/tests/README.md`, none implemented. No test runner configured. | ~~Critical~~ Resolved by T-L001 |
+| 2026-04-27 | D-009 | Cross | Root / `apps/portal` | No `.env.example` file. `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` are undocumented. | ~~High~~ Resolved by T-X003 |
 
 ---
 
@@ -36,21 +36,21 @@
 
 ### Commands (types defined, no handlers)
 
-| Command | Description | Linked ADR / Roadmap |
-| :--- | :--- | :--- |
-| `RESEARCH_TECH` | Tech tree progression | logic-roadmap.md |
-| `PROPOSE_DEAL` | Diplomacy deal offers | logic-roadmap.md |
-| `OPEN_TRADE_ROUTE` | Trade route establishment | logic-roadmap.md |
-| `QUEUE_PRODUCTION` | City production queue | logic-roadmap.md |
+| Command | Description | Domain | Linked ADR / Roadmap |
+| :--- | :--- | :--- | :--- |
+| `RESEARCH_TECH` | Tech tree progression | Logic | logic-roadmap.md |
+| `PROPOSE_DEAL` | Diplomacy deal offers | Logic | logic-roadmap.md |
+| `OPEN_TRADE_ROUTE` | Trade route establishment | Logic | logic-roadmap.md |
+| `QUEUE_PRODUCTION` | City production queue | Logic | logic-roadmap.md |
 
 ### Systems (pipeline stubs not yet created)
 
-| System | Description | Linked ADR / Roadmap |
-| :--- | :--- | :--- |
-| `visibilitySystem.ts` | Fog-of-war tile reveal computation | logic-roadmap.md |
-| `combatSystem.ts` | Auto-resolve pending combat results | logic-roadmap.md |
-| `tagResolverSystem.ts` | Pre-process unit vibe-string tags each turn | logic-roadmap.md |
+| System | Description | Domain | Linked ADR / Roadmap |
+| :--- | :--- | :--- | :--- |
+| `visibilitySystem.ts` | Fog-of-war tile reveal computation | Logic | logic-roadmap.md |
+| `combatSystem.ts` | Auto-resolve pending combat results | Logic | logic-roadmap.md |
+| `tagResolverSystem.ts` | Pre-process unit vibe-string tags each turn | Logic | logic-roadmap.md |
 
 ### Buffer Format Expansion
 
-The GPU tile buffer is currently 4 floats/tile `[q, r, terrainType, visibility]`. ADR-005 proposes expanding to 6 floats `[q, r, terrainType, elevation, featureType, visibility]` to enable GPU-side pathfinding and fog-of-war compute. Requires coordinated update across `packages/math/src/bufferMath.ts`, `apps/engine/src/TileGrid.tsx`, and `apps/engine/src/renderer/compute/HeightmapCompute.ts`.
+The GPU tile buffer is currently 4 floats/tile `[q, r, terrainType, visibility]`. ADR-005 proposes expanding to 6 floats `[q, r, terrainType, elevation, featureType, visibility]` to enable GPU-side pathfinding and fog-of-war compute. Requires coordinated update across `packages/math/src/bufferMath.ts`, `apps/engine/src/TileGrid.tsx`, and `apps/engine/src/renderer/compute/HeightmapCompute.ts`. Tracked as **T-E007** (Engine track, blocked — coordinated PR only).

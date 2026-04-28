@@ -1,0 +1,410 @@
+{
+  "TECH_POTTERY": {
+    "era": "ANCIENT",
+    "cost_science": 25,
+    "prerequisites": [],
+    "unlocks": ["BUILDING_GRANARY"],
+    "eureka_condition": null,
+    "custom_logic_flag": []
+  },
+  "TECH_ANIMAL_HUSBANDRY": {
+    "era": "ANCIENT",
+    "cost_science": 25,
+    "prerequisites": [],
+    "unlocks": ["IMPROVEMENT_CAMP", "IMPROVEMENT_PASTURE", "RESOURCE_HORSES"],
+    "eureka_condition": null,
+    "custom_logic_flag": ["Reveals Horses on the map."]
+  },
+  "TECH_MINING": {
+    "era": "ANCIENT",
+    "cost_science": 25,
+    "prerequisites": [],
+    "unlocks": ["IMPROVEMENT_MINE", "IMPROVEMENT_QUARRY"],
+    "eureka_condition": null,
+    "custom_logic_flag": ["Allows clearing of Woods."]
+  },
+  "TECH_SAILING": {
+    "era": "ANCIENT",
+    "cost_science": 50,
+    "prerequisites": [],
+    "unlocks": ["UNIT_GALLEY", "IMPROVEMENT_FISHING_BOATS"],
+    "eureka_condition": "Found a city on the Coast.",
+    "custom_logic_flag": ["Allows Builder units to embark on water tiles."]
+  },
+  "TECH_ASTROLOGY": {
+    "era": "ANCIENT",
+    "cost_science": 50,
+    "prerequisites": [],
+    "unlocks": ["DISTRICT_HOLY_SITE", "BUILDING_SHRINE", "WONDER_STONEHENGE"],
+    "eureka_condition": "Discover a Natural Wonder.",
+    "custom_logic_flag": []
+  },
+  "TECH_IRRIGATION": {
+    "era": "ANCIENT",
+    "cost_science": 50,
+    "prerequisites": ["TECH_POTTERY"],
+    "unlocks": ["IMPROVEMENT_PLANTATION", "WONDER_HANGING_GARDENS"],
+    "eureka_condition": "Build a Farm on a resource.",
+    "custom_logic_flag": ["Allows clearing of Marsh."]
+  },
+  "TECH_WRITING": {
+    "era": "ANCIENT",
+    "cost_science": 50,
+    "prerequisites": ["TECH_POTTERY"],
+    "unlocks": ["DISTRICT_CAMPUS", "BUILDING_LIBRARY"],
+    "eureka_condition": "Meet another Civilization.",
+    "custom_logic_flag": []
+  },
+  "TECH_ARCHERY": {
+    "era": "ANCIENT",
+    "cost_science": 50,
+    "prerequisites": ["TECH_ANIMAL_HUSBANDRY"],
+    "unlocks": ["UNIT_ARCHER"],
+    "eureka_condition": "Kill a unit with a Slinger.",
+    "custom_logic_flag": []
+  },
+  "TECH_MASONRY": {
+    "era": "ANCIENT",
+    "cost_science": 80,
+    "prerequisites": ["TECH_MINING"],
+    "unlocks": ["BUILDING_ANCIENT_WALLS", "UNIT_BATTERING_RAM", "WONDER_PYRAMIDS"],
+    "eureka_condition": "Build a Quarry.",
+    "custom_logic_flag": []
+  },
+  "TECH_BRONZE_WORKING": {
+    "era": "ANCIENT",
+    "cost_science": 80,
+    "prerequisites": ["TECH_MINING"],
+    "unlocks": ["DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS", "UNIT_SPEARMAN", "RESOURCE_IRON"],
+    "eureka_condition": "Kill 3 Barbarians.",
+    "custom_logic_flag": ["Reveals Iron on the map.", "Allows clearing of Rainforest."]
+  },
+  "TECH_THE_WHEEL": {
+    "era": "ANCIENT",
+    "cost_science": 80,
+    "prerequisites": ["TECH_MINING"],
+    "unlocks": ["UNIT_HEAVY_CHARIOT", "BUILDING_WATER_MILL"],
+    "eureka_condition": "Mine a resource.",
+    "custom_logic_flag": []
+  },
+  "TECH_CELESTIAL_NAVIGATION": {
+    "era": "CLASSICAL",
+    "cost_science": 120,
+    "prerequisites": ["TECH_SAILING", "TECH_ASTROLOGY"],
+    "unlocks": ["DISTRICT_HARBOR", "BUILDING_LIGHTHOUSE"],
+    "eureka_condition": "Improve 2 Sea Resources.",
+    "custom_logic_flag": []
+  },
+  "TECH_CURRENCY": {
+    "era": "CLASSICAL",
+    "cost_science": 120,
+    "prerequisites": ["TECH_WRITING"],
+    "unlocks": ["DISTRICT_COMMERCIAL_HUB", "BUILDING_MARKET"],
+    "eureka_condition": "Build a Trade Route.",
+    "custom_logic_flag": []
+  },
+  "TECH_HORSEBACK_RIDING": {
+    "era": "CLASSICAL",
+    "cost_science": 120,
+    "prerequisites": ["TECH_ARCHERY"],
+    "unlocks": ["UNIT_HORSEMAN", "BUILDING_STABLE"],
+    "eureka_condition": "Build a Pasture.",
+    "custom_logic_flag": []
+  },
+  "TECH_IRON_WORKING": {
+    "era": "CLASSICAL",
+    "cost_science": 120,
+    "prerequisites": ["TECH_BRONZE_WORKING"],
+    "unlocks": ["UNIT_SWORDSMAN"],
+    "eureka_condition": "Build an Encampment.",
+    "custom_logic_flag": []
+  },
+  "TECH_SHIPBUILDING": {
+    "era": "CLASSICAL",
+    "cost_science": 200,
+    "prerequisites": ["TECH_SAILING"],
+    "unlocks": ["UNIT_QUADRIREME"],
+    "eureka_condition": "Own 2 Galleys.",
+    "custom_logic_flag": ["All land units can now embark."]
+  },
+  "TECH_MATHEMATICS": {
+    "era": "CLASSICAL",
+    "cost_science": 200,
+    "prerequisites": ["TECH_CURRENCY"],
+    "unlocks": ["WONDER_PETRA"],
+    "eureka_condition": "Build 3 different Districts.",
+    "custom_logic_flag": []
+  },
+  "TECH_CONSTRUCTION": {
+    "era": "CLASSICAL",
+    "cost_science": 200,
+    "prerequisites": ["TECH_MASONRY", "TECH_HORSEBACK_RIDING", "TECH_THE_WHEEL"],
+    "unlocks": ["UNIT_SIEGE_TOWER", "IMPROVEMENT_LUMBER_MILL"],
+    "eureka_condition": "Build a Water Mill.",
+    "custom_logic_flag": []
+  },
+  "TECH_ENGINEERING": {
+    "era": "CLASSICAL",
+    "cost_science": 200,
+    "prerequisites": ["TECH_THE_WHEEL"],
+    "unlocks": ["DISTRICT_AQUEDUCT", "UNIT_CATAPULT"],
+    "eureka_condition": "Build Ancient Walls.",
+    "custom_logic_flag": []
+  },
+  "TECH_APPRENTICESHIP": {
+    "era": "MEDIEVAL",
+    "cost_science": 275,
+    "prerequisites": ["TECH_CURRENCY"],
+    "unlocks": ["DISTRICT_INDUSTRIAL_ZONE", "BUILDING_WORKSHOP", "UNIT_MAN_AT_ARMS"],
+    "eureka_condition": "Build 3 Mines.",
+    "custom_logic_flag": ["Mines receive +1 Production."]
+  },
+  "TECH_STIRRUPS": {
+    "era": "MEDIEVAL",
+    "cost_science": 390,
+    "prerequisites": ["TECH_HORSEBACK_RIDING"],
+    "unlocks": ["UNIT_KNIGHT"],
+    "eureka_condition": "Found the Feudalism civic.",
+    "custom_logic_flag": []
+  },
+  "TECH_MACHINERY": {
+    "era": "MEDIEVAL",
+    "cost_science": 275,
+    "prerequisites": ["TECH_IRON_WORKING", "TECH_ENGINEERING"],
+    "unlocks": ["UNIT_CROSSBOWMAN"],
+    "eureka_condition": "Own 3 Archers.",
+    "custom_logic_flag": []
+  },
+  "TECH_EDUCATION": {
+    "era": "MEDIEVAL",
+    "cost_science": 390,
+    "prerequisites": ["TECH_MATHEMATICS", "TECH_APPRENTICESHIP"],
+    "unlocks": ["BUILDING_UNIVERSITY"],
+    "eureka_condition": "Earn a Great Scientist.",
+    "custom_logic_flag": []
+  },
+  "TECH_MILITARY_TACTICS": {
+    "era": "MEDIEVAL",
+    "cost_science": 275,
+    "prerequisites": ["TECH_MATHEMATICS"],
+    "unlocks": ["UNIT_PIKEMAN"],
+    "eureka_condition": "Kill a unit with a Spearman.",
+    "custom_logic_flag": []
+  },
+  "TECH_BUTTRESS": {
+    "era": "MEDIEVAL",
+    "cost_science": 300,
+    "prerequisites": ["TECH_SHIPBUILDING", "TECH_MATHEMATICS"],
+    "unlocks": ["DISTRICT_DAM", "WONDER_HAGIA_SOPHIA"],
+    "eureka_condition": "Build a Classical Era Wonder.",
+    "custom_logic_flag": []
+  },
+  "TECH_GUNPOWDER": {
+    "era": "RENAISSANCE",
+    "cost_science": 540,
+    "prerequisites": ["TECH_STIRRUPS", "TECH_MILITARY_TACTICS", "TECH_APPRENTICESHIP"],
+    "unlocks": ["UNIT_MUSKETMAN", "RESOURCE_NITER"],
+    "eureka_condition": "Build an Armory.",
+    "custom_logic_flag": ["Reveals Niter on the map."]
+  },
+  "TECH_PRINTING": {
+    "era": "RENAISSANCE",
+    "cost_science": 540,
+    "prerequisites": ["TECH_EDUCATION"],
+    "unlocks": ["WONDER_FORBIDDEN_CITY"],
+    "eureka_condition": "Build 2 Universities.",
+    "custom_logic_flag": ["Increases Diplomatic Visibility with all known Civilizations by 1 level."]
+  },
+  "TECH_METAL_CASTING": {
+    "era": "RENAISSANCE",
+    "cost_science": 540,
+    "prerequisites": ["TECH_GUNPOWDER"],
+    "unlocks": ["UNIT_BOMBARD"],
+    "eureka_condition": "Own 2 Crossbowmen.",
+    "custom_logic_flag": []
+  },
+  "TECH_BANKING": {
+    "era": "RENAISSANCE",
+    "cost_science": 540,
+    "prerequisites": ["TECH_EDUCATION", "TECH_APPRENTICESHIP"],
+    "unlocks": ["BUILDING_BANK", "WONDER_GREAT_ZIMBABWE"],
+    "eureka_condition": "Have the Guilds civic.",
+    "custom_logic_flag": []
+  },
+  "TECH_ASTRONOMY": {
+    "era": "RENAISSANCE",
+    "cost_science": 600,
+    "prerequisites": ["TECH_EDUCATION"],
+    "unlocks": ["WONDER_POTALA_PALACE"],
+    "eureka_condition": "Build a University adjacent to a Mountain.",
+    "custom_logic_flag": []
+  },
+  "TECH_SQUARE_RIGGING": {
+    "era": "RENAISSANCE",
+    "cost_science": 600,
+    "prerequisites": ["TECH_BUTTRESS", "TECH_CARTOGRAPHY"],
+    "unlocks": ["UNIT_FRIGATE"],
+    "eureka_condition": "Kill a unit with a Musketman.",
+    "custom_logic_flag": []
+  },
+  "TECH_CARTOGRAPHY": {
+    "era": "RENAISSANCE",
+    "cost_science": 540,
+    "prerequisites": ["TECH_SHIPBUILDING", "TECH_BUTTRESS"],
+    "unlocks": ["UNIT_CARAVEL"],
+    "eureka_condition": "Build 2 Harbors.",
+    "custom_logic_flag": ["Allows all units to enter Ocean tiles."]
+  },
+  "TECH_INDUSTRIALIZATION": {
+    "era": "INDUSTRIAL",
+    "cost_science": 700,
+    "prerequisites": ["TECH_SQUARE_RIGGING", "TECH_BUTTRESS"],
+    "unlocks": ["BUILDING_FACTORY", "RESOURCE_COAL"],
+    "eureka_condition": "Build 2 Workshops.",
+    "custom_logic_flag": ["Reveals Coal on the map.", "Mines on strategic resources receive +1 Production."]
+  },
+  "TECH_STEAM_POWER": {
+    "era": "INDUSTRIAL",
+    "cost_science": 800,
+    "prerequisites": ["TECH_INDUSTRIALIZATION"],
+    "unlocks": ["UNIT_IRONCLAD", "IMPROVEMENT_CANAL"],
+    "eureka_condition": "Build 2 Shipyards.",
+    "custom_logic_flag": ["Movement of embarked units increased by +2."]
+  },
+  "TECH_SANITATION": {
+    "era": "INDUSTRIAL",
+    "cost_science": 700,
+    "prerequisites": ["TECH_SCIENTIFIC_THEORY"],
+    "unlocks": ["BUILDING_SEWER", "UNIT_MEDIC"],
+    "eureka_condition": "Build 2 Neighborhoods.",
+    "custom_logic_flag": []
+  },
+  "TECH_ECONOMICS": {
+    "era": "INDUSTRIAL",
+    "cost_science": 800,
+    "prerequisites": ["TECH_BANKING", "TECH_SCIENTIFIC_THEORY"],
+    "unlocks": ["BUILDING_STOCK_EXCHANGE", "WONDER_BIG_BEN"],
+    "eureka_condition": "Build 2 Banks.",
+    "custom_logic_flag": []
+  },
+  "TECH_BALLISTICS": {
+    "era": "INDUSTRIAL",
+    "cost_science": 700,
+    "prerequisites": ["TECH_METAL_CASTING"],
+    "unlocks": ["UNIT_FIELD_CANNON", "UNIT_CUIRASSIER"],
+    "eureka_condition": "Build 2 Forts.",
+    "custom_logic_flag": []
+  },
+  "TECH_MILITARY_SCIENCE": {
+    "era": "INDUSTRIAL",
+    "cost_science": 700,
+    "prerequisites": ["TECH_PRINTING", "TECH_METAL_CASTING"],
+    "unlocks": ["UNIT_LINE_INFANTRY", "BUILDING_MILITARY_ACADEMY"],
+    "eureka_condition": "Kill a unit with a Knight.",
+    "custom_logic_flag": []
+  },
+  "TECH_STEEL": {
+    "era": "MODERN",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_RIFLING"],
+    "unlocks": ["UNIT_ARTILLERY", "WONDER_EIFFEL_TOWER"],
+    "eureka_condition": "Build an Ironclad.",
+    "custom_logic_flag": ["Grants 'Urban Defenses' to all cities: 400 Health and ability to Ranged Attack without Walls. Replaces existing walls."]
+  },
+  "TECH_ELECTRICITY": {
+    "era": "MODERN",
+    "cost_science": 970,
+    "prerequisites": ["TECH_STEAM_POWER"],
+    "unlocks": ["UNIT_SUBMARINE", "RESOURCE_ALUMINUM"],
+    "eureka_condition": "Build 2 Privateers.",
+    "custom_logic_flag": ["Reveals Aluminum on the map.", "Allows Hydroelectric Dams."]
+  },
+  "TECH_RADIO": {
+    "era": "MODERN",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_ELECTRICITY", "TECH_FLIGHT"],
+    "unlocks": ["RESOURCE_ALUMINUM", "IMPROVEMENT_AIRSTRIP"],
+    "eureka_condition": "Build a National Park.",
+    "custom_logic_flag": []
+  },
+  "TECH_ROCKETRY": {
+    "era": "ATOMIC",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_RADIO", "TECH_CHEMISTRY"],
+    "unlocks": ["DISTRICT_SPACEPORT", "UNIT_SATELLITE_LAUNCH"],
+    "eureka_condition": "Build a Research Lab.",
+    "custom_logic_flag": ["Required to begin the Science Victory project sequence."]
+  },
+  "TECH_SATELLITES": {
+    "era": "ATOMIC",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_RADIO"],
+    "unlocks": ["WONDER_BIOSPHERE"],
+    "eureka_condition": "Launch an Earth Satellite.",
+    "custom_logic_flag": ["Reveals the entire map and removes all fog of war."]
+  },
+  "TECH_NUCLEAR_FISSION": {
+    "era": "ATOMIC",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_ADVANCED_BALLISTICS"],
+    "unlocks": ["WONDER_MANHATTAN_PROJECT", "RESOURCE_URANIUM"],
+    "eureka_condition": "Build a Research Lab.",
+    "custom_logic_flag": ["Reveals Uranium on the map.", "Allows the 'Nuclear Device' project."]
+  },
+  "TECH_SYNTHETIC_MATERIALS": {
+    "era": "ATOMIC",
+    "cost_science": 1140,
+    "prerequisites": ["TECH_FLIGHT"],
+    "unlocks": ["UNIT_HELICOPTER", "UNIT_JET_FIGHTER"],
+    "eureka_condition": "Build 2 Aerodromes.",
+    "custom_logic_flag": []
+  },
+  "TECH_COMPUTERS": {
+    "era": "INFORMATION",
+    "cost_science": 1340,
+    "prerequisites": ["TECH_RADIO", "TECH_ELECTRICITY"],
+    "unlocks": ["FLOOD_BARRIERS"],
+    "eureka_condition": "Have 8 Governments.",
+    "custom_logic_flag": ["Increases Tourism from all sources by +25%."]
+  },
+  "TECH_ADVANCED_AI": {
+    "era": "INFORMATION",
+    "cost_science": 1340,
+    "prerequisites": ["TECH_COMPUTERS"],
+    "unlocks": ["PROJECT_SMART_CITY"],
+    "eureka_condition": "Build a Research Lab.",
+    "custom_logic_flag": ["Enables recursive logic for agent-based unit automation."]
+  },
+  "TECH_NUCLEAR_FUSION": {
+    "era": "INFORMATION",
+    "cost_science": 1340,
+    "prerequisites": ["TECH_NUCLEAR_FISSION"],
+    "unlocks": ["UNIT_GIANT_DEATH_ROBOT"],
+    "eureka_condition": "Kill a unit with a Fighter.",
+    "custom_logic_flag": ["Enables the 'Operation Ivy' project and Thermonuclear Devices."]
+  },
+  "TECH_ROBOTICS": {
+    "era": "INFORMATION",
+    "cost_science": 1340,
+    "prerequisites": ["TECH_COMPUTERS"],
+    "unlocks": ["UNIT_MISSILE_CRUISER", "PROJECT_MARS_COLONY"],
+    "eureka_condition": "Build a Military Academy.",
+    "custom_logic_flag": []
+  },
+  "TECH_OFFWORLD_MISSION": {
+    "era": "FUTURE",
+    "cost_science": 1500,
+    "prerequisites": ["TECH_GLOBAL_WARMING_MITIGATION"],
+    "unlocks": ["PROJECT_EXOPLANET_EXPEDITION"],
+    "eureka_condition": null,
+    "custom_logic_flag": ["The final milestone for Science Victory."]
+  },
+  "TECH_PREDICTIVE_SYSTEMS": {
+    "era": "FUTURE",
+    "cost_science": 1500,
+    "prerequisites": ["TECH_OFFWORLD_MISSION"],
+    "unlocks": [],
+    "eureka_condition": null,
+    "custom_logic_flag": ["Repeatable tech; provides global buffs to Giant Death Robot upgrades."]
+  }
+}

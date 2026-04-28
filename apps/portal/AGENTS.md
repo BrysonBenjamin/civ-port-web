@@ -3,3 +3,78 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# Portal Agent Context (`apps/portal`)
+
+## Commands
+
+```bash
+pnpm dev          # start Next.js dev server (port 3000)
+pnpm build        # next build 2>&1 | tail -30
+pnpm lint         # lint portal only
+pnpm typecheck    # type-check portal only
+```
+
+## Canvas Hierarchies (Two Exist)
+
+There are **two** canvas/rendering systems — do not confuse them:
+
+| Path | Status | Purpose |
+|------|--------|---------|
+| `src/components/canvas/` | **Newer** — with design system | Active game board (HexGrid, Scene, EntityFactory) |
+| `src/components/` + `src/visuals/` | **Legacy** | Older components — check before adding to these |
+
+Key files in the newer system:
+- `src/components/canvas/design/DesignTokens.ts` — visual constants
+- `src/components/canvas/HexGrid.tsx` — hex board renderer
+- `src/components/canvas/Scene.tsx` — Three.js scene root
+- `src/components/canvas/EntityFactory.tsx` — spawns game entities
+- `src/components/canvas/design/VisualRegistry.ts` — asset→visual mapping
+- `src/components/Stage.tsx`, `src/components/HexMap.tsx` — legacy equivalents
+
+## Store Architecture
+
+Two Zustand stores — never conflate them:
+
+| Store | File | Purpose |
+|-------|------|---------|
+| **Logic bridge** | `src/store/useGameStore.ts` | Holds `GameState`, `selectedUnitId`; exposes `dispatch(command)` → `produceNextState` |
+| **Camera / 60fps** | `src/store/gameStore.ts` | Camera position, entity render state — no game logic |
+
+Rule: **game logic never goes in `gameStore.ts`**. Dispatch commands only via `useGameStore.dispatch()`.
+
+## IPC Boundary
+
+The portal communicates with the engine iframe via `window.postMessage`:
+
+- **Send**: `IpcMessage` from `@civ/protocol` — e.g. `INIT_MAP` with map data + units
+- **Receive**: `HEX_CLICKED` events from engine
+- **Never** import directly from `packages/logic` — only call `dispatch()` on the store
+
+@docs/architecture/ipc-protocol.md
+
+## Domain Rules Checklist
+
+Before merging any portal PR:
+
+- [ ] Game logic never imported directly — dispatch only via `useGameStore.dispatch()`
+- [ ] Camera/render state in `gameStore.ts`, not `useGameStore.ts` (ADR-004)
+- [ ] IPC messages use `IpcMessage` union from `@civ/protocol` (ADR-003)
+- [ ] Env vars via `process.env.NEXT_PUBLIC_*` — no hardcoded URLs
+- [ ] `lucide-react` installed before use: `npm install lucide-react`
+- [ ] `postprocessing` presence verified: `ls node_modules | grep postprocessing`
+
+## Environment Variables
+
+| Variable | Notes |
+|----------|-------|
+| `NEXT_PUBLIC_ENGINE_URL` | Engine iframe URL — defaults to `http://localhost:5173` |
+| `OPENAI_API_KEY` | AI Vibe Console — stub route works without it |
+
+## New Ideas
+
+Append discoveries and improvement ideas to `backlog/portal.md` — see `docs/management/AGENTS.md` for the backlog item format. A routine converts pending items to task files daily.
+
+## Task ID
+
+Portal tasks use the `T-P` prefix. See `tasks/active/` for open work.

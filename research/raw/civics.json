@@ -1,0 +1,242 @@
+{
+  "CIVIC_CODE_OF_LAWS": {
+    "era": "ANCIENT",
+    "cost_culture": 20,
+    "prerequisites": [],
+    "unlocks": ["GOVERNMENT_CHIEFDOM"],
+    "inspiration_condition": null,
+    "custom_logic_flag": ["Initial Social Policy slot unlock."]
+  },
+  "CIVIC_CRAFTSMANSHIP": {
+    "era": "ANCIENT",
+    "cost_culture": 40,
+    "prerequisites": ["CIVIC_CODE_OF_LAWS"],
+    "unlocks": ["POLICY_AGOGE"],
+    "inspiration_condition": "Improve 3 tiles.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_FOREIGN_TRADE": {
+    "era": "ANCIENT",
+    "cost_culture": 40,
+    "prerequisites": ["CIVIC_CODE_OF_LAWS"],
+    "unlocks": ["UNIT_TRADER", "ACTION_JOINT_WAR"],
+    "inspiration_condition": "Discover a second continent.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_MILITARY_TRADITION": {
+    "era": "ANCIENT",
+    "cost_culture": 50,
+    "prerequisites": ["CIVIC_CRAFTSMANSHIP"],
+    "unlocks": ["ACTION_FLANKING_BONUS", "ACTION_SUPPORT_BONUS"],
+    "inspiration_condition": "Clear a Barbarian Outpost.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_EARLY_EMPIRE": {
+    "era": "ANCIENT",
+    "cost_culture": 70,
+    "prerequisites": ["CIVIC_FOREIGN_TRADE"],
+    "unlocks": ["ACTION_OPEN_BORDERS"],
+    "inspiration_condition": "Reach a total population of 6 in your empire.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_STATE_WORKFORCE": {
+    "era": "ANCIENT",
+    "cost_culture": 70,
+    "prerequisites": ["CIVIC_CRAFTSMANSHIP"],
+    "unlocks": ["DISTRICT_GOVERNMENT_PLAZA"],
+    "inspiration_condition": "Build any specialized District.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_MYSTICISM": {
+    "era": "ANCIENT",
+    "cost_culture": 50,
+    "prerequisites": ["CIVIC_FOREIGN_TRADE"],
+    "unlocks": ["POLICY_REVELATION", "WONDER_ORACLE"],
+    "inspiration_condition": "Found a Religion.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_GAMES_AND_RECREATION": {
+    "era": "CLASSICAL",
+    "cost_culture": 110,
+    "prerequisites": ["CIVIC_STATE_WORKFORCE"],
+    "unlocks": ["DISTRICT_ENTERTAINMENT_COMPLEX", "BUILDING_ARENA"],
+    "inspiration_condition": "Research the Construction technology.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_POLITICAL_PHILOSOPHY": {
+    "era": "CLASSICAL",
+    "cost_culture": 110,
+    "prerequisites": ["CIVIC_STATE_WORKFORCE", "CIVIC_EARLY_EMPIRE"],
+    "unlocks": ["GOVERNMENT_AUTOCRACY", "GOVERNMENT_OLIGARCHY", "GOVERNMENT_CLASSICAL_REPUBLIC"],
+    "inspiration_condition": "Meet 3 City-States.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_DRAMA_AND_POETRY": {
+    "era": "CLASSICAL",
+    "cost_culture": 110,
+    "prerequisites": ["CIVIC_EARLY_EMPIRE"],
+    "unlocks": ["DISTRICT_THEATER_SQUARE", "BUILDING_AMPHITHEATER"],
+    "inspiration_condition": "Build a Wonder.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_MILITARY_TRAINING": {
+    "era": "CLASSICAL",
+    "cost_culture": 120,
+    "prerequisites": ["CIVIC_MILITARY_TRADITION", "CIVIC_GAMES_AND_RECREATION"],
+    "unlocks": ["BUILDING_BARRACKS", "BUILDING_STABLE"],
+    "inspiration_condition": "Build an Encampment.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_DEFENSIVE_TACTICS": {
+    "era": "CLASSICAL",
+    "cost_culture": 175,
+    "prerequisites": ["CIVIC_POLITICAL_PHILOSOPHY", "CIVIC_GAMES_AND_RECREATION"],
+    "unlocks": ["ACTION_CASUS_BELLI"],
+    "inspiration_condition": "Be the target of a Declaration of War.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_RECORDED_HISTORY": {
+    "era": "CLASSICAL",
+    "cost_culture": 175,
+    "prerequisites": ["CIVIC_POLITICAL_PHILOSOPHY", "CIVIC_DRAMA_AND_POETRY"],
+    "unlocks": ["WONDER_GREAT_LIBRARY"],
+    "inspiration_condition": "Build 2 Campus districts.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_THEOLOGY": {
+    "era": "CLASSICAL",
+    "cost_culture": 120,
+    "prerequisites": ["CIVIC_MYSTICISM", "CIVIC_DRAMA_AND_POETRY"],
+    "unlocks": ["BUILDING_TEMPLE"],
+    "inspiration_condition": "Found a Religion.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_NAVAL_TRADITION": {
+    "era": "CLASSICAL",
+    "cost_culture": 200,
+    "prerequisites": ["CIVIC_FOREIGN_TRADE"],
+    "unlocks": ["POLICY_MARITIME_INDUSTRIES"],
+    "inspiration_condition": "Kill a unit with a Quadrireme.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_FEUDALISM": {
+    "era": "MEDIEVAL",
+    "cost_culture": 275,
+    "prerequisites": ["CIVIC_CURRENCY", "CIVIC_DEFENSIVE_TACTICS"],
+    "unlocks": ["POLICY_SERFDOM", "IMPROVEMENT_FARM_ADJACENCY"],
+    "inspiration_condition": "Build 6 Farms.",
+    "custom_logic_flag": ["Farms receive +1 Food for every 2 adjacent Farms."]
+  },
+  "CIVIC_DIVINE_RIGHT": {
+    "era": "MEDIEVAL",
+    "cost_culture": 290,
+    "prerequisites": ["CIVIC_THEOLOGY", "CIVIC_CIVIL_SERVICE"],
+    "unlocks": ["GOVERNMENT_MONARCHY"],
+    "inspiration_condition": "Build 2 Temples.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_MERCENARIES": {
+    "era": "MEDIEVAL",
+    "cost_culture": 290,
+    "prerequisites": ["CIVIC_FEUDALISM", "CIVIC_MILITARY_TRAINING"],
+    "unlocks": ["POLICY_PROFESSIONAL_ARMY"],
+    "inspiration_condition": "Own 8 military units.",
+    "custom_logic_flag": ["Unlocks the ability to upgrade units for 50% less Gold."]
+  },
+  "CIVIC_HUMANISM": {
+    "era": "RENAISSANCE",
+    "cost_culture": 540,
+    "prerequisites": ["CIVIC_GUILDS", "CIVIC_MEDIEVAL_FAIRS"],
+    "unlocks": ["DISTRICT_THEATER_SQUARE_MUSEUM_ART", "DISTRICT_THEATER_SQUARE_MUSEUM_ARCHAEOLOGY"],
+    "inspiration_condition": "Earn a Great Artist.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_MERCANTILISM": {
+    "era": "RENAISSANCE",
+    "cost_culture": 540,
+    "prerequisites": ["CIVIC_HUMANISM"],
+    "unlocks": ["POLICY_TRIANGULAR_TRADE", "IMPROVEMENT_LUMBER_MILL_ADJACENCY"],
+    "inspiration_condition": "Earn a Great Merchant.",
+    "custom_logic_flag": ["Lumber Mills and Mine improvements receive +1 Production."]
+  },
+  "CIVIC_EXPLORATION": {
+    "era": "RENAISSANCE",
+    "cost_culture": 400,
+    "prerequisites": ["CIVIC_MERCANTILISM"],
+    "unlocks": ["GOVERNMENT_MERCHANT_REPUBLIC"],
+    "inspiration_condition": "Build 2 Caravels.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_NATIONALISM": {
+    "era": "INDUSTRIAL",
+    "cost_culture": 920,
+    "prerequisites": ["CIVIC_THE_ENLIGHTENMENT"],
+    "unlocks": ["ACTION_FORM_CORPS"],
+    "inspiration_condition": "Declare war using a Casus Belli.",
+    "custom_logic_flag": ["Allows combining two identical land units into a Corps (+10 Combat Strength)."]
+  },
+  "CIVIC_URBANIZATION": {
+    "era": "INDUSTRIAL",
+    "cost_culture": 1060,
+    "prerequisites": ["CIVIC_CIVIL_ENGINEERING", "CIVIC_NATIONALISM"],
+    "unlocks": ["DISTRICT_NEIGHBORHOOD"],
+    "inspiration_condition": "Build a city with 15 Population.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_SUFFRAGE": {
+    "era": "MODERN",
+    "cost_culture": 1410,
+    "prerequisites": ["CIVIC_IDEOLOGY"],
+    "unlocks": ["GOVERNMENT_DEMOCRACY"],
+    "inspiration_condition": "Build 4 Sewers.",
+    "custom_logic_flag": ["Tier 3 Government."]
+  },
+  "CIVIC_TOTALITARIANISM": {
+    "era": "MODERN",
+    "cost_culture": 1410,
+    "prerequisites": ["CIVIC_IDEOLOGY"],
+    "unlocks": ["GOVERNMENT_FASCISM"],
+    "inspiration_condition": "Build 3 Military Academies.",
+    "custom_logic_flag": ["Tier 3 Government."]
+  },
+  "CIVIC_CLASS_STRUGGLE": {
+    "era": "MODERN",
+    "cost_culture": 1410,
+    "prerequisites": ["CIVIC_IDEOLOGY"],
+    "unlocks": ["GOVERNMENT_COMMUNISM"],
+    "inspiration_condition": "Build 3 Factories.",
+    "custom_logic_flag": ["Tier 3 Government."]
+  },
+  "CIVIC_CULTURAL_HERITAGE": {
+    "era": "ATOMIC",
+    "cost_culture": 1410,
+    "prerequisites": ["CIVIC_CONSERVATION"],
+    "unlocks": ["WONDER_SYDNEY_OPERA_HOUSE"],
+    "inspiration_condition": "Build an Artifact Museum.",
+    "custom_logic_flag": []
+  },
+  "CIVIC_GLOBALIZATION": {
+    "era": "INFORMATION",
+    "cost_culture": 2400,
+    "prerequisites": ["CIVIC_RAPID_DEPLOYMENT", "CIVIC_SPACE_RACE"],
+    "unlocks": ["POLICY_ECOMMERCE"],
+    "inspiration_condition": "Build 3 Airports.",
+    "custom_logic_flag": ["Provides +5% Science per City-State you are Suzerain of."]
+  },
+  "CIVIC_SOCIAL_MEDIA": {
+    "era": "INFORMATION",
+    "cost_culture": 2400,
+    "prerequisites": ["CIVIC_GLOBALIZATION"],
+    "unlocks": ["POLICY_COLLECTIVE_ACTIVISM"],
+    "inspiration_condition": "Build 2 Broadcast Centers.",
+    "custom_logic_flag": ["Provides +5% Culture per City-State you are Suzerain of."]
+  },
+  "CIVIC_CULTURAL_HEGEMONY": {
+    "era": "FUTURE",
+    "cost_culture": 3200,
+    "prerequisites": ["CIVIC_SOCIAL_MEDIA"],
+    "unlocks": [],
+    "inspiration_condition": null,
+    "custom_logic_flag": ["Repeatable; increases Tourism pressure against other civilizations."]
+  }
+}

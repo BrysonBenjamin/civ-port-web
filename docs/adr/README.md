@@ -4,21 +4,32 @@ This directory tracks architectural decisions using the [Nygard ADR format](http
 
 ## Index
 
-| ADR | Title | Status | Date |
-|-----|-------|--------|------|
-| [ADR-001](./ADR-001-deterministic-state-machine.md) | Deterministic State Machine Mandate | Accepted | 2026-04-26 |
-| [ADR-002](./ADR-002-command-registry-pattern.md) | Command Registry Pattern & Logic Package Structure | Accepted | 2026-04-26 |
-| [ADR-003](./ADR-003-portal-engine-two-process.md) | Two-Process Portal/Engine Split | Accepted | 2026-04-26 |
-| [ADR-004](./ADR-004-two-zustand-store-strategy.md) | Two Zustand Store Strategy | Accepted | 2026-04-26 |
-| [ADR-005](./ADR-005-float32array-buffer-format.md) | Float32Array Buffer Format Expansion | Proposed | 2026-04-26 |
-| [ADR-006](./ADR-006-tsl-over-glsl.md) | TSL over GLSL for Shader Code | Accepted | 2026-04-26 |
-| [ADR-007](./ADR-007-flat-top-axial-hex-coordinates.md) | Flat-Top Axial Hex Coordinate System | Accepted | 2026-04-26 |
+| ADR | Title | Status | Date | Domain | Implementing Tasks |
+|-----|-------|--------|------|--------|--------------------|
+| [ADR-001](./ADR-001-deterministic-state-machine.md) | Deterministic State Machine Mandate | Accepted | 2026-04-26 | Logic | C-001, C-005, T-L005 |
+| [ADR-002](./ADR-002-command-registry-pattern.md) | Command Registry Pattern & Logic Package Structure | Accepted | 2026-04-26 | Logic | C-001, T-L010 |
+| [ADR-003](./ADR-003-portal-engine-two-process.md) | Two-Process Portal/Engine Split | Accepted | 2026-04-26 | Cross | T-P002, C-003 |
+| [ADR-004](./ADR-004-two-zustand-store-strategy.md) | Two Zustand Store Strategy | Accepted | 2026-04-26 | Portal | — |
+| [ADR-005](./ADR-005-float32array-buffer-format.md) | Float32Array Buffer Format Expansion | Proposed | 2026-04-26 | Engine + Math | T-E007 (blocked) |
+| [ADR-006](./ADR-006-tsl-over-glsl.md) | TSL over GLSL for Shader Code | Accepted | 2026-04-26 | Engine | — |
+| [ADR-007](./ADR-007-flat-top-axial-hex-coordinates.md) | Flat-Top Axial Hex Coordinate System | Accepted | 2026-04-26 | Cross | — |
+| [ADR-008](./ADR-008-geospatial-validation-pattern.md) | Geospatial Validation Pattern for District Placement | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.1) |
+| [ADR-009](./ADR-009-adjacency-caching-strategy.md) | Adjacency Yield Caching vs. JIT Calculation | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.2) |
+| [ADR-010](./ADR-010-layered-unit-stacking.md) | Layered Unit Stacking — Slot System Design | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.3) |
 
 ## Statuses
 
 - **Accepted** — Decision is in force. Code has been written to implement it.
 - **Proposed** — Decision is under consideration. Implementation not yet started.
 - **Superseded** — A newer ADR replaces this one. Linked in the superseded ADR.
+
+## Domain Legend
+
+- **Logic** — Applies to `packages/logic` (pure TS state machine)
+- **Portal** — Applies to `apps/portal` (Next.js UI + Zustand)
+- **Engine** — Applies to `apps/engine` and/or `packages/math` (WebGPU renderer)
+- **Math** — Applies to `packages/math` (shared coordinate/buffer math)
+- **Cross** — Applies to multiple domains or the monorepo as a whole
 
 ## Template
 

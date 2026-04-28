@@ -46,9 +46,10 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 
 ---
 
-### [2026-04-27] Sprints 1.1–1.3 — Test Harness + Three Combat Mechanics
+### [2026-04-27] Sprints 1.1–1.3 — Test Harness + Three Combat Mechanics (T-L001)
 **Decision:** Added Vitest to `packages/logic`, wrote 45 tests across placeDistrict (11), adjacency yield solver (19), and layered unit stacking (15).
 **Reasoning:** D-008 (zero tests) was the highest-priority critical gap — a pure deterministic state machine with no tests cannot be safely extended or refactored. Three sprints delivered the mechanics that most needed validation: spatial placement invariants, mathematical yield aggregation, and the triple-state invariant for unit position.
+**ADR Impact:** Sprint 1.1 implements **ADR-008** (geospatial validation pattern — runtime neighbour iteration over cached index). Sprint 1.2 implements **ADR-009** (adjacency yield JIT resolution via pure `resolveDistrictYield` solver). Sprint 1.3 implements **ADR-010** (layered unit stacking with `unitSlots: Record<HexId, UnitSlots>` in GameState).
 
 ---
 

@@ -1,0 +1,239 @@
+{
+  "DISTRICT_AQUEDUCT": {
+    "era": "ANCIENT",
+    "cost_base": 36,
+    "maintenance_gold": 0,
+    "citizen_yields": {},
+    "standard_adjacencies": [
+      { "target": "FEATURE_GEOTHERMAL_FISSURE", "amount": 1, "yield": "PRODUCTION" }
+    ],
+    "custom_logic_flag": [
+      "Must be adjacent to City Center.",
+      "Must be adjacent to Fresh Water or Mountain.",
+      "If city has no Fresh Water: Housing becomes 6.",
+      "If city has Fresh Water: Housing increases by +2.",
+      "Prevents Food loss during Droughts."
+    ]
+  },
+  "DISTRICT_DAM": {
+    "era": "CLASSICAL",
+    "cost_base": 36,
+    "maintenance_gold": 0,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Must be built on Floodplains.",
+      "Prevents damage from Floods.",
+      "Provides +3 Housing and +1 Amenity.",
+      "Provides +4 Power if Hydroelectric Dam is researched."
+    ]
+  },
+  "DISTRICT_CANAL": {
+    "era": "INDUSTRIAL",
+    "cost_base": 36,
+    "maintenance_gold": 0,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Must be on Flat land connecting two bodies of water or a city.",
+      "Allows naval units to pass through the tile.",
+      "Trade Routes passing through provide +2 Gold to the city owner."
+    ]
+  },
+  "DISTRICT_NEIGHBORHOOD": {
+    "era": "INDUSTRIAL",
+    "cost_base": 54,
+    "maintenance_gold": 0,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Housing provided is based on Tile Appeal: Breathtaking (6), Charming (5), Average (4), Uninviting (3), Disgusting (2)."
+    ]
+  },
+  "DISTRICT_ENTERTAINMENT_COMPLEX": {
+    "era": "CLASSICAL",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Provides +1 Amenity from entertainment.",
+      "Major Adjacency (+2) for Theater Squares."
+    ]
+  },
+  "DISTRICT_WATER_PARK": {
+    "era": "MODERN",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "CULTURE": 1 },
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Must be built on Coast or Lake.",
+      "Cannot be built in a city with an Entertainment Complex.",
+      "Provides +1 Amenity from entertainment."
+    ]
+  },
+  "DISTRICT_AERODROME": {
+    "era": "INDUSTRIAL",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Allows the training and basing of Air units.",
+      "Provides +4 Air Slot capacity (increased by buildings)."
+    ]
+  },
+  "DISTRICT_SPACEPORT": {
+    "era": "ATOMIC",
+    "cost_base": 1800,
+    "maintenance_gold": 0,
+    "citizen_yields": {},
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Required to launch all Science Victory projects.",
+      "Cannot be built on Hills."
+    ]
+  },
+  "DISTRICT_HOLY_SITE": {
+    "era": "ANCIENT",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "FAITH": 2 },
+    "standard_adjacencies": [
+      { "target": "FEATURE_NATURAL_WONDER", "amount": 2, "yield": "FAITH" },
+      { "target": "FEATURE_MOUNTAIN", "amount": 1, "yield": "FAITH" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "FAITH" },
+      { "target": "FEATURE_FOREST", "amount": 0.5, "yield": "FAITH" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Prophet point per turn.",
+      "Allows the city to purchase religious units with Faith."
+    ]
+  },
+  "DISTRICT_INDUSTRIAL_ZONE": {
+    "era": "CLASSICAL",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "PRODUCTION": 2 },
+    "standard_adjacencies": [
+      { "target": "DISTRICT_DAM", "amount": 2, "yield": "PRODUCTION" },
+      { "target": "DISTRICT_CANAL", "amount": 2, "yield": "PRODUCTION" },
+      { "target": "DISTRICT_AQUEDUCT", "amount": 2, "yield": "PRODUCTION" },
+      { "target": "RESOURCE_STRATEGIC", "amount": 1, "yield": "PRODUCTION" },
+      { "target": "IMPROVEMENT_MINE", "amount": 0.5, "yield": "PRODUCTION" },
+      { "target": "IMPROVEMENT_QUARRY", "amount": 0.5, "yield": "PRODUCTION" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "PRODUCTION" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Engineer point per turn."
+    ]
+  },
+  "DISTRICT_ENCAMPMENT": {
+    "era": "ANCIENT",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "PRODUCTION": 1, "CULTURE": 1 },
+    "standard_adjacencies": [],
+    "custom_logic_flag": [
+      "Grants +1 Great General point per turn.",
+      "Cannot be built adjacent to City Center.",
+      "Acts as a defensive fortification; can perform a ranged attack if Walls are present.",
+      "Allows training of land units with +25% combat experience (via buildings)."
+    ]
+  },
+  "DISTRICT_GOVERNMENT_PLAZA": {
+    "era": "ANCIENT",
+    "cost_base": 30,
+    "maintenance_gold": 1,
+    "citizen_yields": {},
+    "standard_adjacencies": [
+      { "target": "DISTRICT_ALL", "amount": 1, "yield": "ALL" }
+    ],
+    "custom_logic_flag": [
+      "Only one allowed per civilization.",
+      "Grants +1 Governor Title upon completion.",
+      "Provides a Major Adjacency bonus (+1) to all adjacent districts."
+    ]
+  },
+  "DISTRICT_DIPLOMATIC_QUARTER": {
+    "era": "ANCIENT",
+    "cost_base": 30,
+    "maintenance_gold": 1,
+    "citizen_yields": {},
+    "standard_adjacencies": [
+      { "target": "DISTRICT_CITY_CENTER", "amount": 1, "yield": "CULTURE" }
+    ],
+    "custom_logic_flag": [
+      "Only one allowed per civilization.",
+      "Grants +1 Envoy when built.",
+      "Enemy Spies operate at -2 levels in this city and adjacent districts."
+    ]
+  },
+  "DISTRICT_CAMPUS": {
+    "era": "ANCIENT",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "SCIENCE": 2 },
+    "standard_adjacencies": [
+      { "target": "FEATURE_MOUNTAIN", "amount": 1, "yield": "SCIENCE" },
+      { "target": "FEATURE_GEOTHERMAL_FISSURE", "amount": 2, "yield": "SCIENCE" },
+      { "target": "FEATURE_REEF", "amount": 2, "yield": "SCIENCE" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "SCIENCE" },
+      { "target": "FEATURE_JUNGLE", "amount": 0.5, "yield": "SCIENCE" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Scientist point per turn."
+    ]
+  },
+  "DISTRICT_THEATER_SQUARE": {
+    "era": "CLASSICAL",
+    "cost_base": 54,
+    "maintenance_gold": 1,
+    "citizen_yields": { "CULTURE": 2 },
+    "standard_adjacencies": [
+      { "target": "WONDER_ALL", "amount": 2, "yield": "CULTURE" },
+      { "target": "DISTRICT_ENTERTAINMENT_COMPLEX", "amount": 2, "yield": "CULTURE" },
+      { "target": "DISTRICT_WATER_STREET_CARNIVAL", "amount": 2, "yield": "CULTURE" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "CULTURE" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Writer point per turn.",
+      "Grants +1 Great Artist point per turn.",
+      "Grants +1 Great Musician point per turn."
+    ]
+  },
+  "DISTRICT_COMMERCIAL_HUB": {
+    "era": "CLASSICAL",
+    "cost_base": 54,
+    "maintenance_gold": 0,
+    "citizen_yields": { "GOLD": 4 },
+    "standard_adjacencies": [
+      { "target": "FEATURE_RIVER", "amount": 2, "yield": "GOLD" },
+      { "target": "DISTRICT_HARBOR", "amount": 2, "yield": "GOLD" },
+      { "target": "DISTRICT_ROYAL_NAVY_DOCKYARD", "amount": 2, "yield": "GOLD" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "GOLD" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Merchant point per turn.",
+      "Increases Trade Route capacity by +1 if no Harbor exists in city."
+    ]
+  },
+  "DISTRICT_HARBOR": {
+    "era": "CLASSICAL",
+    "cost_base": 54,
+    "maintenance_gold": 0,
+    "citizen_yields": { "GOLD": 2, "FOOD": 1 },
+    "standard_adjacencies": [
+      { "target": "DISTRICT_CITY_CENTER", "amount": 2, "yield": "GOLD" },
+      { "target": "RESOURCE_COASTAL", "amount": 1, "yield": "GOLD" },
+      { "target": "DISTRICT_ALL", "amount": 0.5, "yield": "GOLD" }
+    ],
+    "custom_logic_flag": [
+      "Grants +1 Great Admiral point per turn.",
+      "Increases Trade Route capacity by +1 if no Commercial Hub exists in city.",
+      "Allows the city to build naval units.",
+      "Removes movement penalty for embarking/disembarking units at this tile."
+    ]
+  }
+}
