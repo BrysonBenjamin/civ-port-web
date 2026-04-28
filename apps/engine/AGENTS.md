@@ -21,7 +21,7 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 | `HeightmapCompute.ts` is the **only WGSL file** in the project — everything else uses TSL | ADR-006 |
 | Hex world projection: `x = 1.5 * q * SIZE`, `z = √3 * (r + q/2) * SIZE` (flat-top axial) | ADR-007 |
 | Buffer stride is **4 floats/tile** `[q, r, terrainType, visibility]` — do not change without T-E007 coordinated PR | ADR-005 |
-| Do **not** import from `packages/logic` — engine is display-only | ADR-003 |
+| Keep the engine display-only at the behavior level — no command resolution, validation, or state mutation. Pure shared helper imports must stay logic-free. | ADR-003 |
 
 ## Key Files
 
@@ -41,7 +41,7 @@ Engine is a **display-only consumer**. It receives map state and sends user inpu
 - Receives: `INIT_MAP` (Float32Array tile buffer + unit list) from portal
 - Sends: `HEX_CLICKED { hexId }` to portal
 
-Do not put game logic, validation, or state mutation in the engine. Full IPC spec: @docs/architecture/ipc-protocol.md
+Do not put game logic, command resolution, or state mutation in the engine. Pure geometry and hex-helper imports do not change that boundary. Full IPC spec: @docs/architecture/ipc-protocol.md
 
 ## Buffer Format
 
@@ -57,7 +57,7 @@ Full spec: @docs/architecture/buffer-specification.md
 
 ## New Ideas
 
-Append discoveries and improvement ideas to `backlog/engine.md` — see `docs/management/AGENTS.md` for the backlog item format. A routine converts pending items to task files daily.
+Append discoveries and improvement ideas to `backlog/engine.md` — see `docs/management/AGENTS.md` for the backlog item format. Pending items can later be promoted into `tasks/active/` during triage.
 
 ## TSL Patterns
 
