@@ -18,12 +18,17 @@ import {
 import type { TerrainPalettePreset } from '@civ/assets';
 import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT } from '@civ/math';
 import { HexConstants } from './constants';
+import { createSplatMaterial, type SplatUniforms } from './renderer/materials/SplatMaterial';
 
 interface TileGridProps {
   mapBuffer: Float32Array;
   count: number;
   terrainPalette: TerrainPalettePreset;
   showGrid?: boolean;
+  grassTexture?: THREE.Texture;
+  rockTexture?: THREE.Texture;
+  // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
+  onSplatReady?: (uniforms: SplatUniforms) => void;
 }
 
 export default function TileGrid({
@@ -31,6 +36,9 @@ export default function TileGrid({
   count,
   terrainPalette,
   showGrid = false,
+  grassTexture,
+  rockTexture,
+  onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
 
@@ -46,19 +54,31 @@ export default function TileGrid({
       const typeIdNode = tileData.z;
 
       const radius = float(HexConstants.SIZE);
-      const sqrt3 = float(Math.sqrt(3));
-      const px = mul(radius, mul(float(1.5), qNode));
+      const sqrt3  = float(Math.sqrt(3));
+      const px     = mul(radius, mul(float(1.5), qNode));
       const pzTerm = add(rNode, mul(qNode, float(0.5)));
-      const pz = mul(mul(radius, sqrt3), pzTerm);
+      const pz     = mul(mul(radius, sqrt3), pzTerm);
 
       const finalPosition = add(positionLocal, vec3(px, float(0.0), pz));
 
-      const plainsColor = color(terrainPalette.terrain.plains);
+      // ── Splat path: real grass/rock textures blended by slope ────────────
+      if (grassTexture && rockTexture) {
+        const { material: mat, uniforms } = createSplatMaterial({ grassTexture, rockTexture });
+        mat.flatShading  = false;
+        mat.wireframe    = showGrid;
+        mat.positionNode = finalPosition;
+        mat.aoNode       = float(1.0) as any;
+        if (onSplatReady) onSplatReady(uniforms);
+        return mat;
+      }
+
+      // ── Palette fallback: per-biome solid colours ─────────────────────────
+      const plainsColor   = color(terrainPalette.terrain.plains);
       const grasslandColor = color(terrainPalette.terrain.grassland);
-      const tundraColor = color(terrainPalette.terrain.tundra);
-      const desertColor = color(terrainPalette.terrain.desert);
-      const oceanColor = color(terrainPalette.terrain.ocean);
-      const snowColor = color(terrainPalette.terrain.snow);
+      const tundraColor   = color(terrainPalette.terrain.tundra);
+      const desertColor   = color(terrainPalette.terrain.desert);
+      const oceanColor    = color(terrainPalette.terrain.ocean);
+      const snowColor     = color(terrainPalette.terrain.snow);
 
       const biomeColor = select(equal(typeIdNode, float(1.0)), plainsColor,
         select(equal(typeIdNode, float(2.0)), grasslandColor,
@@ -67,8 +87,8 @@ export default function TileGrid({
         select(equal(typeIdNode, float(5.0)), oceanColor,
         select(equal(typeIdNode, float(6.0)), snowColor, oceanColor))))));
 
-      const isOcean = equal(typeIdNode, float(5.0)) as any;
-      const isSnow = equal(typeIdNode, float(6.0)) as any;
+      const isOcean  = equal(typeIdNode, float(5.0)) as any;
+      const isSnow   = equal(typeIdNode, float(6.0)) as any;
       const isTundra = equal(typeIdNode, float(3.0)) as any;
 
       const roughnessNode = select(isOcean, float(0.2),
@@ -76,30 +96,27 @@ export default function TileGrid({
         select(isTundra, float(0.72), float(0.9)))) as any;
       const metalnessNode = select(isOcean, float(0.35), float(0.02)) as any;
 
+      const cliffColor   = mix(color(terrainPalette.cliffShadow), color(terrainPalette.cliffBase),
+                               smoothstep(float(-0.05), float(0.72), normalWorld.y));
+      const terrainColor = mix(cliffColor, vec3(biomeColor as any),
+                               smoothstep(float(0.72), float(0.97), normalWorld.y));
+
       const mat = new THREE.MeshStandardNodeMaterial();
-      mat.flatShading = false;
-      mat.wireframe = showGrid;
-      mat.positionNode = finalPosition;
-
-      const cliffColor = mix(
-        color(terrainPalette.cliffShadow),
-        color(terrainPalette.cliffBase),
-        smoothstep(float(-0.05), float(0.72), normalWorld.y),
-      );
-      const terrainColor = mix(cliffColor, vec3(biomeColor as any), smoothstep(float(0.72), float(0.97), normalWorld.y));
-
-      mat.colorNode = terrainColor as any;
-      mat.roughnessNode = roughnessNode as any;
-      mat.metalnessNode = metalnessNode as any;
-      mat.aoNode = float(1.0);
+      mat.flatShading    = false;
+      mat.wireframe      = showGrid;
+      mat.positionNode   = finalPosition;
+      mat.colorNode      = terrainColor as any;
+      mat.roughnessNode  = roughnessNode;
+      mat.metalnessNode  = metalnessNode;
+      mat.aoNode         = float(1.0);
 
       return mat;
     } catch (e: any) {
-      console.error("MATERIAL NODE CRASH:", e);
+      console.error('MATERIAL NODE CRASH:', e);
       document.body.innerHTML = `<h1 style="color:red;z-index:9999;position:absolute;">${e.message}<br/>${e.stack}</h1>`;
       return new THREE.MeshBasicMaterial({ color: 'red' });
     }
-  }, [bufferAttr, count, showGrid, terrainPalette]);
+  }, [bufferAttr, count, grassTexture, rockTexture, showGrid, terrainPalette, onSplatReady]);
 
   return (
     <instancedMesh

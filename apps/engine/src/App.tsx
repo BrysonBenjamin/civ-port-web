@@ -18,14 +18,62 @@ import { UnitManager } from './entities/UnitManager'
 import { InputManager } from './systems/InputManager'
 import { computeWorldBounds, HexConstants, type WorldBounds } from './constants'
 import type { IpcMessage } from '@civ/protocol'
+import type { SplatUniforms } from './renderer/materials/SplatMaterial'
 
 const SEARCH_PARAMS = new URLSearchParams(window.location.search);
 const SHOW_LIGHT_DEBUG = SEARCH_PARAMS.has('lightdebug');
 const SHOW_TERRAIN_GRID = SEARCH_PARAMS.has('terraingrid');
 const SHOW_SPLINE_DEBUG = SEARCH_PARAMS.has('splines');
+const SHOW_SPLAT_DEBUG = SEARCH_PARAMS.has('splatdebug');
 const SHOW_TERRAIN_PALETTE_DEBUG = true;
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
 const DEFAULT_EXPOSURE = 1.15;
+
+// ─── Procedural placeholder textures ────────────────────────────────────────
+// Replace these with TextureLoader calls once real asset files are available.
+// The DataTextures use a simple hash-noise pattern so they look reasonable even
+// at this small (64×64) resolution.
+
+function hashNoise(x: number, y: number): number {
+  const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return v - Math.floor(v);
+}
+
+function makeProceduralTexture(
+  size: number,
+  fn: (x: number, y: number) => [number, number, number],
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const [r, g, b] = fn(x, y);
+      data[idx]     = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const GRASS_TEXTURE = makeProceduralTexture(64, (x, y) => {
+  const n = hashNoise(x, y);
+  return [
+    Math.round(55  + n * 25),
+    Math.round(100 + n * 45),
+    Math.round(35  + n * 20),
+  ];
+});
+
+const ROCK_TEXTURE = makeProceduralTexture(64, (x, y) => {
+  const n = hashNoise(x * 2.3, y * 1.7);
+  const base = Math.round(85 + n * 40);
+  return [base, Math.round(base * 0.93), Math.round(base * 0.85)];
+});
 
 function paletteSwatch(colorValue: string): string {
   return colorValue;
@@ -224,6 +272,76 @@ function TerrainPaletteDebugPanel({
   );
 }
 
+function SplatDebugPanel({ uniforms }: { uniforms: SplatUniforms }) {
+  const [edge0, setEdge0] = useState(uniforms.edge0.value);
+  const [edge1, setEdge1] = useState(uniforms.edge1.value);
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        bottom: 16,
+        left: 16,
+        zIndex: 20,
+        width: 220,
+        padding: 12,
+        borderRadius: 10,
+        background: 'rgba(14, 18, 20, 0.82)',
+        color: '#f2efe3',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: 12,
+        backdropFilter: 'blur(10px)',
+        border: '1px solid rgba(242, 239, 227, 0.14)',
+        boxShadow: '0 12px 30px rgba(0, 0, 0, 0.22)',
+      }}
+    >
+      <div style={{ marginBottom: 10, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        Splat Threshold
+      </div>
+
+      <label style={{ display: 'block', marginBottom: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Edge 0 (rock start)</span>
+          <span>{edge0.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={edge0}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setEdge0(v);
+            uniforms.edge0.value = v;
+          }}
+          style={{ width: '100%' }}
+        />
+      </label>
+
+      <label style={{ display: 'block' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Edge 1 (grass start)</span>
+          <span>{edge1.toFixed(2)}</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={edge1}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setEdge1(v);
+            uniforms.edge1.value = v;
+          }}
+          style={{ width: '100%' }}
+        />
+      </label>
+    </div>
+  );
+}
+
 function SceneLighting({
   azimuth,
   elevation,
@@ -309,7 +427,9 @@ export default function App() {
     [terrainPaletteId],
   );
 
-  const rendererRef = useRef<WebGPURenderer | null>(null);
+  const rendererRef       = useRef<WebGPURenderer | null>(null);
+  const splatUniformsRef  = useRef<SplatUniforms | null>(null);
+  const [splatUniformsReady, setSplatUniformsReady] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -434,6 +554,9 @@ export default function App() {
           onPaletteChange={setTerrainPaletteId}
         />
       )}
+      {SHOW_SPLAT_DEBUG && splatUniformsReady && splatUniformsRef.current && (
+        <SplatDebugPanel uniforms={splatUniformsRef.current} />
+      )}
       <Canvas
         gl={async (props: Record<string, unknown>) => {
           const renderer = new WebGPURenderer({
@@ -460,6 +583,9 @@ export default function App() {
             count={hexCount}
             terrainPalette={terrainPalette}
             showGrid={SHOW_TERRAIN_GRID}
+            grassTexture={GRASS_TEXTURE}
+            rockTexture={ROCK_TEXTURE}
+            onSplatReady={(u) => { splatUniformsRef.current = u; setSplatUniformsReady(true); }}
           />
         )}
 
