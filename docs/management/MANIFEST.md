@@ -2,7 +2,7 @@
 
 ## Current Architecture State
 
-**Game of Civ** is a browser-based 4X strategy game built as a pnpm + Turborepo monorepo. The system is split across three concerns: a pure TypeScript headless state machine (`packages/logic`) with deterministic, immutable, command-driven game logic; a Next.js 16.2.4 portal (`apps/portal`) that serves as the launcher shell and bridges game state to React via Zustand; and a separate Vite + Three.js WebGPU renderer (`apps/engine`) that communicates with the portal exclusively via `window.postMessage` IPC. The engine runs standalone when not embedded (self-bootstraps with a 64×64 mock map). Hex geometry is flat-top axial `(q, r)` throughout; GPU tile data is packed as a `Float32Array` (4 floats per tile) and rendered via TSL (Three Shading Language) node graphs.
+**Game of Civ** is a browser-based 4X strategy game built as a pnpm + Turborepo monorepo. The system is split across three concerns: a pure TypeScript headless state machine (`packages/logic`) with deterministic, immutable, command-driven game logic; a Next.js 16.2.4 portal (`apps/portal`) that serves as the launcher shell and bridges game state to React via Zustand; and a separate Vite + Three.js WebGPU renderer (`apps/engine`) that communicates with the portal exclusively via `window.postMessage` IPC. The engine runs standalone when not embedded (self-bootstraps with a 64×64 mock map). Hex geometry is flat-top axial `(q, r)` throughout; GPU tile data is packed as a `Float32Array` (6 floats per tile) and rendered via TSL (Three Shading Language) node graphs.
 
 **Functional layout** (`packages/logic/src/`): `actions/handlers/`, `systems/`, `state/`, `utils/`, `constants/`, `modifiers/` — migrated 2026-04-27.
 
@@ -53,4 +53,4 @@
 
 ### Buffer Format Expansion
 
-The GPU tile buffer is currently 4 floats/tile `[q, r, terrainType, visibility]`. ADR-005 proposes expanding to 6 floats `[q, r, terrainType, elevation, featureType, visibility]` to enable GPU-side pathfinding and fog-of-war compute. Requires coordinated update across `packages/math/src/bufferMath.ts`, `apps/engine/src/TileGrid.tsx`, and `apps/engine/src/renderer/compute/HeightmapCompute.ts`. Tracked as **T-E007** (Engine track, blocked — coordinated PR only).
+The GPU tile buffer now ships as 6 floats/tile `[q, r, terrainType, elevation, featureType, visibility]` via ADR-005 / **T-E007**. The current renderer still uses the head chunk for position + biome colour, while the tail chunk preserves elevation, feature, and visibility metadata for future GPU systems. This unblocks **T-L008** (`visibilitySystem.ts`) without changing current engine visuals.

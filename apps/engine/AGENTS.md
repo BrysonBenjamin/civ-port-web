@@ -18,9 +18,9 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 | Rule | Source |
 | :--- | :--- |
 | All shaders use **TSL nodes** from `three/tsl` — no GLSL `ShaderMaterial` or `RawShaderMaterial` | ADR-006 |
-| `HeightmapCompute.ts` is the **only WGSL file** in the project — everything else uses TSL | ADR-006 |
+| Terrain materials stay in TSL node graphs; this checkout does not ship a standalone WGSL compute pass | ADR-006 |
 | Hex world projection: `x = 1.5 * q * SIZE`, `z = √3 * (r + q/2) * SIZE` (flat-top axial) | ADR-007 |
-| Buffer stride is **4 floats/tile** `[q, r, terrainType, visibility]` — do not change without T-E007 coordinated PR | ADR-005 |
+| Buffer stride is **6 floats/tile** `[q, r, terrainType, elevation, featureType, visibility]` | ADR-005 |
 | Keep the engine display-only at the behavior level — no command resolution, validation, or state mutation. Pure shared helper imports must stay logic-free. | ADR-003 |
 
 ## Key Files
@@ -28,7 +28,6 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 | File | Role |
 | :--- | :--- |
 | `src/TileGrid.tsx` | Hex map `instancedMesh`, TSL vertex/fragment shaders — main render component |
-| `src/renderer/compute/HeightmapCompute.ts` | WGSL compute shader that bakes GPU-side heightmap |
 | `src/entities/UnitManager.tsx` | Unit mesh instancing and positioning |
 | `src/constants.ts` | `SIZE` constant and world-projection values |
 | `src/App.tsx` | Root: postMessage listener, scene bootstrap |
@@ -38,20 +37,21 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 
 Engine is a **display-only consumer**. It receives map state and sends user input events:
 
-- Receives: `INIT_MAP` (Float32Array tile buffer + unit list) from portal
+- Receives: `INIT_MAP { width, height, mapData, units }` from portal, then derives the GPU buffer locally via `generateMapBuffer()`
 - Sends: `HEX_CLICKED { hexId }` to portal
 
 Do not put game logic, command resolution, or state mutation in the engine. Pure geometry and hex-helper imports do not change that boundary. Full IPC spec: @docs/architecture/ipc-protocol.md
 
 ## Buffer Format
 
-`@civ/math`'s `generateMapBuffer()` packs tiles as `Float32Array` with **4 floats per tile**:
+`@civ/math`'s `generateMapBuffer()` packs tiles as `Float32Array` with **6 floats per tile**:
 
 ```
-[q, r, terrainType, visibility]
+[q, r, terrainType, elevation, featureType, visibility]
 ```
 
 Terrain IDs: 1=plains · 2=grassland · 3=tundra · 4=desert · 5=ocean · 6=snow
+Feature IDs: 0=none · 1=woods · 2=hills · 3=rainforest · 4=marsh · 5=mountains · 6=reef · 7=geothermal_fissure
 
 Full spec: @docs/architecture/buffer-specification.md
 
@@ -67,4 +67,4 @@ Use these imports for shader nodes — not GLSL:
 import { storage, instanceIndex, color, select, equal, float, smoothstep } from 'three/tsl';
 ```
 
-Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. Biome colour selection uses `select(equal(typeIdNode, float(N)), …)` chains.
+Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The current renderer reads the head `vec3` chunk (`q`, `r`, `terrainType`) per tile and keeps the tail chunk (`elevation`, `featureType`, `visibility`) available for future GPU systems.

@@ -10,7 +10,7 @@ This directory tracks architectural decisions using the [Nygard ADR format](http
 | [ADR-002](./ADR-002-command-registry-pattern.md) | Command Registry Pattern & Logic Package Structure | Accepted | 2026-04-26 | Logic | C-001, T-L010 |
 | [ADR-003](./ADR-003-portal-engine-two-process.md) | Two-Process Portal/Engine Split | Accepted | 2026-04-26 | Cross | T-P002, C-003 |
 | [ADR-004](./ADR-004-two-zustand-store-strategy.md) | Two Zustand Store Strategy | Accepted | 2026-04-26 | Portal | — |
-| [ADR-005](./ADR-005-float32array-buffer-format.md) | Float32Array Buffer Format Expansion | Proposed | 2026-04-26 | Engine + Math | T-E007 (blocked) |
+| [ADR-005](./ADR-005-float32array-buffer-format.md) | Float32Array Buffer Format Expansion | Accepted | 2026-04-26 | Engine + Math | T-E007 |
 | [ADR-006](./ADR-006-tsl-over-glsl.md) | TSL over GLSL for Shader Code | Accepted | 2026-04-26 | Engine | — |
 | [ADR-007](./ADR-007-flat-top-axial-hex-coordinates.md) | Flat-Top Axial Hex Coordinate System | Accepted | 2026-04-26 | Cross | — |
 | [ADR-008](./ADR-008-geospatial-validation-pattern.md) | Geospatial Validation Pattern for District Placement | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.1) |

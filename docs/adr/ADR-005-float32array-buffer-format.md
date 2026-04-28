@@ -1,94 +1,99 @@
 # ADR-005: Float32Array Buffer Format for GPU Interop
 **Date**: 2026-04-26
-**Status**: Proposed (v2 expansion) / Accepted (v1 current)
+**Status**: Accepted
 
 ## Context
 
-The portal generates a hex map as a `Record<HexId, Tile>`. The engine's WebGPU
-renderer needs to render thousands of tiles as an `instancedMesh`. Passing
-individual JavaScript objects per tile would require a draw call per tile — far
-too slow.
+The portal generates a hex map as a `Record<HexId, Tile>`. The engine renderer
+needs to draw thousands of tiles efficiently, which makes object-per-tile
+render paths too expensive and too chatty across the portal/engine boundary.
 
-The solution is a packed `Float32Array` that can be uploaded to the GPU as a
-`StorageInstancedBufferAttribute`, readable directly in the TSL vertex shader
-without any per-instance JavaScript overhead.
+The shared contract is a packed `Float32Array` built in `@civ/math` and read in
+the engine through `StorageInstancedBufferAttribute` + TSL `storage()` nodes.
+That contract also needs enough room to carry future GPU-oriented metadata such
+as per-tile visibility, terrain features, and pre-baked elevation.
 
-## Decision — v1 (Accepted, implemented)
+## Decision
 
 `generateMapBuffer(width, height, mapData)` in `packages/math/src/bufferMath.ts`
-produces a `Float32Array` with **4 floats per tile**:
+produces a `Float32Array` with **6 floats per tile**:
 
 ```
 Offset  Field        Type      Notes
 ──────────────────────────────────────────────────────────────────
 +0      q            float32   Axial column coordinate
 +1      r            float32   Axial row coordinate
-+2      terrainType  float32   Terrain ID (see table below)
-+3      visibility   float32   0.0 = unrevealed, 1.0 = fully visible
++2      terrainType  float32   Base terrain ID
++3      elevation    float32   Pre-baked height in the 0.0–1.0 range
++4      featureType  float32   TerrainFeature numeric encoding
++5      visibility   float32   0.0 = unrevealed, 1.0 = visible
 ```
 
-**Terrain ID encoding:**
+### Terrain ID Encoding
 
 | ID  | `BaseTerrainType` |
 |-----|-------------------|
-| 1   | `plains`          |
-| 2   | `grassland`       |
-| 3   | `tundra`          |
-| 4   | `desert`          |
-| 5   | `ocean` (default) |
-| 6   | `snow`            |
+| 1   | `plains` |
+| 2   | `grassland` |
+| 3   | `tundra` |
+| 4   | `desert` |
+| 5   | `ocean` |
+| 6   | `snow` |
 
-**Iteration pattern** (row-major with offset-q for flat-top hex alignment):
+### Feature ID Encoding
+
+| ID  | `TerrainFeature` |
+|-----|------------------|
+| 0   | `none` |
+| 1   | `woods` |
+| 2   | `hills` |
+| 3   | `rainforest` |
+| 4   | `marsh` |
+| 5   | `mountains` |
+| 6   | `reef` |
+| 7   | `geothermal_fissure` |
+
+### Elevation Rules
+
+- If the incoming tile already carries an injected `elevation`, clamp and store it.
+- Otherwise derive a deterministic fallback from `baseTerrain + feature`, so the
+  buffer is always populated without widening the shared `Tile` type yet.
+
+### Iteration Pattern
 
 ```typescript
-for (let row = 0; row < height; row++) {
-  const q_offset = Math.floor(row / 2);
-  for (let col = -q_offset; col < width - q_offset; col++) {
-    buffer[i * 4 + 0] = col;   // q
-    buffer[i * 4 + 1] = row;   // r
-    buffer[i * 4 + 2] = terrainMap[tile.baseTerrain];
-    buffer[i * 4 + 3] = tile.visibility ?? 1.0;
-    i++;
-  }
-}
+const idx = i * TILE_BUFFER_STRIDE;
+buffer[idx + TILE_BUFFER_OFFSETS.q] = q;
+buffer[idx + TILE_BUFFER_OFFSETS.r] = r;
+buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
+buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
+buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(tile.feature);
+buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 1.0;
 ```
 
-**GPU pipeline:**
+### GPU Pipeline
 
 ```
 generateMapBuffer()
   → Float32Array (CPU)
-  → StorageInstancedBufferAttribute (Three.js)
-  → TileGrid.tsx TSL vertex shader (reads via storage() node)
-  → HeightmapCompute.ts WGSL compute shader (reads terrainType for height)
+  → StorageInstancedBufferAttribute(buffer, 3)
+  → TileGrid.tsx TSL storage() reads paired vec3 chunks per tile
 ```
 
-The heightmap compute shader (`apps/engine/src/renderer/compute/HeightmapCompute.ts`)
-bakes a 256×256 RGBA16float texture from the terrain type IDs, used for
-vertex displacement in the TSL material node.
+The current renderer intentionally keeps visuals unchanged: it reads the head
+chunk (`q`, `r`, `terrainType`) for placement and biome colour, while the tail
+chunk (`elevation`, `featureType`, `visibility`) rides along for future GPU
+systems and visibility synchronization.
 
-## Proposed — v2 (not yet implemented)
+## Consequences
 
-To support GPU-side pathfinding heatmaps and fog-of-war compute shaders,
-expand to **6 floats per tile**:
+**Easier:**
+- The engine/math contract now has stable slots for elevation, feature, and visibility metadata.
+- `T-L008` is unblocked because visibility now lives in a dedicated buffer slot.
+- Future GPU features can consume shared encodings without widening the render IPC again.
 
-```
-Offset  Field        Notes
-──────────────────────────────────────────────────────────────
-+0      q            Axial column
-+1      r            Axial row
-+2      terrainType  Same encoding as v1
-+3      elevation    Pre-baked height (0.0–1.0), removes need for compute shader
-+4      featureType  Numeric encoding for TerrainFeature (woods=1, hills=2, …)
-+5      visibility   0.0 = unrevealed, 1.0 = visible
-```
+**Harder:**
+- The buffer contract remains a coordinated breaking change: producers, consumers, and docs must move together.
+- Elevation is currently derived in `@civ/math` unless the portal injects a value, so authored elevation data is still a follow-up concern.
 
-**Files requiring coordinated update:**
-1. `packages/math/src/bufferMath.ts` — change stride from 4 to 6
-2. `apps/engine/src/TileGrid.tsx` — update TSL `storage()` node to read 6 floats
-3. `apps/engine/src/renderer/compute/HeightmapCompute.ts` — read elevation from
-   buffer instead of computing it (simplifies the shader)
-
-This is a **breaking change** across three files and must be implemented as a
-single coordinated PR. The existing v1 buffer format continues to work until
-then.
+The older 4-float layout (`[q, r, terrainType, visibility]`) is superseded.

@@ -62,3 +62,10 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 ### [2026-04-27] T-003 — Create `.env.example`
 **Decision:** Created `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` with inline comments explaining where each is consumed.
 **Reasoning:** New developers and CI environments need a machine-readable list of required env vars. `.env.example` is the conventional location; it can be safely committed because it contains no secrets.
+
+---
+
+### [2026-04-28] T-E007 — ADR-005 Buffer Expansion
+**Decision:** Expanded `generateMapBuffer()` to the 6-float ADR-005 layout and updated `TileGrid.tsx` to consume the new stride through paired `vec3` chunks; reconciled stale engine docs that still referenced `HeightmapCompute.ts`.
+**Reasoning:** The live checkout no longer contained the compute module named in the original task notes, so the safe coordinated change was the active producer/consumer pair plus the contract docs. Packing each tile as two `vec3` chunks preserves current visuals while unblocking dedicated `elevation`, `featureType`, and `visibility` slots for downstream GPU work.
+**Debt introduced (if any):** None.
