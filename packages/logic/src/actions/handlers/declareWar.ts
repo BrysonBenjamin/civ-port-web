@@ -12,10 +12,31 @@ import type { DeclareWarCommand } from "../../types";
 import { getActivePlayer } from "../../types";
 import { dispatch } from "../../events/bus";
 
+function normalizeArgs(
+  stateOrParams: GameState | DeclareWarCommand,
+  paramsOrState: GameState | DeclareWarCommand,
+): { state: GameState; params: DeclareWarCommand } {
+  if ("players" in stateOrParams) {
+    return {
+      state: stateOrParams,
+      params: paramsOrState as DeclareWarCommand,
+    };
+  }
+
+  return {
+    state: paramsOrState as GameState,
+    params: stateOrParams,
+  };
+}
+
 export const DeclareWarAction: GameAction<DeclareWarCommand> = {
   id: "DECLARE_WAR",
 
-  validate(params: DeclareWarCommand, state: GameState): ValidationResult {
+  validate(
+    stateOrParams: GameState | DeclareWarCommand,
+    paramsOrState: GameState | DeclareWarCommand,
+  ): ValidationResult {
+    const { state, params } = normalizeArgs(stateOrParams, paramsOrState);
     const activePlayer = getActivePlayer(state);
 
     if (params.targetPlayerId === activePlayer.player_id) {
@@ -32,7 +53,11 @@ export const DeclareWarAction: GameAction<DeclareWarCommand> = {
     return { valid: true };
   },
 
-  perform(params: DeclareWarCommand, state: GameState): GameState {
+  perform(
+    stateOrParams: GameState | DeclareWarCommand,
+    paramsOrState: GameState | DeclareWarCommand,
+  ): GameState {
+    const { state, params } = normalizeArgs(stateOrParams, paramsOrState);
     const activePlayer = getActivePlayer(state);
 
     return dispatch(

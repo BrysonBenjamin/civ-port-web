@@ -8,6 +8,7 @@
 
 import type { GameState, City } from "../../types";
 import { getActivePlayer } from "../../types";
+import { GROWTH_MATTER_THRESHOLD_MULTIPLIER } from "../../constants";
 
 export function runGrowthSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);
@@ -17,7 +18,8 @@ export function runGrowthSystem(state: GameState): GameState {
     if (city.owner_id !== activePlayer.player_id) return city;
 
     const player = state.players.find((p) => p.player_id === city.owner_id);
-    if (player && player.treasury.matter >= 10 * city.population) {
+    const matterRequiredForGrowth = city.population * GROWTH_MATTER_THRESHOLD_MULTIPLIER;
+    if (player && player.treasury.matter >= matterRequiredForGrowth) {
       logMessages.push(`${city.name} grew to population ${city.population + 1}!`);
       return { ...city, population: city.population + 1 };
     }

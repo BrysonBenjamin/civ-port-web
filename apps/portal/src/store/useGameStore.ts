@@ -1,18 +1,13 @@
 import { create } from "zustand";
 import type {
-  GameState,
+  BaseTerrainType,
   Command,
   Tile,
-  BaseTerrainType,
   TerrainFeature,
-  Unit,
-  Player,
-  HexId,
-  YieldModifier,
+  GameState,
 } from "@civ/logic";
 import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
-import { hexKey, UNIT_TEMPLATES, ZERO_YIELD } from "@civ/logic";
-import { produceNextState } from "@civ/logic";
+import { createInitialState, produceNextState } from "@civ/logic";
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 
@@ -28,236 +23,13 @@ export const FEATURE_TINT: Record<TerrainFeature, string | null> = {
   mountains:  "#6b6b6b",
   hills:      "#a89060",
   reef:       "#40b0a0",
+  geothermal_fissure: "#d97706",
 };
 
 /** Resolve a tile's display colour: feature tint if present, else base terrain. */
 export function tileColor(tile: Tile): string {
   const tint = FEATURE_TINT[tile.feature];
   return tint ?? BASE_TERRAIN_COLORS[tile.baseTerrain];
-}
-
-// ─── Default yields per baseTerrain + feature ────────────────────────────────
-
-const BASE_YIELDS: Record<BaseTerrainType, YieldModifier> = {
-  plains:    { matter: 2, energy: 1, data: 0, credits: 0 },
-  grassland: { matter: 3, energy: 0, data: 0, credits: 0 },
-  tundra:    { matter: 1, energy: 0, data: 0, credits: 1 },
-  desert:    { matter: 0, energy: 2, data: 0, credits: 1 },
-  ocean:     { matter: 1, energy: 0, data: 0, credits: 2 },
-  snow:      { matter: 0, energy: 0, data: 1, credits: 0 },
-};
-
-const FEATURE_YIELD_BONUS: Record<TerrainFeature, YieldModifier> = {
-  none:       ZERO_YIELD,
-  woods:      { matter: 1, energy: 0, data: 0, credits: 0 },
-  rainforest: { matter: 1, energy: 0, data: 1, credits: 0 },
-  marsh:      { matter: 0, energy: 0, data: 0, credits: 0 },
-  mountains:  { matter: 0, energy: 1, data: 0, credits: 0 },
-  hills:      { matter: 0, energy: 1, data: 0, credits: 1 },
-  reef:       { matter: 1, energy: 0, data: 0, credits: 1 },
-};
-
-function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
-  return {
-    matter: base.matter + bonus.matter,
-    energy: base.energy + bonus.energy,
-    data: base.data + bonus.data,
-    credits: base.credits + bonus.credits,
-  };
-}
-
-// ─── Map generator ───────────────────────────────────────────────────────────
-
-function generateHexMap(width: number, height: number): Record<HexId, Tile> {
-  const baseTerrains: BaseTerrainType[] = [
-    "plains", "grassland", "desert", "tundra", "snow",
-  ];
-  const features: TerrainFeature[] = [
-    "none", "woods", "hills", "none", "rainforest", "none",
-  ];
-  const map: Record<HexId, Tile> = {};
-
-  for (let q = 0; q < width; q++) {
-    for (let r = 0; r < height; r++) {
-      const isEdge =
-        q === 0 || r === 0 || q === width - 1 || r === height - 1;
-
-      // Deterministic terrain gen
-      const baseSeed = (q * 7 + r * 13) % baseTerrains.length;
-      const featSeed = (q * 11 + r * 3) % features.length;
-
-      const baseTerrain: BaseTerrainType = isEdge
-        ? "ocean"
-        : baseTerrains[baseSeed];
-      const feature: TerrainFeature = isEdge
-        ? "none"
-        : baseTerrain === "ocean"
-          ? "none"
-          : features[featSeed];
-
-      const yields = combineYields(
-        BASE_YIELDS[baseTerrain],
-        FEATURE_YIELD_BONUS[feature]
-      );
-
-      const hexId = hexKey({ q, r });
-      map[hexId] = {
-        hex_id: hexId,
-        coord: { q, r },
-        baseTerrain,
-        feature,
-        yields,
-        ownerId: null,
-        improvement: null,
-        unitIds: [],
-        cityId: null,
-      };
-    }
-  }
-  return map;
-}
-
-// ─── Initial state factory ───────────────────────────────────────────────────
-
-function createInitialState(): GameState {
-  const mapWidth = 10;
-  const mapHeight = 10;
-  const map = generateHexMap(mapWidth, mapHeight);
-
-  const players: Player[] = [
-    {
-      player_id: "p1",
-      name: "Player 1",
-      color: "#3b82f6",
-      isHuman: true,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
-      visibility: {},
-      techUnlocks: { can_build_farm: true },
-      diplomaticRelations: { p2: 0 },
-      unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
-      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
-      unlockedEurekas: [],
-      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      resourceLedger: {},
-    },
-    {
-      player_id: "p2",
-      name: "AI Opponent",
-      color: "#ef4444",
-      isHuman: false,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
-      visibility: {},
-      techUnlocks: { can_build_farm: true },
-      diplomaticRelations: { p1: 0 },
-      unlockedCards: [],
-      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
-      unlockedEurekas: [],
-      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      resourceLedger: {},
-    },
-  ];
-
-  const tmplSettler = UNIT_TEMPLATES["SETTLER"];
-  const tmplWarrior = UNIT_TEMPLATES["WARRIOR"];
-
-  const units: Unit[] = [
-    {
-      unit_id: "u1",
-      type_id: "SETTLER",
-      unit_layer: tmplSettler.unit_layer,
-      owner_id: "p1",
-      position: hexKey({ q: 3, r: 3 }),
-      movement_remaining: tmplSettler.max_movement,
-      max_movement: tmplSettler.max_movement,
-      facing_direction: 0,
-      current_health: tmplSettler.max_health,
-      max_health: tmplSettler.max_health,
-      base_strength: tmplSettler.base_strength,
-      experience_points: 0,
-      tags: [...tmplSettler.tags],
-    },
-    {
-      unit_id: "u2",
-      type_id: "WARRIOR",
-      unit_layer: tmplWarrior.unit_layer,
-      owner_id: "p1",
-      position: hexKey({ q: 4, r: 3 }),
-      movement_remaining: tmplWarrior.max_movement,
-      max_movement: tmplWarrior.max_movement,
-      facing_direction: 0,
-      current_health: tmplWarrior.max_health,
-      max_health: tmplWarrior.max_health,
-      base_strength: tmplWarrior.base_strength,
-      experience_points: 0,
-      tags: [...tmplWarrior.tags],
-    },
-    {
-      unit_id: "u3",
-      type_id: "WARRIOR",
-      unit_layer: tmplWarrior.unit_layer,
-      owner_id: "p2",
-      position: hexKey({ q: 7, r: 7 }),
-      movement_remaining: tmplWarrior.max_movement,
-      max_movement: tmplWarrior.max_movement,
-      facing_direction: 0,
-      current_health: tmplWarrior.max_health,
-      max_health: tmplWarrior.max_health,
-      base_strength: tmplWarrior.base_strength,
-      experience_points: 0,
-      tags: [...tmplWarrior.tags],
-    },
-    {
-      unit_id: "u4",
-      type_id: "SETTLER",
-      unit_layer: tmplSettler.unit_layer,
-      owner_id: "p2",
-      position: hexKey({ q: 6, r: 7 }),
-      movement_remaining: tmplSettler.max_movement,
-      max_movement: tmplSettler.max_movement,
-      facing_direction: 0,
-      current_health: tmplSettler.max_health,
-      max_health: tmplSettler.max_health,
-      base_strength: tmplSettler.base_strength,
-      experience_points: 0,
-      tags: [...tmplSettler.tags],
-    },
-  ];
-
-  // Place units on the map and build the initial unitSlots index
-  const unitSlots: Record<string, Record<string, string>> = {};
-  for (const unit of units) {
-    if (map[unit.position]) {
-      map[unit.position] = {
-        ...map[unit.position],
-        unitIds: [...map[unit.position].unitIds, unit.unit_id],
-      };
-    }
-    const slotName = unit.unit_layer.toLowerCase();
-    unitSlots[unit.position] = {
-      ...(unitSlots[unit.position] ?? {}),
-      [slotName]: unit.unit_id,
-    };
-  }
-
-  return {
-    turn: 1,
-    activePlayerIndex: 0,
-    phase: "playing",
-    players,
-    map,
-    units,
-    cities: [],
-    districts: [],
-    unitSlots,
-    mapSize: { width: mapWidth, height: mapHeight },
-    actionHistory: [],
-    globalModifiers: {},
-    activeModifiers: [],
-    log: ["── Turn 1 ──", "Player 1's turn."],
-    randomSeed: 42,
-  };
 }
 
 // ─── Store ───────────────────────────────────────────────────────────────────

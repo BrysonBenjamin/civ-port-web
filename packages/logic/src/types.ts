@@ -77,6 +77,13 @@ export { EMPTY_RESEARCH_PROGRESS } from "./systems/progression/progressionTypes"
 // @civ/types and re-exported above. Only portal-specific extensions live here.
 
 export const ZERO_YIELD: YieldModifier = { matter: 0, energy: 0, data: 0, credits: 0 };
+export type YieldType =
+  | "FOOD"
+  | "PRODUCTION"
+  | "GOLD"
+  | "SCIENCE"
+  | "CULTURE"
+  | "FAITH";
 
 // ── Improvements ─────────────────────────────────────────────────────────────
 

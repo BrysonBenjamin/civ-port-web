@@ -10,7 +10,8 @@ name = "Run"
 icon = "run"
 command = '''
 cd apps
+pnpm install
 cd engine
-npm install
+pnpm install
 npm run dev
 '''
