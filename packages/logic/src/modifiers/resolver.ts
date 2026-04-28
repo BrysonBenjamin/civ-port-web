@@ -12,7 +12,7 @@
 
 import type { GameState } from "../types";
 import type { ActiveModifier, ModifierScope, Requirement, StatName } from "./types";
-import { hexKey, hexNeighbours, parseHexKey } from "../utils/hexMath";
+import { hexNeighbours, parseHexKey } from "../utils/hexMath";
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
@@ -60,7 +60,7 @@ export function checkRequirement(
       if (!pos) return false;
       const coord = parseHexKey(pos);
       return hexNeighbours(coord).some((n) => {
-        const tile = state.map[hexKey(n)];
+        const tile = state.map[n];
         return (
           tile !== undefined &&
           (tile.baseTerrain === req.terrain || tile.feature === req.terrain)

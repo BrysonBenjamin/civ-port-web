@@ -8,8 +8,7 @@
 
 import type { GameState, Unit } from "../types";
 import { getActivePlayer } from "../types";
-
-const HEAL_PER_TURN = 5;
+import { HEAL_PER_TURN } from "../constants";
 
 export function runHealingSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);

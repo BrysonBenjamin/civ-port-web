@@ -4,6 +4,30 @@
  * Centralizing these prevents magic numbers from scattering across actions and systems.
  */
 
+import type { BaseTerrainType, TerrainFeature, YieldModifier } from "@civ/types";
+
+// ─── Terrain Yields ─────────────────────────────────────────────────────────
+
+export const BASE_YIELDS: Readonly<Record<BaseTerrainType, YieldModifier>> = {
+  plains:    { matter: 2, energy: 1, data: 0, credits: 0 },
+  grassland: { matter: 3, energy: 0, data: 0, credits: 0 },
+  tundra:    { matter: 1, energy: 0, data: 0, credits: 1 },
+  desert:    { matter: 0, energy: 2, data: 0, credits: 1 },
+  ocean:     { matter: 1, energy: 0, data: 0, credits: 2 },
+  snow:      { matter: 0, energy: 0, data: 1, credits: 0 },
+};
+
+export const FEATURE_YIELD_BONUS: Readonly<Record<TerrainFeature, YieldModifier>> = {
+  none:       { matter: 0, energy: 0, data: 0, credits: 0 },
+  woods:      { matter: 1, energy: 0, data: 0, credits: 0 },
+  rainforest: { matter: 1, energy: 0, data: 1, credits: 0 },
+  marsh:      { matter: 0, energy: 0, data: 0, credits: 0 },
+  mountains:  { matter: 0, energy: 1, data: 0, credits: 0 },
+  hills:      { matter: 0, energy: 1, data: 0, credits: 1 },
+  reef:       { matter: 1, energy: 0, data: 0, credits: 1 },
+  geothermal_fissure: { matter: 0, energy: 1, data: 1, credits: 0 },
+};
+
 // ─── Movement ────────────────────────────────────────────────────────────────
 
 export const TERRAIN_MOVE_COST = {

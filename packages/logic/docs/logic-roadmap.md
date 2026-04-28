@@ -40,17 +40,18 @@ packages/logic/src/
 
 ## Planned Migrations
 
-### 1. Extract Initial State Factory (from portal)
+### 1. Extract Initial State Factory (completed 2026-04-28)
 
-`createInitialState()` and `generateHexMap()` currently live in
-`apps/portal/src/store/useGameStore.ts`. They are pure functions with no React
-dependencies and belong in `packages/logic/src/state/initial.ts`.
+`createInitialState()` and `generateHexMap()` now live in
+`packages/logic/src/state/initial.ts`. The portal store imports
+`createInitialState()` from `@civ/logic`, and the terrain yield tables live in
+`packages/logic/src/constants/index.ts`.
 
-**Steps:**
-1. Move `generateHexMap()` → `state/initial.ts`
-2. Move `createInitialState()` → `state/initial.ts`
-3. Move yield tables (`BASE_YIELDS`, `FEATURE_YIELD_BONUS`) → `constants/index.ts`
-4. Update `useGameStore.ts` to `import { createInitialState } from "@civ/logic"`
+**Completed work:**
+1. Moved `generateHexMap()` → `state/initial.ts`
+2. Moved `createInitialState()` → `state/initial.ts`
+3. Moved yield tables (`BASE_YIELDS`, `FEATURE_YIELD_BONUS`) → `constants/index.ts`
+4. Updated `useGameStore.ts` to `import { createInitialState } from "@civ/logic"`
 
 ### 2. Implement Modifiers Engine
 
@@ -94,7 +95,5 @@ reference `constants/index.ts` instead:
 
 | File | Literal | Constant |
 |------|---------|----------|
-| `systems/healingSystem.ts` | `5` (HP/turn) | `HEAL_PER_TURN` |
 | `actions/handlers/attack.ts` | `5` (XP gain) | `XP_PER_ATTACK` |
-| `systems/economy/growthSystem.ts` | `10 * city.population` | `GROWTH_MATTER_THRESHOLD_MULTIPLIER` |
 | `actions/handlers/move.ts` | `2`, `1.5`, `0.5` (costs) | `TERRAIN_MOVE_COST` |

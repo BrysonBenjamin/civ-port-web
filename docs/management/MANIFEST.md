@@ -11,7 +11,7 @@
 ## Scaling Milestones
 
 - [ ] **Alpha:** Core 7-command action set verified with full test coverage; engine renders all 6 terrain types correctly.
-- [ ] **Beta:** Performance benchmarks met on 64×64 maps; `createInitialState()` migrated to `packages/logic`; modifiers engine implemented.
+- [ ] **Beta:** Performance benchmarks met on 64×64 maps; modifiers engine implemented.
 - [ ] **Production:** Security audit complete; env vars enforced via runtime checks; hardcoded localhost URLs removed; AI route live.
 
 ---
@@ -20,13 +20,13 @@
 
 | Entry Date | ID | Domain | Component | Description | Refactor Priority |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-04-27 | D-001 | Logic | `packages/logic/src/state/initial.ts` | `createInitialState()` and `generateHexMap()` still live in `apps/portal/src/store/useGameStore.ts`. Stub placeholder only. | High |
+| 2026-04-27 | D-001 | Logic | `packages/logic/src/state/initial.ts` | `createInitialState()` and `generateHexMap()` still live in `apps/portal/src/store/useGameStore.ts`. Stub placeholder only. | ~~High~~ Resolved by T-L004 |
 | 2026-04-27 | D-002 | Logic | `packages/logic/src/modifiers/index.ts` | Civ6-style Effect/Requirement engine is scaffold only — `export {}`. Modifiers are not data-driven yet. | Medium |
 | 2026-04-27 | D-003 | Portal | `apps/portal/src/app/api/ai/route.ts` | AI Vibe Console route stubs hardcoded response. Vercel AI SDK streaming commented out pending `OPENAI_API_KEY`. | Medium |
 | 2026-04-27 | D-004 | Portal | `apps/portal/src/app/page.tsx:31` | Engine iframe URL hardcoded to `http://localhost:5173`. Breaks in any non-localhost deployment. | ~~High~~ Resolved by T-P002 |
-| 2026-04-27 | D-005 | Portal | `apps/portal/src/store/useGameStore.ts` | `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables belong in `packages/logic/constants/index.ts` but remain portal-side. | Medium |
-| 2026-04-27 | D-006 | Logic | `systems/healingSystem.ts` | Defines `const HEAL_PER_TURN = 5` locally — duplicates the constant already in `constants/index.ts`. | Low |
-| 2026-04-27 | D-007 | Logic | `systems/economy/growthSystem.ts` | Inline magic numbers for growth threshold — should import from `constants/index.ts`. | Low |
+| 2026-04-27 | D-005 | Portal | `apps/portal/src/store/useGameStore.ts` | `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables belong in `packages/logic/constants/index.ts` but remain portal-side. | ~~Medium~~ Resolved by T-L004 |
+| 2026-04-27 | D-006 | Logic | `systems/healingSystem.ts` | Defines `const HEAL_PER_TURN = 5` locally — duplicates the constant already in `constants/index.ts`. | ~~Low~~ Resolved by T-L005 |
+| 2026-04-27 | D-007 | Logic | `systems/economy/growthSystem.ts` | Inline magic numbers for growth threshold — should import from `constants/index.ts`. | ~~Low~~ Resolved by T-L005 |
 | 2026-04-27 | D-008 | Cross | Entire monorepo | Zero test files. 10 test modules planned in `packages/logic/tests/README.md`, none implemented. No test runner configured. | ~~Critical~~ Resolved by T-L001 |
 | 2026-04-27 | D-009 | Cross | Root / `apps/portal` | No `.env.example` file. `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` are undocumented. | ~~High~~ Resolved by T-X003 |
 
