@@ -2,9 +2,9 @@
 id: T-L008
 domain: logic
 title: Implement visibilitySystem.ts (fog-of-war reveal) and add to SYSTEM_PIPELINE
-status: blocked
+status: todo
 priority: normal
-depends_on: [T-E007]
+depends_on: []
 blocks: []
 claimed_by: null
 linked_debt: [D-008]
@@ -17,9 +17,9 @@ updated: 2026-04-28
 
 Implement fog-of-war tile reveal computation as a new system in `packages/logic/src/systems/`.
 
-## Blocked By
+## Readiness
 
-**T-E007** — The visibility field needs to be promoted to a dedicated slot in the ADR-005 v2 buffer (6 floats/tile). Until the buffer expansion ships, visibility cannot be efficiently round-tripped to the GPU.
+**T-E007 completed on 2026-04-28** — the ADR-005 v2 buffer now ships with a dedicated `visibility` slot (`[q, r, terrainType, elevation, featureType, visibility]`), so this system is no longer blocked on engine work.
 
 ## Acceptance Criteria
 
@@ -30,4 +30,4 @@ Implement fog-of-war tile reveal computation as a new system in `packages/logic/
 
 ## Notes
 
-System runs at end-of-turn (alongside production/growth/healing systems). Should compute line-of-sight from all friendly unit positions and update `tile.visibility` accordingly. Implementation approach to be defined once ADR-005 v2 buffer layout is confirmed.
+System runs at end-of-turn (alongside production/growth/healing systems). Should compute line-of-sight from all friendly unit positions and update `tile.visibility` accordingly. Implementation can now target the shipped ADR-005 v2 buffer layout directly.

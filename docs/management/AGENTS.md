@@ -58,8 +58,8 @@ Use these before merging any PR. Each item maps to an enforced ADR.
 
 - [ ] Shaders use TSL nodes from `three/tsl` — no GLSL `ShaderMaterial` (ADR-006)
 - [ ] Hex world projections use flat-top axial formula: `x = 1.5 * q * SIZE`, `z = √3 * (r + q/2) * SIZE` (ADR-007)
-- [ ] Buffer stride unchanged (4 floats/tile) unless T-E007 / ADR-005 v2 is being implemented as a coordinated PR
-- [ ] `HeightmapCompute.ts` is the **only** WGSL file in the project; TSL everywhere else (ADR-006)
+- [ ] Buffer layout matches ADR-005 v2: 6 floats/tile `[q, r, terrainType, elevation, featureType, visibility]`
+- [ ] Engine material shaders stay in TSL; this checkout currently ships no standalone WGSL compute module (ADR-006)
 - [ ] Engine stays display-only: no command resolution, validation ownership, or game-state mutation; helper-only imports do not change that boundary
 
 ## Adding a New Action

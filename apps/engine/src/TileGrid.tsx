@@ -16,7 +16,7 @@ import {
   smoothstep,
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
-import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT } from '@civ/math';
+import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT, TILE_BUFFER_STRIDE } from '@civ/math';
 import { HexConstants } from './constants';
 import { createSplatMaterial, type SplatUniforms } from './renderer/materials/SplatMaterial';
 
@@ -43,12 +43,14 @@ export default function TileGrid({
   const meshRef = useRef<THREE.InstancedMesh>(null);
 
   const bufferAttr = useMemo(() => {
-    return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
+    return new THREE.StorageInstancedBufferAttribute(mapBuffer, 3);
   }, [mapBuffer]);
 
   const materialNode = useMemo(() => {
     try {
-      const tileData = storage(bufferAttr, 'vec4', count).element(instanceIndex);
+      const tileChunkCount = count * (TILE_BUFFER_STRIDE / 3);
+      // Each tile is packed as [q, r, terrainType] + [elevation, featureType, visibility].
+      const tileData = storage(bufferAttr, 'vec3', tileChunkCount).element(add(instanceIndex, instanceIndex));
       const qNode = tileData.x;
       const rNode = tileData.y;
       const typeIdNode = tileData.z;

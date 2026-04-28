@@ -31,11 +31,11 @@ The hex tile `instancedMesh` in `TileGrid.tsx` is driven entirely by TSL:
 - Tile positions are computed GPU-side from the `q, r` values in the
   `StorageInstancedBufferAttribute` (read via `storage()` node).
 - Biome colour is selected via `select(equal(typeIdNode, float(N)), …)` chains.
-- Height displacement samples the heightmap texture via `texture()` node.
 - Cliff shading uses `smoothstep` + `normalWorld.y` for face-angle blending.
 
-The heightmap bake (`HeightmapCompute.ts`) uses WGSL directly because compute
-shaders are not yet expressible in TSL. This is the only WGSL in the project.
+This checkout keeps terrain material logic fully in TSL. If a future compute
+pass is reintroduced, isolate that WGSL to a dedicated module rather than
+mixing raw shader strings into material code.
 
 ## Consequences
 
