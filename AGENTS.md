@@ -23,10 +23,10 @@ docs/
   management/   — Project governance: AGENTS.md (agent constitution), MANIFEST.md, TASKS.md, AUDIT_LOG.md
 tasks/
   active/       — Source of truth for all open tasks (T-L*, T-P*, T-E*, T-X* per domain)
-  completed/    — Archive of completed tasks
+  completed/    — Archive of completed tasks, including historical C-* bootstrap records
 backlog/
   logic.md, portal.md, engine.md  — Pre-triage queue, append-only by agents
-  archive/                         — Converted items, read-only audit trail
+  archive/                         — Archived promoted items, read-only audit trail
 ```
 
 ## Commands
@@ -44,7 +44,7 @@ cd apps/portal && pnpm dev     # start portal (Next.js, port 3000)
 cd apps/portal && pnpm build   # build: next build 2>&1 | tail -30
 ```
 
-There are no tests currently — `packages/logic/tests/` is planned (see `packages/logic/tests/README.md`).
+Automated coverage currently lives in `packages/logic/tests/`: 10 Vitest modules / 45 tests via `cd packages/logic && pnpm test`. App-level coverage is still sparse.
 
 ## Architecture
 
@@ -140,7 +140,7 @@ All code uses **flat-top axial coordinates** (`q, r`). The `HexId` string format
 | `packages/logic/docs/logic-roadmap.md` | Planned migrations and future actions/systems |
 | `packages/logic/tests/README.md` | Test strategy and planned coverage |
 | `docs/management/MANIFEST.md` | Live project state: architecture summary, scaling milestones, tech debt log |
-| `docs/management/TASKS.md` | Daily-generated summary — source of truth is `tasks/active/*.md` |
+| `docs/management/TASKS.md` | Checked-in task summary — source of truth is `tasks/active/*.md` |
 | `docs/management/AUDIT_LOG.md` | Reasoning traces for non-obvious decisions |
 
 ## Naming Conventions
@@ -169,7 +169,7 @@ Use these instead of reimplementing hex math or economy operations inline.
 When running multiple agents simultaneously on this repo, use git worktrees to prevent file-locking collisions:
 
 ```bash
-git worktree add .claude/worktrees/<branch-name> -b <branch-name>
+git worktree add .worktrees/<branch-name> -b <branch-name>
 ```
 
 Each agent works in its own worktree. Per-domain context files scope agent context automatically:
@@ -178,15 +178,17 @@ Each agent works in its own worktree. Per-domain context files scope agent conte
 |--------|--------------------|
 | Engine (`apps/engine`) | `apps/engine/AGENTS.md` |
 | Logic (`packages/logic`) | `packages/logic/AGENTS.md` |
-| Portal (`apps/portal`) | `apps/portal/AGENTS.md` + `apps/portal/CLAUDE.md` |
+| Portal (`apps/portal`) | `apps/portal/AGENTS.md` (`apps/portal/CLAUDE.md` delegates here) |
 | Governance | `docs/management/AGENTS.md` |
 
 ## Task Protocol (Parallel Worktrees)
 
+Open work uses `T-L*`, `T-P*`, `T-E*`, and `T-X*` IDs. Some completed bootstrap records use `C-*`; treat those as historical completed entries and do not reuse the prefix for new active work.
+
 When starting a task in a worktree:
 1. Set `claimed_by: <your-worktree-branch-name>` in the task file under `tasks/active/`
 2. Set `status: in-progress`
-3. Only modify task files in your domain (`T-L*` for logic, `T-E*` for engine, `T-P*` for portal)
+3. Only modify task files in your domain (`T-L*` for logic, `T-E*` for engine, `T-P*` for portal, or `T-X*` when the work is explicitly cross-domain)
 4. On completion: move the file from `tasks/active/` to `tasks/completed/`, set `status: done`, add `completed_date`
 
-`docs/management/TASKS.md` is **read-only** — it is auto-regenerated daily from `tasks/active/*.md` frontmatter.
+`docs/management/TASKS.md` is a checked-in summary of task frontmatter. If it drifts, trust `tasks/active/*.md` and `tasks/completed/*.md`.

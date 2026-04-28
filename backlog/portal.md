@@ -1,7 +1,7 @@
 # Portal Backlog (`apps/portal`)
 
 > **Append-only.** Add `- [ ]` items below. Do NOT check off, delete, or reorder existing items.
-> A routine runs daily at 8:47am PDT and converts pending items into `tasks/active/` files.
+> Pending items can later be promoted into `tasks/active/` during triage.
 >
 > **Format:** `- [ ] [PRIORITY] **Title** — Description. Acceptance criteria if known. (`ADR-003`, `D-005`)`
 >
