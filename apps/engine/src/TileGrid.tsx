@@ -6,6 +6,7 @@ import {
   color,
   mix,
   normalWorld,
+  positionWorld,
   positionLocal,
   vec3,
   float,
@@ -19,11 +20,13 @@ import type { TerrainPalettePreset } from '@civ/assets';
 import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT, TILE_BUFFER_STRIDE } from '@civ/math';
 import { HexConstants } from './constants';
 import { createSplatMaterial, type SplatUniforms } from './renderer/materials/SplatMaterial';
+import type { TileGridDebugView } from './environments/shared/types';
 
 interface TileGridProps {
   mapBuffer: Float32Array;
   count: number;
   terrainPalette: TerrainPalettePreset;
+  debugView?: TileGridDebugView;
   showGrid?: boolean;
   grassTexture?: THREE.Texture;
   rockTexture?: THREE.Texture;
@@ -35,6 +38,7 @@ export default function TileGrid({
   mapBuffer,
   count,
   terrainPalette,
+  debugView = 'terrain',
   showGrid = false,
   grassTexture,
   rockTexture,
@@ -62,6 +66,8 @@ export default function TileGrid({
       const pz     = mul(mul(radius, sqrt3), pzTerm);
 
       const finalPosition = add(positionLocal, vec3(px, float(0.0), pz));
+      const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
+      const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
 
       // ── Splat path: real grass/rock textures blended by slope ────────────
       if (grassTexture && rockTexture) {
@@ -70,6 +76,11 @@ export default function TileGrid({
         mat.wireframe    = showGrid;
         mat.positionNode = finalPosition;
         mat.aoNode       = float(1.0) as any;
+        if (debugView === 'normalWorld') {
+          mat.colorNode = normalDebugColor as any;
+        } else if (debugView === 'positionWorld') {
+          mat.colorNode = positionDebugColor as any;
+        }
         if (onSplatReady) onSplatReady(uniforms);
         return mat;
       }
@@ -102,12 +113,17 @@ export default function TileGrid({
                                smoothstep(float(-0.05), float(0.72), normalWorld.y));
       const terrainColor = mix(cliffColor, vec3(biomeColor as any),
                                smoothstep(float(0.72), float(0.97), normalWorld.y));
+      const resolvedColorNode = debugView === 'normalWorld'
+        ? normalDebugColor
+        : debugView === 'positionWorld'
+          ? positionDebugColor
+          : terrainColor;
 
       const mat = new THREE.MeshStandardNodeMaterial();
       mat.flatShading    = false;
       mat.wireframe      = showGrid;
       mat.positionNode   = finalPosition;
-      mat.colorNode      = terrainColor as any;
+      mat.colorNode      = resolvedColorNode as any;
       mat.roughnessNode  = roughnessNode;
       mat.metalnessNode  = metalnessNode;
       mat.aoNode         = float(1.0);
@@ -118,7 +134,7 @@ export default function TileGrid({
       document.body.innerHTML = `<h1 style="color:red;z-index:9999;position:absolute;">${e.message}<br/>${e.stack}</h1>`;
       return new THREE.MeshBasicMaterial({ color: 'red' });
     }
-  }, [bufferAttr, count, grassTexture, rockTexture, showGrid, terrainPalette, onSplatReady]);
+  }, [bufferAttr, count, debugView, grassTexture, rockTexture, showGrid, terrainPalette, onSplatReady]);
 
   return (
     <instancedMesh
