@@ -6,6 +6,8 @@
  * The resolver in resolver.ts interprets these values; it never stores them.
  */
 
+import type { UnitClass } from "../blueprints/types";
+
 // ─── Stat Names ───────────────────────────────────────────────────────────────
 //
 // StatName is an open string type — the resolver is stat-name-agnostic.
@@ -17,8 +19,11 @@ export const STAT_MATTER          = "matter";
 export const STAT_ENERGY          = "energy";
 export const STAT_DATA            = "data";
 export const STAT_CREDITS         = "credits";
+export const STAT_PRODUCTION      = "production";
 export const STAT_COMBAT_STRENGTH = "combat_strength";
+export const STAT_COMBAT_EXPERIENCE = "combat_experience";
 export const STAT_MOVEMENT        = "movement";
+export const STAT_GREAT_ENGINEER_POINTS = "great_engineer_points";
 // ── Loyalty (ADR-017) ──────────────────────────────────────────────────────
 /** Scales the pressure a SOURCE city broadcasts to surrounding hexes. */
 export const STAT_LOYALTY_PRESSURE = "loyalty_pressure";
@@ -60,7 +65,15 @@ export type ModifierScope =
   | { readonly kind: "ALL_CITIES_OF_PLAYER"; readonly playerId: string }
   | { readonly kind: "ALL_UNITS_OF_PLAYER";  readonly playerId: string }
   | { readonly kind: "ALL_UNITS_OF_TYPE";    readonly playerId: string; readonly typeId: string }
+  | { readonly kind: "ALL_UNITS_OF_CLASS";   readonly playerId: string; readonly unitClass: UnitClass }
   | { readonly kind: "GLOBAL" };
+
+export interface ModifierSource {
+  readonly engine: "MODIFIER_REGISTRY";
+  readonly originKind: "CITY" | "UNIT";
+  readonly originId: string;
+  readonly ownerId: string;
+}
 
 // ─── ActiveModifier ───────────────────────────────────────────────────────────
 //
@@ -72,6 +85,7 @@ export interface ActiveModifier {
   readonly scope:        ModifierScope;
   readonly requirement?: Requirement;
   readonly effect:       Effect;
+  readonly source?:      ModifierSource;
 }
 
 // ─── Policy Card Scope Template ───────────────────────────────────────────────

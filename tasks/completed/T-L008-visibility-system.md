@@ -2,20 +2,29 @@
 id: T-L008
 domain: logic
 title: Implement visibilitySystem.ts (fog-of-war reveal) and add to SYSTEM_PIPELINE
-status: todo
+status: done
 priority: normal
 depends_on: []
 blocks: []
-claimed_by: null
 linked_debt: [D-008]
 linked_adr: [ADR-005]
 created: 2026-04-27
+completed_date: 2026-04-28
 updated: 2026-04-28
 ---
 
 # T-L008: Implement visibilitySystem.ts
 
 Implement fog-of-war tile reveal computation as a new system in `packages/logic/src/systems/`.
+
+## Result
+
+`visibilitySystem.ts` now ships in `@civ/logic` and is wired into the end-turn pipeline.
+
+- Added `packages/logic/src/systems/visibilitySystem.ts`
+- Added `runVisibilitySystem` to `SYSTEM_PIPELINE`
+- Added coverage in `packages/logic/tests/visibility.test.ts`
+- Seeded initial visibility from starting unit positions in `packages/logic/src/state/initial.ts`
 
 ## Readiness
 
@@ -30,4 +39,4 @@ Implement fog-of-war tile reveal computation as a new system in `packages/logic/
 
 ## Notes
 
-System runs at end-of-turn (alongside production/growth/healing systems). Should compute line-of-sight from all friendly unit positions and update `tile.visibility` accordingly. Implementation can now target the shipped ADR-005 v2 buffer layout directly.
+The first implementation pass updates `Player.visibility` from friendly unit positions and preserves the `unexplored → visible → fog_of_war` state transitions. Renderer-side projection of that visibility map onto numeric tile payloads remains a separate bridge concern outside this task.

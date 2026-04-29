@@ -198,6 +198,11 @@ export interface ProductionQueueItem {
   readonly cost: number;
 }
 
+export interface QueueProductionItemInput {
+  readonly type_id: string;
+  readonly kind: ProductionQueueItem["kind"];
+}
+
 export interface City {
   readonly city_id: string;
   readonly owner_id: string;
@@ -389,6 +394,12 @@ export interface DeclareWarCommand {
   readonly warType:        "SURPRISE" | "FORMAL";
 }
 
+export interface QueueProductionCommand {
+  readonly type: "QUEUE_PRODUCTION";
+  readonly cityId: string;
+  readonly item: QueueProductionItemInput;
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -401,7 +412,8 @@ export type Command =
   | SwapPoliciesCommand
   | SetResearchCommand
   | ImproveTileCommand
-  | DeclareWarCommand;
+  | DeclareWarCommand
+  | QueueProductionCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

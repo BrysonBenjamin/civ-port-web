@@ -6,6 +6,7 @@
 import type { GameState, HexId, Player, Tile, Unit, UnitSlots, YieldModifier } from "../types";
 import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
+import { runVisibilitySystem } from "../systems/visibilitySystem";
 
 const DEFAULT_MAP_WIDTH = 10;
 const DEFAULT_MAP_HEIGHT = 10;
@@ -192,7 +193,7 @@ export function createInitialState(): GameState {
     };
   }
 
-  return {
+  const initialState: GameState = {
     turn: 1,
     activePlayerIndex: 0,
     phase: "playing",
@@ -209,4 +210,6 @@ export function createInitialState(): GameState {
     log: ["── Turn 1 ──", "Player 1's turn."],
     randomSeed: DEFAULT_RANDOM_SEED,
   };
+
+  return runVisibilitySystem(initialState);
 }
