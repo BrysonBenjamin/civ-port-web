@@ -49,7 +49,7 @@ The store bridge is the one place in the portal that intentionally wraps `@civ/l
 The portal communicates with the engine iframe via `window.postMessage`:
 
 - **Send**: `IpcMessage` from `@civ/protocol` — e.g. `INIT_MAP` with map data + units
-- **Receive**: `HEX_CLICKED` events from engine
+- **Receive**: `HEX_CLICKED { coord, intersectPoint }` events from engine
 - Portal UI, route handlers, and iframe layers should not import `@civ/logic` directly — go through `src/store/useGameStore.ts`
 
 @docs/architecture/ipc-protocol.md

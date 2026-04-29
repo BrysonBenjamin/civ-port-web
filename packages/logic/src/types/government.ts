@@ -7,7 +7,7 @@
  * POLICY_CARDS) are static constants — they never live in GameState.
  */
 
-import type { Effect, PolicyCardModifier } from "../modifiers/types";
+import type { PolicyCardModifier } from "../modifiers/types";
 
 // ─── Slot Types ───────────────────────────────────────────────────────────────
 
@@ -165,4 +165,3 @@ export function frameSlotCapacity(frame: GovernmentFrame): Record<SlotType, numb
   }
   return capacity;
 }
-
