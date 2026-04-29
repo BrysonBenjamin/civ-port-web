@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { WebGPURenderer } from 'three/webgpu'
@@ -16,9 +16,10 @@ import ClutterInstanced from './ClutterInstanced'
 import { SplineManager } from './terrain/SplineManager'
 import { UnitManager } from './entities/UnitManager'
 import { InputManager } from './systems/InputManager'
-import { computeWorldBounds, HexConstants, type WorldBounds } from './constants'
+import { computeWorldBounds, type WorldBounds } from './constants'
 import type { IpcMessage } from '@civ/protocol'
 import type { SplatUniforms } from './renderer/materials/SplatMaterial'
+import type { TerrainFeature } from '@civ/types'
 
 const SEARCH_PARAMS = new URLSearchParams(window.location.search);
 const SHOW_LIGHT_DEBUG = SEARCH_PARAMS.has('lightdebug');
@@ -480,47 +481,67 @@ export default function App() {
       for (let row = 0; row < height; row++) {
         const qOffset = Math.floor(row / 2);
         for (let col = -qOffset; col < width - qOffset; col++) {
-        const q = col;
-        const r = row;
-        const screenCol = col + qOffset;
-        const normalizedX = width > 1 ? screenCol / (width - 1) : 0;
-        const normalizedY = height > 1 ? row / (height - 1) : 0;
+          const q = col;
+          const r = row;
+          const screenCol = col + qOffset;
+          const normalizedX = width > 1 ? screenCol / (width - 1) : 0;
+          const normalizedY = height > 1 ? row / (height - 1) : 0;
 
-        let isLake = false;
-        let lakeMoisture = 0;
-        for (const lake of lakes) {
-          const dist = Math.hypot(q - lake.q, r - lake.r);
-          if (dist <= lake.radius) {
-            isLake = true;
-            break;
+          let isLake = false;
+          let lakeMoisture = 0;
+          for (const lake of lakes) {
+            const dist = Math.hypot(q - lake.q, r - lake.r);
+            if (dist <= lake.radius) {
+              isLake = true;
+              break;
+            }
+
+            const moistureFalloff = Math.max(0, 1 - dist / (lake.radius + 8));
+            lakeMoisture = Math.max(lakeMoisture, moistureFalloff);
           }
 
-          const moistureFalloff = Math.max(0, 1 - dist / (lake.radius + 8));
-          lakeMoisture = Math.max(lakeMoisture, moistureFalloff);
-        }
+          const distFromCenter = Math.hypot(q - explorationCenter.q, r - explorationCenter.r);
+          const visibility = distFromCenter <= explorationRadius ? 1.0 : 0.0;
+          const edgeDryness = Math.hypot(normalizedX - 0.5, normalizedY - 0.5) * 2.2;
+          const macroMoisture =
+            Math.sin(q * 0.14) * 0.55 +
+            Math.cos(r * 0.11) * 0.45 +
+            Math.sin((q + r) * 0.07) * 0.4 +
+            Math.cos((q - r) * 0.09) * 0.25 +
+            lakeMoisture * 1.1 -
+            edgeDryness * 0.95;
+          const ridgeSignal =
+            Math.abs(
+              Math.sin(q * 0.23) * 0.95 +
+              Math.cos(r * 0.19) * 0.65 +
+              Math.sin((q - r) * 0.11) * 0.55,
+            ) -
+            lakeMoisture * 0.65 +
+            edgeDryness * 0.12;
+          const canopySignal = macroMoisture + lakeMoisture * 0.35;
+          const baseTerrain = isLake
+            ? 'ocean'
+            : macroMoisture > 0.55
+              ? 'grassland'
+              : macroMoisture > -0.1
+                ? 'plains'
+                : 'desert';
+          let feature: TerrainFeature = 'none';
 
-        const distFromCenter = Math.hypot(q - explorationCenter.q, r - explorationCenter.r);
-        const visibility = distFromCenter <= explorationRadius ? 1.0 : 0.0;
-        const edgeDryness = Math.hypot(normalizedX - 0.5, normalizedY - 0.5) * 2.2;
-        const macroMoisture =
-          Math.sin(q * 0.14) * 0.55 +
-          Math.cos(r * 0.11) * 0.45 +
-          Math.sin((q + r) * 0.07) * 0.4 +
-          Math.cos((q - r) * 0.09) * 0.25 +
-          lakeMoisture * 1.1 -
-          edgeDryness * 0.95;
-        const baseTerrain = isLake
-          ? 'ocean'
-          : macroMoisture > 0.55
-            ? 'grassland'
-            : macroMoisture > -0.1
-              ? 'plains'
-              : 'desert';
+          if (!isLake) {
+            if (ridgeSignal > 1.02 && macroMoisture < 0.35) {
+              feature = 'mountains';
+            } else if (canopySignal > 0.92) {
+              feature = 'rainforest';
+            } else if (canopySignal > 0.25) {
+              feature = 'woods';
+            }
+          }
 
           mockMapData[`${col},${row}`] = {
             baseTerrain,
             visibility,
-            feature: 'none',
+            feature,
             coord: { q: col, r: row },
           };
         }
@@ -591,7 +612,12 @@ export default function App() {
 
         {mapDataStore && (
           <>
-            <ClutterInstanced mapData={mapDataStore} />
+            <Suspense fallback={null}>
+              <ClutterInstanced
+                mapData={mapDataStore as Record<string, { feature: TerrainFeature; coord: { q: number; r: number } }>}
+                terrainPalette={terrainPalette}
+              />
+            </Suspense>
             {SHOW_SPLINE_DEBUG && <SplineManager mapData={mapDataStore} worldScale={1.0} />}
           </>
         )}

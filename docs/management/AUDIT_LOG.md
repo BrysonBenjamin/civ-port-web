@@ -69,3 +69,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Expanded `generateMapBuffer()` to the 6-float ADR-005 layout and updated `TileGrid.tsx` to consume the new stride through paired `vec3` chunks; reconciled stale engine docs that still referenced `HeightmapCompute.ts`.
 **Reasoning:** The live checkout no longer contained the compute module named in the original task notes, so the safe coordinated change was the active producer/consumer pair plus the contract docs. Packing each tile as two `vec3` chunks preserves current visuals while unblocking dedicated `elevation`, `featureType`, and `visibility` slots for downstream GPU work.
 **Debt introduced (if any):** None.
+
+### [2026-04-28] T-E008 — GLB Feature Asset Integration
+**Decision:** Replaced the placeholder tree clutter path with instanced GLB-backed woods, rainforest, and mountain feature rendering, normalized each asset to hex scale, and pushed feature color treatment into the terrain palette layer.
+**Reasoning:** ADR-005 already exposed feature metadata in the tile buffer, so the missing piece was an engine-side rendering path that could consume wildly different source GLB scales without abandoning the display-only engine boundary or introducing custom GLSL outside ADR-006.
+**Debt introduced (if any):** None.

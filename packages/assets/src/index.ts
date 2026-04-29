@@ -8,7 +8,12 @@ export const AssetManifest = {
     },
     buildings: {
       CITY_CENTER: "/assets/models/buildings/city_center.glb",
-    }
+    },
+    features: {
+      WOODS: "/assets/models/features/forest-tree.glb",
+      RAINFOREST: "/assets/models/features/palm-tree.glb",
+      MOUNTAINS: "/assets/models/features/mountain.glb",
+    },
   },
   textures: {
     NOISE: "/assets/textures/noise.png",

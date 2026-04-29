@@ -65,6 +65,7 @@ _No active cross-domain blockers._
 | ID | Task | Domain | Completed | ADR Impact | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | T-L001 | Set up Vitest and write the 10 planned test modules in `packages/logic/tests/` | Logic | 2026-04-27 | ADR-008, ADR-009, ADR-010 | 45 tests passing across placeDistrict (11), adjacency yield solver (19), unit stacking (15). Sprints 1.1–1.3. |
+| T-E008 | Integrate GLB feature assets for forest, rainforest, and mountain tiles | Engine | 2026-04-28 | ADR-005, ADR-006, ADR-007 | Added instanced GLB feature rendering for woods, rainforest, and mountains, committed the feature assets, extended terrain palette feature colors, and verified with engine typecheck/build. |
 | T-E007 | Implement ADR-005 buffer expansion: 4→6 floats per tile (add `elevation`, `featureType`) | Engine | 2026-04-28 | ADR-005 | Expanded the shared buffer to 6 floats, updated `TileGrid.tsx` to consume the new stride, and reconciled the engine docs with the current TSL-only renderer checkout. |
 | T-L004 | Migrate `createInitialState()` and `generateHexMap()` from `apps/portal/src/store/useGameStore.ts` to `packages/logic/src/state/initial.ts` | Logic | 2026-04-28 | — | Moved cold-start state generation into `@civ/logic` and bundled the yield-table migration. |
 | T-L005 | Wire `HEAL_PER_TURN` and growth threshold in systems to import from `packages/logic/src/constants/index.ts` | Logic | 2026-04-28 | ADR-001 | Removed duplicated system constants in favor of shared logic-package exports. |
