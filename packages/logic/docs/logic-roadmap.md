@@ -16,6 +16,7 @@ packages/logic/src/
 │       ├── foundCity.ts        ← FOUND_CITY
 │       ├── buildImprovement.ts ← BUILD_IMPROVEMENT
 │       ├── addTag.ts           ← ADD_TAG
+│       ├── queueProduction.ts  ← QUEUE_PRODUCTION
 │       └── setGlobalModifier.ts← SET_GLOBAL_MODIFIER
 ├── systems/
 │   ├── pipeline.ts             ← SYSTEM_PIPELINE runner
@@ -28,7 +29,10 @@ packages/logic/src/
 │   ├── gameLoop.ts             ← tick() API surface
 │   └── initial.ts              ← STUB (see migration below)
 ├── modifiers/
-│   └── index.ts                ← SCAFFOLD (see Planned below)
+│   ├── index.ts                ← public barrel
+│   ├── resolver.ts             ← derived-stat resolution
+│   ├── registry.ts             ← data-driven modifier templates
+│   └── apply.ts                ← state-level modifier mounting
 ├── constants/
 │   └── index.ts                ← game balance values
 └── utils/
@@ -53,23 +57,22 @@ packages/logic/src/
 3. Moved yield tables (`BASE_YIELDS`, `FEATURE_YIELD_BONUS`) → `constants/index.ts`
 4. Updated `useGameStore.ts` to `import { createInitialState } from "@civ/logic"`
 
-### 2. Implement Modifiers Engine
+### 2. Implement Modifiers Engine (completed 2026-04-28)
 
-The `modifiers/` directory is a scaffold. The Civ6-style
-Effect/Requirement pattern would allow data-driven rule changes without
-touching action or system code.
+`packages/logic/src/modifiers/` now includes:
 
-**Planned interface:**
-```typescript
-interface Modifier {
-  id: string;
-  requires: (state: GameState) => boolean;
-  effect: (state: GameState) => GameState;
-}
-```
+1. Pure modifier data types (`types.ts`)
+2. A stat resolver (`resolver.ts`) for derived values
+3. A data-driven modifier registry (`registry.ts`) for blueprint-backed modifier IDs
+4. `applyModifiers(state, scope)` (`apply.ts`) to regenerate registry-backed `activeModifiers`
+5. End-turn pipeline wiring in `systems/pipeline.ts`
 
-Systems would call `applyModifiers(state, modifiers)` at the end of each pipeline step.
-See `ADR-002-command-registry-pattern.md` for rationale.
+Proof-of-concept registry entries currently cover:
+
+- `MOD_GREAT_ENGINEER_POINTS`
+- `MOD_GREAT_ENGINEER_POINT_GRANT`
+- `MOD_POWERED_PRODUCTION_BONUS`
+- `MOD_UNIT_COMBAT_EXPERIENCE_MELEE_RANGED`
 
 ### 3. Planned Future Actions
 
@@ -78,13 +81,11 @@ See `ADR-002-command-registry-pattern.md` for rationale.
 | `RESEARCH_TECH` | `actions/handlers/researchTech.ts` | Tech tree progression |
 | `PROPOSE_DEAL` | `actions/handlers/proposeDeal.ts` | Diplomacy deals |
 | `OPEN_TRADE_ROUTE` | `actions/handlers/openTradeRoute.ts` | Trade routes |
-| `QUEUE_PRODUCTION` | `actions/handlers/queueProduction.ts` | City production queue |
 
 ### 4. Planned Future Systems
 
 | System | File | Description |
 |--------|------|-------------|
-| Visibility | `systems/visibilitySystem.ts` | Fog-of-war calculation |
 | Combat resolution | `systems/combatSystem.ts` | Auto-resolve pending combat |
 | Tag resolver | `systems/tagResolverSystem.ts` | Pre-process vibe tags |
 

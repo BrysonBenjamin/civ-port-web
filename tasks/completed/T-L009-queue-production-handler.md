@@ -2,20 +2,28 @@
 id: T-L009
 domain: logic
 title: Implement QUEUE_PRODUCTION command and handler for city production queues
-status: todo
+status: done
 priority: normal
-depends_on: []
-blocks: []
-claimed_by: null
 linked_debt: []
 linked_adr: [ADR-002]
 created: 2026-04-27
+completed_date: 2026-04-28
 updated: 2026-04-28
 ---
 
 # T-L009: Implement QUEUE_PRODUCTION Command
 
 Add city production queue management to the logic package following the standard action checklist.
+
+## Result
+
+`QUEUE_PRODUCTION` now exists as a first-class action in `@civ/logic`.
+
+- Added `QueueProductionCommand` to `packages/logic/src/types.ts`
+- Added `packages/logic/src/actions/handlers/queueProduction.ts`
+- Registered the action in `packages/logic/src/actions/registry.ts`
+- Extended `packages/logic/src/systems/economy/productionSystem.ts` to advance queue progress each end turn and complete queued buildings
+- Added focused coverage in `packages/logic/tests/queueProduction.test.ts`
 
 ## Steps (per ADR-002 action pattern)
 
@@ -35,11 +43,11 @@ type QueueProductionCommand = {
 
 ## Acceptance Criteria
 
-- Validate: city exists, player owns city, item is valid for city's current state
-- Perform: append item to `city.productionQueue` (immutable spread)
+- Validate: city exists, player owns city, item is valid for the current city state
+- Perform: append item to `city.production_queue` immutably
 - Tests written for: valid queue, invalid city, already queued item
-- `productionSystem.ts` consumes the queue head each turn (may need to update existing system)
+- `productionSystem.ts` consumes the queue head each turn and completes queued buildings
 
 ## Notes
 
-See `docs/architecture/action-system-pipeline.md` for the full action checklist.
+The first implementation pass supports queueable `unit` and `building` items and uses city `matter` yield as the per-turn production input for queue progress.

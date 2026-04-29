@@ -10,6 +10,13 @@ import type { GameState } from "../../types";
 import { getActivePlayer } from "../../types";
 import * as Economy from "../../utils/economyMath";
 
+function cityProductionPerTurn(state: GameState, territory: readonly string[]): number {
+  return territory.reduce((total, hexId) => {
+    const tile = state.map[hexId];
+    return total + (tile?.yields.matter ?? 0);
+  }, 0);
+}
+
 export function runProductionSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);
   const playerCities = state.cities.filter(
@@ -22,6 +29,46 @@ export function runProductionSystem(state: GameState): GameState {
   let totalEnergy = 0;
   let totalData = 0;
   let totalCredits = 0;
+  const productionLogs: string[] = [];
+
+  const updatedCities = state.cities.map((city) => {
+    if (city.owner_id !== activePlayer.player_id || city.production_queue.length === 0) {
+      return city;
+    }
+
+    const [head, ...rest] = city.production_queue;
+    const producedMatter = cityProductionPerTurn(state, city.territory);
+    const nextProgress = Math.min(head.progress_points + producedMatter, head.cost);
+
+    if (nextProgress < head.cost) {
+      return {
+        ...city,
+        production_queue: [
+          { ...head, progress_points: nextProgress },
+          ...rest,
+        ],
+      };
+    }
+
+    productionLogs.push(`${city.name} completed ${head.type_id}.`);
+
+    if (head.kind === "building") {
+      const updatedBuildings = city.buildings.includes(head.type_id)
+        ? city.buildings
+        : [...city.buildings, head.type_id];
+
+      return {
+        ...city,
+        buildings: updatedBuildings,
+        production_queue: rest,
+      };
+    }
+
+    return {
+      ...city,
+      production_queue: rest,
+    };
+  });
 
   for (const city of playerCities) {
     for (const hexId of city.territory) {
@@ -65,7 +112,8 @@ export function runProductionSystem(state: GameState): GameState {
 
   return {
     ...state,
+    cities: updatedCities,
     players: updatedPlayers,
-    log: [...state.log, ...logMessages],
+    log: [...state.log, ...logMessages, ...productionLogs],
   };
 }

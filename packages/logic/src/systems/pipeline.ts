@@ -12,9 +12,11 @@
  */
 
 import type { GameState } from "../types";
+import { applyModifiers } from "../modifiers";
 import { runProductionSystem } from "./economy/productionSystem";
 import { runGrowthSystem } from "./economy/growthSystem";
 import { runHealingSystem } from "./healingSystem";
+import { runVisibilitySystem } from "./visibilitySystem";
 import { runProgressionSystem } from "./progression/progressionSystem";
 import { runResourceSystem } from "./resources/resourceSystem";
 import { runLoyaltySystem } from "./loyalty/loyaltySystem";
@@ -25,10 +27,11 @@ const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
   runProductionSystem,    // 1. Gather yields → treasury
   runGrowthSystem,        // 2. Population changes (affects pressure next tick)
   runHealingSystem,       // 3. Unit healing
-  runProgressionSystem,   // 4. Advance Science / Culture research (ADR-014)
-  runResourceSystem,      // 5. Strategic resource accumulation & deficit (ADR-016)
-  runLoyaltySystem,          // 6. Loyalty gradient & rebellion (ADR-017)
-  runGrievanceDecaySystem,   // 7. Grievance decay & era advancement (ADR-018)
+  runVisibilitySystem,    // 4. Fog-of-war reveal state
+  runProgressionSystem,   // 5. Advance Science / Culture research (ADR-014)
+  runResourceSystem,      // 6. Strategic resource accumulation & deficit (ADR-016)
+  runLoyaltySystem,       // 7. Loyalty gradient & rebellion (ADR-017)
+  runGrievanceDecaySystem, // 8. Grievance decay & era advancement (ADR-018)
 ];
 
 /**
@@ -36,5 +39,6 @@ const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
  * This is the ONLY function that state/gameLoop.ts should call.
  */
 export function runSystems(state: GameState): GameState {
-  return SYSTEM_PIPELINE.reduce((s, system) => system(s), state);
+  const stateWithModifiers = applyModifiers(state, { kind: "GLOBAL" });
+  return SYSTEM_PIPELINE.reduce((s, system) => system(s), stateWithModifiers);
 }

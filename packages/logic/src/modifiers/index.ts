@@ -7,3 +7,5 @@
 
 export * from "./types";
 export * from "./resolver";
+export * from "./registry";
+export * from "./apply";

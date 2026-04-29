@@ -12,7 +12,7 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | Domain | Active Tasks | Blocked | Next Up |
 | :----- | :----------- | :------ | :------ |
-| **Logic** (`packages/logic`) | — | — | T-L008 |
+| **Logic** (`packages/logic`) | — | — | — |
 | **Portal** (`apps/portal`) | — | T-P011 (no API key) | T-P011 |
 | **Engine** (`apps/engine`, `packages/math`) | — | — | — |
 
@@ -26,14 +26,7 @@ _No tasks currently in progress._
 
 ### 🟡 Backlog
 
-| ID | Task | Linked Debt / ADR | Notes |
-| :--- | :--- | :--- | :--- |
-| T-L004 | Migrate `createInitialState()` and `generateHexMap()` from `apps/portal/src/store/useGameStore.ts` to `packages/logic/src/state/initial.ts` | D-001 | Unblocks logic package independence from portal. |
-| T-L005 | Wire `HEAL_PER_TURN` and growth threshold in systems to import from `packages/logic/src/constants/index.ts` | D-006, D-007 | Deduplicate constants scattered across systems. |
-| T-L006 | Migrate `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables to `packages/logic/src/constants/index.ts` | D-005 | Game balance data should live in the logic package, not the portal. |
-| T-L008 | Implement `visibilitySystem.ts` (fog-of-war reveal) and add to `SYSTEM_PIPELINE` | D-008, ADR-005 | Unblocked by T-E007 — dedicated visibility slot now ships in the 6-float buffer. |
-| T-L009 | Implement `QUEUE_PRODUCTION` command + handler for city production queues | Roadmap | Add `Command` variant → handler → registry. See checklist in `docs/architecture/action-system-pipeline.md`. |
-| T-L010 | Scaffold `modifiers/index.ts` into a real Effect/Requirement engine (data-driven modifier application) | D-002, ADR-002 | Enables Civ6-style policy / wonder bonuses without touching action/system logic. Gates all ~277 modifier implementations in `TODO_custom_modifiers.md`. |
+_No unblocked Logic backlog tasks at this time._
 
 ---
 
@@ -73,6 +66,12 @@ _No active cross-domain blockers._
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | T-L001 | Set up Vitest and write the 10 planned test modules in `packages/logic/tests/` | Logic | 2026-04-27 | ADR-008, ADR-009, ADR-010 | 45 tests passing across placeDistrict (11), adjacency yield solver (19), unit stacking (15). Sprints 1.1–1.3. |
 | T-E007 | Implement ADR-005 buffer expansion: 4→6 floats per tile (add `elevation`, `featureType`) | Engine | 2026-04-28 | ADR-005 | Expanded the shared buffer to 6 floats, updated `TileGrid.tsx` to consume the new stride, and reconciled the engine docs with the current TSL-only renderer checkout. |
+| T-L004 | Migrate `createInitialState()` and `generateHexMap()` from `apps/portal/src/store/useGameStore.ts` to `packages/logic/src/state/initial.ts` | Logic | 2026-04-28 | — | Moved cold-start state generation into `@civ/logic` and bundled the yield-table migration. |
+| T-L005 | Wire `HEAL_PER_TURN` and growth threshold in systems to import from `packages/logic/src/constants/index.ts` | Logic | 2026-04-28 | ADR-001 | Removed duplicated system constants in favor of shared logic-package exports. |
+| T-L006 | Migrate `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables to `packages/logic/src/constants/index.ts` | Logic | 2026-04-28 | ADR-001 | Closed after verification because the migration had already landed as part of `T-L004`. |
+| T-L008 | Implement `visibilitySystem.ts` (fog-of-war reveal) and add to `SYSTEM_PIPELINE` | Logic | 2026-04-28 | ADR-005 | Added the visibility system, wired it into the pipeline, and seeded initial per-player visibility from starting units. |
+| T-L009 | Implement `QUEUE_PRODUCTION` command + handler for city production queues | Logic | 2026-04-28 | ADR-002 | Added queue action/handler wiring plus end-turn queue progression in `productionSystem.ts`. |
+| T-L010 | Scaffold `modifiers/index.ts` into a real Effect/Requirement engine (data-driven modifier application) | Logic | 2026-04-28 | ADR-002 | Added a registry-driven modifier mounting layer and wired it into the end-turn pipeline. |
 | T-P002 | Replace hardcoded engine URL with `NEXT_PUBLIC_ENGINE_URL` env var in `apps/portal/src/app/page.tsx:31` | Portal | 2026-04-27 | ADR-003 | `process.env.NEXT_PUBLIC_ENGINE_URL \|\| "http://localhost:5173"`. |
 | T-X003 | Create `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` | Cross | 2026-04-27 | — | Created at repo root with inline comments. |
 | C-001 | Restructure `packages/logic/src/` from domain folders to functional layout | Logic | 2026-04-27 | ADR-002 | `combat/`, `economy/`, `movement/`, `core/`, `helpers/` → `actions/handlers/`, `systems/`, `state/`, `utils/`. All imports fixed; barrel updated. |

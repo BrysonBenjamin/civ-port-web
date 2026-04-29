@@ -13,6 +13,14 @@
 import type { GameState } from "../types";
 import type { ActiveModifier, ModifierScope, Requirement, StatName } from "./types";
 import { hexNeighbours, parseHexKey } from "../utils/hexMath";
+import { UNIT_BLUEPRINTS } from "../blueprints/data/units";
+
+function resolveUnitBlueprintId(typeId: string): string | null {
+  if (UNIT_BLUEPRINTS[typeId]) return typeId;
+
+  const prefixed = `UNIT_${typeId}`;
+  return UNIT_BLUEPRINTS[prefixed] ? prefixed : null;
+}
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
@@ -106,11 +114,22 @@ export function scopeMatchesEntity(
 
     case "ALL_UNITS_OF_TYPE": {
       const unit = state.units.find((u) => u.unit_id === entityId);
+      const unitTypeId = unit ? resolveUnitBlueprintId(unit.type_id) ?? unit.type_id : null;
       return (
         unit !== undefined &&
         unit.owner_id === scope.playerId &&
-        unit.type_id === scope.typeId
+        unitTypeId === (resolveUnitBlueprintId(scope.typeId) ?? scope.typeId)
       );
+    }
+
+    case "ALL_UNITS_OF_CLASS": {
+      const unit = state.units.find((u) => u.unit_id === entityId);
+      if (!unit || unit.owner_id !== scope.playerId) return false;
+
+      const blueprintId = resolveUnitBlueprintId(unit.type_id);
+      if (!blueprintId) return false;
+
+      return UNIT_BLUEPRINTS[blueprintId].class === scope.unitClass;
     }
 
     case "GLOBAL":
