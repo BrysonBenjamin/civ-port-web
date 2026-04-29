@@ -1,6 +1,8 @@
 # Engine Agent Context — `apps/engine`
 
-Vite + React Three Fiber WebGPU renderer. Runs standalone on port 5173. Receives map data from the portal via postMessage; sends `HEX_CLICKED` events back.
+Vite + React Three Fiber WebGPU renderer. Direct launches default to the
+Sandbox environment on port 5173. Receives map data from the portal via
+postMessage; sends normalized pointer events back.
 
 ## Dev & Build
 
@@ -11,7 +13,12 @@ cd apps/engine && pnpm build   # Production build
 
 Debug URL params (toggle dev overlays): `?lightdebug` · `?terraingrid` · `?splines`
 
-Standalone mode: when `window.top === window.self`, engine auto-generates a 64×64 mock map — no portal required for isolated development.
+Environment routing:
+
+- Missing or unknown `?env=` values fall back to `sandbox`
+- `?env=sandbox` boots the standalone sandbox scene
+- `?env=studio` boots the 3x3 Studio fixture
+- `?env=production` waits for portal IPC
 
 ## Architecture Rules (Non-Negotiable)
 
@@ -27,10 +34,15 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 
 | File | Role |
 | :--- | :--- |
+| `src/main.tsx` | Environment router: `production` / `sandbox` / `studio` |
+| `src/environments/ProductionRoot.tsx` | Portal-driven root: listens for `INIT_MAP` |
+| `src/environments/SandboxRoot.tsx` | Default direct-launch scene with mock map data |
+| `src/environments/StudioRoot.tsx` | Minimal 3x3 fixture for material iteration |
+| `src/environments/shared/EngineViewport.tsx` | Shared Canvas / lighting / debug shell |
 | `src/TileGrid.tsx` | Hex map `instancedMesh`, TSL vertex/fragment shaders — main render component |
 | `src/entities/UnitManager.tsx` | Unit mesh instancing and positioning |
 | `src/constants.ts` | `SIZE` constant and world-projection values |
-| `src/App.tsx` | Root: postMessage listener, scene bootstrap |
+| `src/App.tsx` | Compatibility wrapper for the production root |
 | `src/systems/InputManager.tsx` | Ray-cast hex picking → `HEX_CLICKED` IPC dispatch |
 
 ## IPC Boundary
@@ -38,7 +50,9 @@ Standalone mode: when `window.top === window.self`, engine auto-generates a 64×
 Engine is a **display-only consumer**. It receives map state and sends user input events:
 
 - Receives: `INIT_MAP { width, height, mapData, units }` from portal, then derives the GPU buffer locally via `generateMapBuffer()`
-- Sends: `HEX_CLICKED { hexId }` to portal
+- Receives: `INPUT_CLICK` and `UNIT_MOVE` through the shared protocol
+- Sends: `HEX_CLICKED { coord, intersectPoint }`
+- Sends: `HEX_HOVERED { coord }` / `HEX_UNHOVERED`
 
 Do not put game logic, command resolution, or state mutation in the engine. Pure geometry and hex-helper imports do not change that boundary. Full IPC spec: @docs/architecture/ipc-protocol.md
 

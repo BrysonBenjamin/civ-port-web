@@ -11,6 +11,8 @@ contract.
 ```typescript
 export type IpcMessage =
   | HexClickedEvent    // Engine → Portal
+  | HexHoveredEvent    // Engine → Portal
+  | HexUnhoveredEvent  // Engine → Portal
   | InitMapEvent       // Portal → Engine
   | InputClickEvent    // Portal → Engine
   | UnitMoveEvent;     // Portal → Engine
@@ -30,13 +32,15 @@ type InitMapEvent = {
   type: "INIT_MAP";
   width: number;          // map width in hex columns
   height: number;         // map height in hex rows
-  mapData: Record<string, Tile>;   // keyed by HexId "q,r"
+  mapData: Record<string, EngineTileSnapshot>;   // keyed by HexId "q,r"
   units: Unit[];
 };
 ```
 
-**Engine handler:** `App.tsx` — calls `generateMapBuffer(width, height, mapData)`
-and triggers the heightmap compute bake.
+**Engine handler:** `ProductionRoot.tsx` / `SandboxRoot.tsx` — derive the GPU
+buffer locally via `generateMapBuffer(width, height, mapData)`. The production
+environment stays in a loading state until an `INIT_MAP` payload passes this
+validation path; malformed payloads are ignored with a small console warning.
 
 ---
 
@@ -80,12 +84,34 @@ the 3D intersection point to determine which `HexId` was clicked.
 ```typescript
 type HexClickedEvent = {
   type: "HEX_CLICKED";
+  coord: { q: number; r: number };
   intersectPoint: { x: number; y: number; z: number };
 };
 ```
 
-The portal converts the world-space point to a `HexId` using
-`worldToAxial(x, z, HexConstants.SIZE)` from `@civ/math`.
+The engine now emits both the resolved axial coordinate and the world-space hit
+point so the portal can use either representation without re-deriving the hex.
+
+### `HEX_HOVERED`
+
+Optional hover signal emitted while the pointer moves over the hex grid.
+
+```typescript
+type HexHoveredEvent = {
+  type: "HEX_HOVERED";
+  coord: { q: number; r: number };
+};
+```
+
+### `HEX_UNHOVERED`
+
+Optional hover-clear signal emitted when the pointer leaves the grid.
+
+```typescript
+type HexUnhoveredEvent = {
+  type: "HEX_UNHOVERED";
+};
+```
 
 ---
 
@@ -104,18 +130,19 @@ The portal converts the world-space point to a `HexId` using
 
 ## Standalone Mode
 
-When the engine detects `window.top === window.self` (i.e., it is not embedded
-in an iframe), it self-bootstraps by posting a synthetic `INIT_MAP` to itself
-with a 64×64 procedurally generated mock map:
+The engine now routes between three top-level environments:
+
+- Missing or unknown `?env=` values fall back to `sandbox`
+- `?env=sandbox` self-bootstraps a 64×64 mock map for isolated development
+- `?env=studio` boots a deterministic 3×3 fixture for material debugging
+- `?env=production` waits for a validated `INIT_MAP` before mounting the live scene
 
 ```typescript
-if (window.top === window.self) {
-  window.postMessage({ type: 'INIT_MAP', width: 64, height: 64, mapData, units: [] }, '*');
-}
+resolveEngineEnvironment(window.location.search);
 ```
 
-This allows the engine to be developed and tested independently at
-`http://localhost:5173`.
+This keeps direct launches usable at `http://localhost:5173` while separating
+Sandbox and Studio work from the production path.
 
 ---
 

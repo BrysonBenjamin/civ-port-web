@@ -1,6 +1,6 @@
 # Task Management Summary
-<!-- Agent-facing summary. Source of truth: /tasks/active/*.md -->
-<!-- Completed records below also include historical C-* bootstrap entries. -->
+<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-04-29 -->
+<!-- Source: tasks/active/*.md · tasks/completed/*.md · backlog/*.md -->
 <!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
 Active Task IDs: **`T-L`** (Logic) · **`T-P`** (Portal) · **`T-E`** (Engine) · **`T-X`** (Cross-domain)
@@ -10,74 +10,137 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 ## Active Tracks Summary
 
-| Domain | Active Tasks | Blocked | Next Up |
-| :----- | :----------- | :------ | :------ |
-| **Logic** (`packages/logic`) | — | — | — |
-| **Portal** (`apps/portal`) | — | T-P011 (no API key) | T-P011 |
-| **Engine** (`apps/engine`, `packages/math`) | — | — | — |
+| Domain | In-Progress | Blocked | Backlog |
+| :----- | :---------- | :------ | :------ |
+| **Logic** (`packages/logic`) | 0 | 0 | 6 |
+| **Portal** (`apps/portal`) | 0 | 1 | 5 |
+| **Engine** (`apps/engine`, `packages/math`) | 0 | 0 | 6 |
+| **Total** | **0** | **1** | **17** |
 
 ---
 
 ## Logic Track — `packages/logic`
 
-### 🟢 Sprint / In Progress
+### 🟢 In-Progress
 
-_No tasks currently in progress._
+_No Logic tasks currently in progress._
+
+### 🔴 Blocked
+
+_No blocked Logic tasks._
 
 ### 🟡 Backlog
 
-_No unblocked Logic backlog tasks at this time._
+| # | Priority | Title |
+| :- | :------- | :---- |
+| 1 | HIGH | Tech tree scaffold — `TechTree` data structure + `researchTech` command/handler |
+| 2 | HIGH | Civic tree scaffold — `CivicTree` + `adoptCivic` command; unlocks policy slots |
+| 3 | NORMAL | City growth cap system — gate `growthSystem.ts` on `population >= housing` |
+| 4 | NORMAL | Religion system stub — `Religion` entity type in `types.ts`; no logic yet |
+| 5 | NORMAL | Era progression tracker — `era: EraType` on `GameState`; advances on tech research |
+| 6 | LOW | HexPath BFS utility — `hexPath(start, end, costFn)` in `utils/hexMath.ts` |
 
 ---
 
 ## Portal Track — `apps/portal`
 
-### 🟢 Sprint / In Progress
+### 🟢 In-Progress
 
-_No tasks currently in progress._
+_No Portal tasks currently in progress._
 
 ### 🔴 Blocked
 
-| ID | Task | Blocked By | Notes |
-| :--- | :--- | :--- | :--- |
-| T-P011 | Enable AI Vibe Console streaming via Vercel AI SDK | `OPENAI_API_KEY` not provisioned | Uncomment `streamText` in `apps/portal/src/app/api/ai/route.ts`. Route stubs a hardcoded response in the interim. |
+| ID | Title | Priority | Blocked By | Linked Debt | Updated |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T-P011 | Enable AI Vibe Console streaming via Vercel AI SDK | normal | `OPENAI_API_KEY` not provisioned | D-003 | 2026-04-28 |
+
+**T-P011 unblock steps:** Add `OPENAI_API_KEY` to `.env.local`, uncomment `streamText` in `apps/portal/src/app/api/ai/route.ts`, remove hardcoded stub response, verify streaming end-to-end.
 
 ### 🟡 Backlog
 
-_No unblocked Portal tasks at this time._
+| # | Priority | Title |
+| :- | :------- | :---- |
+| 1 | HIGH | Game HUD overlay — persistent HUD component showing turn, yields, selected unit stats |
+| 2 | NORMAL | City detail panel — slide-out panel on city tile click (population, production, yields) |
+| 3 | NORMAL | Unit action toolbar — contextual action buttons when a unit is selected |
+| 4 | NORMAL | Game state inspector panel — dev-only raw `GameState` JSON tree (toggled via `?debug`) |
+| 5 | LOW | Minimap component — `<canvas>` top-down hex grid colored by terrain type |
 
 ---
 
 ## Engine Track — `apps/engine`, `packages/math`
 
-_No active Engine tasks at this time._
+### 🟢 In-Progress
+
+_No Engine tasks currently in progress._
+
+### 🔴 Blocked
+
+_No blocked Engine tasks._
+
+### 🟡 Backlog
+
+| # | Priority | Title |
+| :- | :------- | :---- |
+| 1 | HIGH | Unit mesh instanced rendering — `instancedMesh` per unit type, TSL materials only |
+| 2 | NORMAL | Unit selection highlight — TSL ring material under selected unit; no GLSL |
+| 3 | NORMAL | Camera bounds clamping — prevent pan beyond map bounding box extents |
+| 4 | NORMAL | Fog of war shader layer — TSL overlay darkening `visibility === 0/1` tiles |
+| 5 | LOW | Smooth camera pan to selected unit — eased ~300ms animation on `FOCUS_UNIT` IPC |
+| 6 | LOW | Terrain transition blending — TSL `mix()` node softening terrain edges |
 
 ---
 
 ## Cross-Domain Dependencies
 
-_No active cross-domain blockers._
+_No active tasks currently declare non-empty `depends_on` or `blocks` fields._
 
 ---
 
 ## ✅ Completed (All Domains)
 
-| ID | Task | Domain | Completed | ADR Impact | Notes |
+Sorted by `completed_date` descending.
+
+| ID | Task | Domain | Priority | Completed | ADR Impact |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| T-L001 | Set up Vitest and write the 10 planned test modules in `packages/logic/tests/` | Logic | 2026-04-27 | ADR-008, ADR-009, ADR-010 | 45 tests passing across placeDistrict (11), adjacency yield solver (19), unit stacking (15). Sprints 1.1–1.3. |
-| T-E008 | Integrate GLB feature assets for forest, rainforest, and mountain tiles | Engine | 2026-04-28 | ADR-005, ADR-006, ADR-007 | Added instanced GLB feature rendering for woods, rainforest, and mountains, committed the feature assets, extended terrain palette feature colors, and verified with engine typecheck/build. |
-| T-E007 | Implement ADR-005 buffer expansion: 4→6 floats per tile (add `elevation`, `featureType`) | Engine | 2026-04-28 | ADR-005 | Expanded the shared buffer to 6 floats, updated `TileGrid.tsx` to consume the new stride, and reconciled the engine docs with the current TSL-only renderer checkout. |
-| T-L004 | Migrate `createInitialState()` and `generateHexMap()` from `apps/portal/src/store/useGameStore.ts` to `packages/logic/src/state/initial.ts` | Logic | 2026-04-28 | — | Moved cold-start state generation into `@civ/logic` and bundled the yield-table migration. |
-| T-L005 | Wire `HEAL_PER_TURN` and growth threshold in systems to import from `packages/logic/src/constants/index.ts` | Logic | 2026-04-28 | ADR-001 | Removed duplicated system constants in favor of shared logic-package exports. |
-| T-L006 | Migrate `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables to `packages/logic/src/constants/index.ts` | Logic | 2026-04-28 | ADR-001 | Closed after verification because the migration had already landed as part of `T-L004`. |
-| T-L008 | Implement `visibilitySystem.ts` (fog-of-war reveal) and add to `SYSTEM_PIPELINE` | Logic | 2026-04-28 | ADR-005 | Added the visibility system, wired it into the pipeline, and seeded initial per-player visibility from starting units. |
-| T-L009 | Implement `QUEUE_PRODUCTION` command + handler for city production queues | Logic | 2026-04-28 | ADR-002 | Added queue action/handler wiring plus end-turn queue progression in `productionSystem.ts`. |
-| T-L010 | Scaffold `modifiers/index.ts` into a real Effect/Requirement engine (data-driven modifier application) | Logic | 2026-04-28 | ADR-002 | Added a registry-driven modifier mounting layer and wired it into the end-turn pipeline. |
-| T-P002 | Replace hardcoded engine URL with `NEXT_PUBLIC_ENGINE_URL` env var in `apps/portal/src/app/page.tsx:31` | Portal | 2026-04-27 | ADR-003 | `process.env.NEXT_PUBLIC_ENGINE_URL \|\| "http://localhost:5173"`. |
-| T-X003 | Create `.env.example` at repo root documenting `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` | Cross | 2026-04-27 | — | Created at repo root with inline comments. |
-| C-001 | Restructure `packages/logic/src/` from domain folders to functional layout | Logic | 2026-04-27 | ADR-002 | `combat/`, `economy/`, `movement/`, `core/`, `helpers/` → `actions/handlers/`, `systems/`, `state/`, `utils/`. All imports fixed; barrel updated. |
-| C-002 | Create `/docs/adr/` with ADRs (ADR-001 through ADR-010) | Cross | 2026-04-27 | ADR-001 – ADR-010 | Nygard format. ADR-005 status updated to Accepted after T-E007 shipped. |
-| C-003 | Create `/docs/architecture/` reference docs | Cross | 2026-04-27 | ADR-003, ADR-005 | `action-system-pipeline.md`, `buffer-specification.md`, `ipc-protocol.md`. |
-| C-004 | Create root `CLAUDE.md` with codebase guidance | Cross | 2026-04-27 | All | Monorepo structure, architecture overview, naming conventions, workflow commands. |
-| C-005 | Create `packages/logic/src/constants/index.ts` | Logic | 2026-04-27 | ADR-001 | Extracted `TERRAIN_MOVE_COST`, `XP_PER_ATTACK`, `HEAL_PER_TURN`, `MAX_ACTION_HISTORY`, etc. from inline literals. |
-| C-006 | Initialize `/docs/management/` governance system | Cross | 2026-04-27 | — | `CLAUDE.md`, `MANIFEST.md`, `TASKS.md`, `AUDIT_LOG.md` created. |
+| T-E007 | Implement ADR-005 buffer expansion — 4→6 floats per tile (`elevation`, `featureType`) | Engine | high | 2026-04-28 | ADR-005 |
+| T-E008 | Refactor `main.tsx` to route engine environments from the `env` query param | Engine | high | 2026-04-28 | ADR-003 |
+| T-E009 | Extract shared `WebGPURenderer` configuration into a reusable engine utility | Engine | high | 2026-04-28 | ADR-006 |
+| T-E010 | Build a Studio environment root with a single hex or 3×3 grid fixture | Engine | high | 2026-04-28 | ADR-005, ADR-006, ADR-007 |
+| T-E011 | Integrate Leva into Studio for real-time splat threshold tuning | Engine | normal | 2026-04-28 | ADR-006 |
+| T-E012 | Add Studio overlay toggles for `normalWorld` and `positionWorld` debug views | Engine | normal | 2026-04-28 | ADR-005, ADR-006 |
+| T-E013 | Extract standalone mode into a Sandbox root with an IPC emulator sidebar | Engine | high | 2026-04-28 | ADR-003, ADR-005, ADR-007 |
+| T-E014 | Add a reusable Sandbox map scenario registry for buffer and camera testing | Engine | normal | 2026-04-28 | ADR-005, ADR-007 |
+| T-E015 | Add a Sandbox performance overlay for large scene workloads | Engine | normal | 2026-04-28 | ADR-005, ADR-006 |
+| T-E016 | Strip debug tooling and mock boot logic from the production engine path | Engine | high | 2026-04-28 | ADR-003, ADR-006 |
+| T-E017 | Hold the production engine in a loading state until `INIT_MAP` arrives | Engine | high | 2026-04-28 | ADR-003 |
+| T-E018 | Integrate GLB feature assets for forest, rainforest, and mountain tiles | Engine | high | 2026-04-28 | ADR-005, ADR-006, ADR-007 |
+| T-L004 | Migrate `createInitialState()` and `generateHexMap()` to `packages/logic` | Logic | high | 2026-04-28 | — |
+| T-L005 | Wire `HEAL_PER_TURN` and growth threshold to import from `constants/index.ts` | Logic | low | 2026-04-28 | ADR-001 |
+| T-L006 | Migrate `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables to `packages/logic` constants | Logic | normal | 2026-04-28 | ADR-001 |
+| T-L008 | Implement `visibilitySystem.ts` (fog-of-war reveal) and add to `SYSTEM_PIPELINE` | Logic | normal | 2026-04-28 | ADR-005 |
+| T-L009 | Implement `QUEUE_PRODUCTION` command and handler for city production queues | Logic | normal | 2026-04-28 | ADR-002 |
+| T-L010 | Scaffold `modifiers/index.ts` into a real Effect/Requirement engine | Logic | normal | 2026-04-28 | ADR-002 |
+| T-X004 | Normalize the shared portal-engine IPC contract before Sandbox emulator work | Cross | high | 2026-04-28 | ADR-003 |
+| C-001 | Restructure `packages/logic/src/` from domain folders to functional layout | Logic | high | 2026-04-27 | ADR-002 |
+| C-002 | Create `/docs/adr/` with ADRs ADR-001 through ADR-010 | Cross | high | 2026-04-27 | ADR-001 – ADR-010 |
+| C-003 | Create `/docs/architecture/` reference docs | Cross | normal | 2026-04-27 | ADR-003, ADR-005 |
+| C-004 | Create root `CLAUDE.md` with codebase guidance | Cross | high | 2026-04-27 | — |
+| C-005 | Create `packages/logic/src/constants/index.ts` | Logic | normal | 2026-04-27 | ADR-001 |
+| C-006 | Initialize `/docs/management/` governance system | Cross | high | 2026-04-27 | — |
+| T-L001 | Vitest test harness — 45 tests across `placeDistrict`, adjacency, unit stacking | Logic | urgent | 2026-04-27 | ADR-008, ADR-009, ADR-010 |
+| T-P002 | Replace hardcoded engine URL with `NEXT_PUBLIC_ENGINE_URL` env var | Portal | high | 2026-04-27 | ADR-003 |
+| T-X003 | Create `.env.example` at repo root | Cross | high | 2026-04-27 | — |
+
+---
+
+## Backlog Queue
+
+> Source: `backlog/*.md`. Items are converted to tasks daily at 8:47am PDT.
+
+| Domain | Pending Items |
+| :----- | :------------ |
+| Logic (`packages/logic`) | 6 |
+| Portal (`apps/portal`) | 5 |
+| Engine (`apps/engine`, `packages/math`) | 6 |
+| **Total** | **17** |

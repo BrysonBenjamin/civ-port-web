@@ -1,9 +1,24 @@
-import type { Tile, Unit } from "@civ/types";
+import type { HexCoordinate, Tile, Unit } from "@civ/types";
+
+export type EngineTileSnapshot = Tile & {
+  readonly visibility?: number;
+  readonly elevation?: number;
+};
 
 // Engine → Portal boundary
 export type HexClickedEvent = {
   type: "HEX_CLICKED";
+  coord: HexCoordinate;
   intersectPoint: { x: number; y: number; z: number };
+};
+
+export type HexHoveredEvent = {
+  type: "HEX_HOVERED";
+  coord: HexCoordinate;
+};
+
+export type HexUnhoveredEvent = {
+  type: "HEX_UNHOVERED";
 };
 
 // Portal → Engine boundary
@@ -11,7 +26,7 @@ export type InitMapEvent = {
   type: "INIT_MAP";
   width: number;
   height: number;
-  mapData: Record<string, Tile>;
+  mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
 };
 
@@ -27,8 +42,16 @@ export type UnitMoveEvent = {
   targetHexId: string;
 };
 
-export type IpcMessage = 
-  | HexClickedEvent 
-  | InitMapEvent 
-  | InputClickEvent 
+export type PortalToEngineMessage =
+  | InitMapEvent
+  | InputClickEvent
   | UnitMoveEvent;
+
+export type EngineToPortalMessage =
+  | HexClickedEvent
+  | HexHoveredEvent
+  | HexUnhoveredEvent;
+
+export type IpcMessage =
+  | PortalToEngineMessage
+  | EngineToPortalMessage;

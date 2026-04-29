@@ -1,5 +1,5 @@
 ---
-id: T-E008
+id: T-E018
 domain: engine
 title: Integrate GLB feature assets for forest, rainforest, and mountain tiles
 status: done
@@ -12,7 +12,7 @@ created: 2026-04-28
 updated: 2026-04-28
 ---
 
-# T-E008: Integrate GLB Feature Assets
+# T-E018: Integrate GLB Feature Assets
 
 Integrated the provided GLB files so `woods`, `rainforest`, and `mountains`
 now render as real feature assets in the engine with tile-scale normalization,
