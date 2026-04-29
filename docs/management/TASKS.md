@@ -114,6 +114,7 @@ Sorted by `completed_date` descending.
 | T-E015 | Add a Sandbox performance overlay for large scene workloads | Engine | normal | 2026-04-28 | ADR-005, ADR-006 |
 | T-E016 | Strip debug tooling and mock boot logic from the production engine path | Engine | high | 2026-04-28 | ADR-003, ADR-006 |
 | T-E017 | Hold the production engine in a loading state until `INIT_MAP` arrives | Engine | high | 2026-04-28 | ADR-003 |
+| T-E018 | Integrate GLB feature assets for forest, rainforest, and mountain tiles | Engine | high | 2026-04-28 | ADR-005, ADR-006, ADR-007 |
 | T-L004 | Migrate `createInitialState()` and `generateHexMap()` to `packages/logic` | Logic | high | 2026-04-28 | — |
 | T-L005 | Wire `HEAL_PER_TURN` and growth threshold to import from `constants/index.ts` | Logic | low | 2026-04-28 | ADR-001 |
 | T-L006 | Migrate `BASE_YIELDS` and `FEATURE_YIELD_BONUS` tables to `packages/logic` constants | Logic | normal | 2026-04-28 | ADR-001 |

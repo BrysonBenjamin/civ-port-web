@@ -124,3 +124,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Kept the production engine on a dedicated loading screen until `INIT_MAP` passes both contract-shape validation and a real `generateMapBuffer()` dry run.
 **Reasoning:** Shape checks alone were not enough to prove the renderer could actually boot the scene, so validating against the normal buffer-derivation path closes the gap between “message looks right” and “engine can really mount it.”
 **Debt introduced (if any):** None.
+
+### [2026-04-28] T-E018 — GLB Feature Asset Integration
+**Decision:** Replaced the placeholder tree clutter path with instanced GLB-backed woods, rainforest, and mountain feature rendering, normalized each asset to hex scale, and pushed feature color treatment into the terrain palette layer.
+**Reasoning:** ADR-005 already exposed feature metadata in the tile buffer, so the missing piece was an engine-side rendering path that could consume wildly different source GLB scales without abandoning the display-only engine boundary or introducing custom GLSL outside ADR-006.
+**Debt introduced (if any):** None.

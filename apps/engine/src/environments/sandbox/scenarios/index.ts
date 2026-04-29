@@ -135,6 +135,14 @@ function buildLargeIslandScenario(): EngineSceneData {
       Math.cos(r * 0.09) * 0.18 +
       Math.sin((q + r) * 0.05) * 0.12;
     const landMask = 1 - radialDistance * 1.55 + ringNoise * 0.55;
+    const ridgeSignal =
+      Math.abs(
+        Math.sin(q * 0.23) * 0.95 +
+        Math.cos(r * 0.19) * 0.65 +
+        Math.sin((q - r) * 0.11) * 0.55,
+      ) -
+      radialDistance * 0.42 +
+      ringNoise * 0.3;
 
     const baseTerrain: BaseTerrainType =
       landMask < -0.08
@@ -148,9 +156,11 @@ function buildLargeIslandScenario(): EngineSceneData {
     const feature: TerrainFeature =
       baseTerrain === 'ocean'
         ? 'none'
+        : ridgeSignal > 0.92 && landMask > 0.12
+          ? 'mountains'
         : landMask > 0.82
           ? 'rainforest'
-          : landMask > 0.5 && (q + r) % 3 === 0
+        : landMask > 0.5 && (q + r) % 3 === 0
             ? 'woods'
             : 'none';
 

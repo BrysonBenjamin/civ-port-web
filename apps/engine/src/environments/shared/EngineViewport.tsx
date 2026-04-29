@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -528,7 +528,12 @@ export default function EngineViewport({
 
         {sceneData && (
           <>
-            <ClutterInstanced mapData={sceneData.mapData} />
+            <Suspense fallback={null}>
+              <ClutterInstanced
+                mapData={sceneData.mapData}
+                terrainPalette={terrainPalette}
+              />
+            </Suspense>
             {showSplineDebug && (
               <SplineManager mapData={sceneData.mapData} worldScale={1.0} />
             )}
