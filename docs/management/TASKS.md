@@ -1,5 +1,5 @@
 # Task Management Summary
-<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-04-29 -->
+<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-04-30 -->
 <!-- Source: tasks/active/*.md · tasks/completed/*.md · backlog/*.md -->
 <!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
@@ -10,12 +10,13 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 ## Active Tracks Summary
 
-| Domain | In-Progress | Blocked | Backlog |
-| :----- | :---------- | :------ | :------ |
-| **Logic** (`packages/logic`) | 0 | 0 | 6 |
-| **Portal** (`apps/portal`) | 0 | 1 | 5 |
-| **Engine** (`apps/engine`, `packages/math`) | 0 | 0 | 6 |
-| **Total** | **0** | **1** | **17** |
+| Domain | In-Progress | Pending | Blocked | Backlog |
+| :----- | :---------- | :------ | :------ | :------ |
+| **Logic** (`packages/logic`) | 0 | 0 | 0 | 5 |
+| **Portal** (`apps/portal`) | 0 | 0 | 1 | 5 |
+| **Engine** (`apps/engine`, `packages/math`) | 0 | 0 | 0 | 4 |
+| **Cross** (shared / multi-domain) | 0 | 0 | 0 | 0 |
+| **Total** | **0** | **0** | **1** | **14** |
 
 ---
 
@@ -24,6 +25,10 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 ### 🟢 In-Progress
 
 _No Logic tasks currently in progress._
+
+### 🟠 Pending
+
+_No pending Logic tasks._
 
 ### 🔴 Blocked
 
@@ -35,10 +40,9 @@ _No blocked Logic tasks._
 | :- | :------- | :---- |
 | 1 | HIGH | Tech tree scaffold — `TechTree` data structure + `researchTech` command/handler |
 | 2 | HIGH | Civic tree scaffold — `CivicTree` + `adoptCivic` command; unlocks policy slots |
-| 3 | NORMAL | City growth cap system — gate `growthSystem.ts` on `population >= housing` |
-| 4 | NORMAL | Religion system stub — `Religion` entity type in `types.ts`; no logic yet |
-| 5 | NORMAL | Era progression tracker — `era: EraType` on `GameState`; advances on tech research |
-| 6 | LOW | HexPath BFS utility — `hexPath(start, end, costFn)` in `utils/hexMath.ts` |
+| 3 | NORMAL | Religion system stub — `Religion` entity type in `types.ts`; no logic yet |
+| 4 | NORMAL | Era progression tracker — `era: EraType` on `GameState`; advances on tech research |
+| 5 | LOW | HexPath BFS utility — `hexPath(start, end, costFn)` in `utils/hexMath.ts` |
 
 ---
 
@@ -47,6 +51,10 @@ _No blocked Logic tasks._
 ### 🟢 In-Progress
 
 _No Portal tasks currently in progress._
+
+### 🟠 Pending
+
+_No pending Portal tasks._
 
 ### 🔴 Blocked
 
@@ -74,6 +82,10 @@ _No Portal tasks currently in progress._
 
 _No Engine tasks currently in progress._
 
+### 🟠 Pending
+
+_No pending Engine tasks._
+
 ### 🔴 Blocked
 
 _No blocked Engine tasks._
@@ -82,18 +94,32 @@ _No blocked Engine tasks._
 
 | # | Priority | Title |
 | :- | :------- | :---- |
-| 1 | HIGH | Unit mesh instanced rendering — `instancedMesh` per unit type, TSL materials only |
-| 2 | NORMAL | Unit selection highlight — TSL ring material under selected unit; no GLSL |
-| 3 | NORMAL | Camera bounds clamping — prevent pan beyond map bounding box extents |
-| 4 | NORMAL | Fog of war shader layer — TSL overlay darkening `visibility === 0/1` tiles |
-| 5 | LOW | Smooth camera pan to selected unit — eased ~300ms animation on `FOCUS_UNIT` IPC |
-| 6 | LOW | Terrain transition blending — TSL `mix()` node softening terrain edges |
+| 1 | NORMAL | Unit selection highlight — TSL ring material under selected unit; no GLSL |
+| 2 | NORMAL | Camera bounds clamping — prevent pan beyond map bounding box extents |
+| 3 | LOW | Smooth camera pan to selected unit — eased ~300ms animation on `FOCUS_UNIT` IPC |
+| 4 | LOW | Terrain transition blending — TSL `mix()` node softening terrain edges |
+
+---
+
+## Cross Track — Shared / Multi-Domain
+
+### 🟢 In-Progress
+
+_No Cross-domain tasks currently in progress._
+
+### 🟠 Pending
+
+_No pending Cross-domain tasks._
+
+### 🔴 Blocked
+
+_No blocked Cross-domain tasks._
 
 ---
 
 ## Cross-Domain Dependencies
 
-_No active tasks currently declare non-empty `depends_on` or `blocks` fields._
+_No active cross-domain dependencies._
 
 ---
 
@@ -103,6 +129,20 @@ Sorted by `completed_date` descending.
 
 | ID | Task | Domain | Priority | Completed | ADR Impact |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| T-E028 | Add a single-tile biome inspector scenario for terrain and feature tuning | Engine | high | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
+| T-E029 | Add animated water and shoreline treatment to the TSL terrain pipeline | Engine | high | 2026-04-30 | ADR-005, ADR-006 |
+| T-E030 | Add procedural variation for plains, grassland, desert, and marsh terrain | Engine | normal | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
+| T-E025 | Build the cartographic parchment texture pipeline for fog-of-war rendering | Engine | high | 2026-04-29 | ADR-005, ADR-006 |
+| T-E026 | Implement tri-planar parchment and fog-state visibility shading in TileGrid | Engine | high | 2026-04-29 | ADR-005, ADR-006, ADR-007 |
+| T-E027 | Add procedural cloud or ink border transitions between parchment and explored terrain | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
+| T-E021 | Introduce a component-based sandbox scenario registry | Engine | high | 2026-04-29 | ADR-003, ADR-006, ADR-007 |
+| T-E022 | Refactor SandboxRoot to use a Leva-driven scenario menu | Engine | normal | 2026-04-29 | ADR-003, ADR-006 |
+| T-E023 | Add a dedicated FogOfWarScenario wrapper | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
+| T-E024 | Add a dedicated UnitStressScenario wrapper | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
+| T-X005 | Add a HousingCapScenario wrapper for sandbox logic integration | Cross | normal | 2026-04-29 | ADR-001, ADR-003, ADR-005 |
+| T-E019 | Unit mesh instanced rendering in UnitManager.tsx | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
+| T-E020 | Add fog-of-war shader layer to TileGrid.tsx | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
+| T-L011 | Implement city growth cap system via housing in growthSystem.ts | Logic | normal | 2026-04-29 | ADR-001 |
 | T-E007 | Implement ADR-005 buffer expansion — 4→6 floats per tile (`elevation`, `featureType`) | Engine | high | 2026-04-28 | ADR-005 |
 | T-E008 | Refactor `main.tsx` to route engine environments from the `env` query param | Engine | high | 2026-04-28 | ADR-003 |
 | T-E009 | Extract shared `WebGPURenderer` configuration into a reusable engine utility | Engine | high | 2026-04-28 | ADR-006 |
@@ -140,7 +180,7 @@ Sorted by `completed_date` descending.
 
 | Domain | Pending Items |
 | :----- | :------------ |
-| Logic (`packages/logic`) | 6 |
+| Logic (`packages/logic`) | 5 |
 | Portal (`apps/portal`) | 5 |
-| Engine (`apps/engine`, `packages/math`) | 6 |
-| **Total** | **17** |
+| Engine (`apps/engine`, `packages/math`) | 4 |
+| **Total** | **14** |

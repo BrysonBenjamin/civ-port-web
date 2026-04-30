@@ -114,6 +114,7 @@ function makeCity(id: string, ownerId: string, position = "0,0"): City {
     name:             id,
     position,
     population:       2,
+    housing:          5,
     production_queue: [],
     territory:        [position],
     buildings:        [],

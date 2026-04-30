@@ -59,6 +59,7 @@ function makeCity(
     name: "Alpha",
     position: "0,0",
     population: 1,
+    housing: 5,
     production_queue: [...queue],
     territory: ["0,0", "1,0"],
     buildings: [...buildings],

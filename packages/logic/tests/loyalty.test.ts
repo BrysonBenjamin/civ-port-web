@@ -79,6 +79,7 @@ function makeCity(
     name:             id,
     position,
     population,
+    housing:          5,
     production_queue: [],
     territory:        [position],
     buildings:        [],

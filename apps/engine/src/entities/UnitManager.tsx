@@ -1,75 +1,207 @@
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { color, dot, float, max, normalView, positionView, pow, sub } from 'three/tsl';
 import { axialToWorld } from '@civ/math';
 import { parseHexKey } from '@civ/logic';
 import type { TerrainPalettePreset } from '@civ/assets';
+import type { HexCoordinate, Unit } from '@civ/types';
 
 interface UnitManagerProps {
-  units: any[];
+  units: Unit[];
   worldScale: number;
   heightSampler?: (worldX: number, worldZ: number) => number;
   terrainPalette: TerrainPalettePreset;
 }
 
-function EngineUnit({
-  unit,
-  worldScale,
-  heightSampler,
-  terrainPalette,
-}: {
-  unit: any;
-  worldScale: number;
-  heightSampler?: (worldX: number, worldZ: number) => number;
-  terrainPalette: TerrainPalettePreset;
-}) {
-  const meshRef = useRef<THREE.Mesh>(null);
-  const material = useMemo(() => {
-    const mat = new MeshStandardNodeMaterial();
-    const viewDirection = positionView.normalize().negate();
-    const fresnelTerm = max(float(0.0), dot(viewDirection, normalView));
-    const rimIntensity = pow(sub(float(1.0), fresnelTerm), float(3.0));
-    const rimColor = color(terrainPalette.unitRim).mul(rimIntensity).mul(float(0.45));
+type EngineUnit = Unit & {
+  readonly coord?: HexCoordinate;
+};
 
-    mat.colorNode = color(terrainPalette.unitBase);
-    mat.roughnessNode = float(0.5);
-    mat.metalnessNode = float(0.1);
-    mat.emissiveNode = rimColor;
-    return mat;
-  }, [terrainPalette]);
+interface UnitBucket {
+  readonly typeId: string;
+  readonly units: readonly EngineUnit[];
+}
 
-  const targetPos = useMemo(() => {
-    const coord = unit.coord ?? parseHexKey(unit.position ?? "0,0");
-    const [x, z] = axialToWorld(coord.q, coord.r, worldScale);
-    const y = (heightSampler ? heightSampler(x, z) : 0) + 0.4;
-    return new THREE.Vector3(x, y, z);
-  }, [heightSampler, unit, worldScale]);
+interface BucketLerpState {
+  readonly unitIds: readonly string[];
+  readonly positions: THREE.Vector3[];
+}
 
-  useFrame(() => {
-    if (!meshRef.current) return;
-    meshRef.current.position.lerp(targetPos, 0.12);
-  });
+const UNIT_BUCKET_FALLBACK = 'UNIT';
+const UNIT_LERP_ALPHA = 0.12;
+const UNIT_HEIGHT_OFFSET = 0.4;
+const UNIT_RADIUS = 0.2;
+const UNIT_SEGMENTS = 16;
 
-  return (
-    <mesh ref={meshRef} position={targetPos} castShadow receiveShadow material={material}>
-      <sphereGeometry args={[0.2, 16, 16]} />
-    </mesh>
-  );
+function buildUnitMaterial(terrainPalette: TerrainPalettePreset): MeshStandardNodeMaterial {
+  const mat = new MeshStandardNodeMaterial();
+  const viewDirection = positionView.normalize().negate();
+  const fresnelTerm = max(float(0.0), dot(viewDirection, normalView));
+  const rimIntensity = pow(sub(float(1.0), fresnelTerm), float(3.0));
+  const rimColor = color(terrainPalette.unitRim).mul(rimIntensity).mul(float(0.45));
+
+  mat.colorNode = color(terrainPalette.unitBase);
+  mat.roughnessNode = float(0.5);
+  mat.metalnessNode = float(0.1);
+  mat.emissiveNode = rimColor;
+  return mat;
+}
+
+function resolveBucketId(unit: EngineUnit): string {
+  return unit.type_id?.trim() || UNIT_BUCKET_FALLBACK;
+}
+
+function resolveUnitCoord(unit: EngineUnit): HexCoordinate {
+  return unit.coord ?? parseHexKey(unit.position);
+}
+
+function resolveTargetPosition(
+  target: THREE.Vector3,
+  unit: EngineUnit,
+  worldScale: number,
+  heightSampler?: (worldX: number, worldZ: number) => number,
+): THREE.Vector3 {
+  const coord = resolveUnitCoord(unit);
+  const [x, z] = axialToWorld(coord.q, coord.r, worldScale);
+  const y = (heightSampler ? heightSampler(x, z) : 0) + UNIT_HEIGHT_OFFSET;
+  return target.set(x, y, z);
 }
 
 export function UnitManager({ units, worldScale, heightSampler, terrainPalette }: UnitManagerProps) {
-  if (!units || !units.length) return null;
+  const meshRefs = useRef<Record<string, THREE.InstancedMesh | null>>({});
+  const bucketLerpStatesRef = useRef<Record<string, BucketLerpState>>({});
+
+  const unitBuckets = useMemo<UnitBucket[]>(() => {
+    const buckets = new Map<string, EngineUnit[]>();
+
+    for (const unit of units as EngineUnit[]) {
+      const typeId = resolveBucketId(unit);
+      const bucket = buckets.get(typeId);
+      if (bucket) {
+        bucket.push(unit);
+      } else {
+        buckets.set(typeId, [unit]);
+      }
+    }
+
+    return Array.from(buckets.entries())
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([typeId, groupedUnits]) => ({
+        typeId,
+        units: [...groupedUnits].sort((left, right) => left.unit_id.localeCompare(right.unit_id)),
+      }));
+  }, [units]);
+
+  const unitGeometry = useMemo(
+    () => new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS),
+    [],
+  );
+  const unitMaterial = useMemo(() => buildUnitMaterial(terrainPalette), [terrainPalette]);
+  const instanceMatrix = useMemo(() => new THREE.Matrix4(), []);
+  const identityRotation = useMemo(() => new THREE.Quaternion(), []);
+  const scratchTargetPosition = useMemo(() => new THREE.Vector3(), []);
+  const unitScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
+
+  useLayoutEffect(() => {
+    const nextBucketStates: Record<string, BucketLerpState> = {};
+
+    for (const bucket of unitBuckets) {
+      const previousState = bucketLerpStatesRef.current[bucket.typeId];
+      const previousPositionsByUnitId = new Map<string, THREE.Vector3>();
+
+      if (previousState) {
+        previousState.unitIds.forEach((unitId, index) => {
+          const position = previousState.positions[index];
+          if (position) {
+            previousPositionsByUnitId.set(unitId, position);
+          }
+        });
+      }
+
+      const positions = bucket.units.map((unit) => {
+        const previousPosition = previousPositionsByUnitId.get(unit.unit_id);
+        return previousPosition
+          ? previousPosition.clone()
+          : resolveTargetPosition(scratchTargetPosition, unit, worldScale, heightSampler).clone();
+      });
+
+      nextBucketStates[bucket.typeId] = {
+        unitIds: bucket.units.map((unit) => unit.unit_id),
+        positions,
+      };
+    }
+
+    bucketLerpStatesRef.current = nextBucketStates;
+
+    for (const bucket of unitBuckets) {
+      const mesh = meshRefs.current[bucket.typeId];
+      const bucketState = bucketLerpStatesRef.current[bucket.typeId];
+      if (!mesh || !bucketState) continue;
+
+      bucketState.positions.forEach((position, index) => {
+        instanceMatrix.compose(position, identityRotation, unitScale);
+        mesh.setMatrixAt(index, instanceMatrix);
+      });
+
+      mesh.count = bucket.units.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }, [
+    heightSampler,
+    identityRotation,
+    instanceMatrix,
+    scratchTargetPosition,
+    unitBuckets,
+    unitScale,
+    worldScale,
+  ]);
+
+  useFrame(() => {
+    for (const bucket of unitBuckets) {
+      const mesh = meshRefs.current[bucket.typeId];
+      const bucketState = bucketLerpStatesRef.current[bucket.typeId];
+      if (!mesh || !bucketState) continue;
+
+      bucket.units.forEach((unit, index) => {
+        const targetPosition = resolveTargetPosition(
+          scratchTargetPosition,
+          unit,
+          worldScale,
+          heightSampler,
+        );
+        const currentPosition = bucketState.positions[index] ?? targetPosition.clone();
+
+        currentPosition.lerp(targetPosition, UNIT_LERP_ALPHA);
+        bucketState.positions[index] = currentPosition;
+
+        instanceMatrix.compose(currentPosition, identityRotation, unitScale);
+        mesh.setMatrixAt(index, instanceMatrix);
+      });
+
+      mesh.count = bucket.units.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  if (unitBuckets.length === 0) return null;
+
   return (
     <group>
-      {units.map((u) => (
-        <EngineUnit
-          key={u.unit_id}
-          unit={u}
-          worldScale={worldScale}
-          heightSampler={heightSampler}
-          terrainPalette={terrainPalette}
+      {unitBuckets.map((bucket) => (
+        <instancedMesh
+          key={`${bucket.typeId}:${bucket.units.length}`}
+          ref={(mesh) => {
+            meshRefs.current[bucket.typeId] = mesh;
+            if (mesh) {
+              mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            }
+          }}
+          args={[unitGeometry, unitMaterial, bucket.units.length]}
+          castShadow
+          receiveShadow
         />
       ))}
     </group>

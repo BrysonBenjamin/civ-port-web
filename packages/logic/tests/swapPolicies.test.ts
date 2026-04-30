@@ -27,6 +27,7 @@ function makeCity(id: string, ownerId: string): City {
     name: id,
     position: "0,0",
     population: 3,
+    housing: 5,
     production_queue: [],
     territory: ["0,0"],
     buildings: [],

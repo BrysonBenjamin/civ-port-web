@@ -5,6 +5,10 @@ type BufferTile = Tile & {
   readonly elevation?: number;
 };
 
+export const TILE_VISIBILITY_UNEXPLORED = 0 as const;
+export const TILE_VISIBILITY_FOG_OF_WAR = 1 as const;
+export const TILE_VISIBILITY_VISIBLE = 2 as const;
+
 export const TILE_BUFFER_STRIDE = 6 as const;
 
 export const TILE_BUFFER_OFFSETS = {
@@ -108,12 +112,14 @@ export function generateMapBuffer(width: number, height: number, mapData: Record
         );
         buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(feature);
         // Visibility/elevation may be injected by the portal layer before IPC serialization.
-        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 1.0;
+        // Numeric visibility bands map to the logic states:
+        //   0 = unexplored, 1 = fog_of_war, 2 = visible.
+        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? TILE_VISIBILITY_VISIBLE;
       } else {
         buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = TERRAIN_TYPE_IDS.ocean;
         buffer[idx + TILE_BUFFER_OFFSETS.elevation] = 0.0;
         buffer[idx + TILE_BUFFER_OFFSETS.featureType] = FEATURE_TYPE_IDS.none;
-        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = 0.0;
+        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = TILE_VISIBILITY_UNEXPLORED;
       }
 
       i++;

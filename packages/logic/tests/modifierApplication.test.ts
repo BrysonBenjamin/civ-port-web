@@ -55,6 +55,7 @@ function makeCity(overrides: Partial<City> = {}): City {
     name: "Alpha",
     position: "0,0",
     population: 1,
+    housing: 5,
     production_queue: [],
     territory: ["0,0"],
     buildings: [],
