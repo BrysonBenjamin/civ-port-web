@@ -17,7 +17,7 @@ Float offset (from tile start)  Field         Type      Description
 +2                              terrainType   float32   Encoded base terrain ID
 +3                              elevation     float32   Pre-baked height in the 0.0–1.0 range
 +4                              featureType   float32   Encoded terrain feature ID
-+5                              visibility    float32   0.0 = unrevealed, 1.0 = visible
++5                              visibility    float32   0.0 = unexplored, 1.0 = fog_of_war, 2.0 = visible
 ```
 
 ### Terrain ID Encoding
@@ -63,7 +63,7 @@ buffer[idx + TILE_BUFFER_OFFSETS.r] = r;
 buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
 buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
 buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(tile.feature);
-buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 1.0;
+buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 2.0;
 ```
 
 ### GPU Pipeline
@@ -77,13 +77,12 @@ new THREE.StorageInstancedBufferAttribute(buffer, 3)
   ↓
 storage(bufferAttr, 'vec3', count * 2).element(add(instanceIndex, instanceIndex))
   ↓
-TileGrid.tsx reads q/r/terrainType from the head vec3 chunk per tile
+TileGrid.tsx reads q/r/terrainType from the head vec3 chunk and elevation/feature/visibility from the tail vec3 chunk
 ```
 
-The second vec3 chunk (`elevation`, `featureType`, `visibility`) is already in
-the buffer and available for future GPU systems. The current engine visuals stay
-unchanged because `TileGrid.tsx` still positions and colours tiles from
-`q`, `r`, and `terrainType`.
+The second vec3 chunk (`elevation`, `featureType`, `visibility`) now feeds the
+engine's fog-of-war shading path while leaving room for future elevation- and
+feature-driven GPU effects.
 
 ## Historical Note
 

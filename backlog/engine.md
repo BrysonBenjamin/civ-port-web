@@ -11,7 +11,7 @@
 
 ## Unit Rendering
 
-- [ ] [HIGH] **Unit mesh instanced rendering** — Render units as `instancedMesh` objects in `UnitManager.tsx`. Each unit type maps to a distinct geometry + TSL material. Acceptance: 100 units render without per-draw-call overhead; unit positions update on `HEX_CLICKED` / `INIT_MAP` messages; uses TSL materials only. (`ADR-006`, `ADR-007`)
+- [x] [HIGH] **Unit mesh instanced rendering** — Render units as `instancedMesh` objects in `UnitManager.tsx`. Each unit type maps to a distinct geometry + TSL material. Acceptance: 100 units render without per-draw-call overhead; unit positions update on `HEX_CLICKED` / `INIT_MAP` messages; uses TSL materials only. (`ADR-006`, `ADR-007`, `T-E019`)
 - [ ] [NORMAL] **Unit selection highlight** — When a unit is selected (signaled via `HEX_CLICKED` or a new `SELECT_UNIT` IPC message), render a highlight ring under the unit mesh using a TSL node material. Acceptance: highlight appears/disappears correctly; no GLSL. (`ADR-006`)
 
 ## Camera & Navigation
@@ -21,5 +21,5 @@
 
 ## Visual Polish
 
-- [ ] [NORMAL] **Fog of war shader layer** — Add a TSL overlay material to `TileGrid.tsx` that darkens tiles where `visibility === 0` (unexplored) and applies a subtle desaturation for `visibility === 1` (seen but not current). Blocked by T-E007 (buffer expansion must add visibility field first). (`ADR-005`, `ADR-006`)
+- [x] [NORMAL] **Fog of war shader layer** — Add a TSL overlay material to `TileGrid.tsx` that darkens tiles where `visibility === 0` (unexplored) and applies a subtle desaturation for `visibility === 1` (seen but not current). Blocked by T-E007 (buffer expansion must add visibility field first). (`ADR-005`, `ADR-006`, `T-E020`)
 - [ ] [LOW] **Terrain transition blending** — Soften hard edges between different terrain types using a TSL `mix()` node that blends textures based on neighbor terrain IDs sampled from the buffer storage. Acceptance: visually smooth transitions at terrain boundaries; no new buffer fields required. (`ADR-005`, `ADR-006`)

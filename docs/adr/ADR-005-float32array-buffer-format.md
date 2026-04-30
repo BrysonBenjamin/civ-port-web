@@ -26,7 +26,7 @@ Offset  Field        Type      Notes
 +2      terrainType  float32   Base terrain ID
 +3      elevation    float32   Pre-baked height in the 0.0–1.0 range
 +4      featureType  float32   TerrainFeature numeric encoding
-+5      visibility   float32   0.0 = unrevealed, 1.0 = visible
++5      visibility   float32   0.0 = unexplored, 1.0 = fog_of_war, 2.0 = visible
 ```
 
 ### Terrain ID Encoding
@@ -68,7 +68,7 @@ buffer[idx + TILE_BUFFER_OFFSETS.r] = r;
 buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
 buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
 buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(tile.feature);
-buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 1.0;
+buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 2.0;
 ```
 
 ### GPU Pipeline
@@ -81,15 +81,15 @@ generateMapBuffer()
 ```
 
 The current renderer intentionally keeps visuals unchanged: it reads the head
-chunk (`q`, `r`, `terrainType`) for placement and biome colour, while the tail
-chunk (`elevation`, `featureType`, `visibility`) rides along for future GPU
-systems and visibility synchronization.
+chunk (`q`, `r`, `terrainType`) for placement and base biome resolution, while
+the tail chunk (`elevation`, `featureType`, `visibility`) now powers
+fog-of-war shading and remains available for future GPU systems.
 
 ## Consequences
 
 **Easier:**
 - The engine/math contract now has stable slots for elevation, feature, and visibility metadata.
-- `T-L008` is unblocked because visibility now lives in a dedicated buffer slot.
+- `T-L008` is unblocked because visibility now lives in a dedicated buffer slot and reaches the renderer without reshaping IPC payloads.
 - Future GPU features can consume shared encodings without widening the render IPC again.
 
 **Harder:**

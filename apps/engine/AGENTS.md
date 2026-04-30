@@ -81,4 +81,4 @@ Use these imports for shader nodes — not GLSL:
 import { storage, instanceIndex, color, select, equal, float, smoothstep } from 'three/tsl';
 ```
 
-Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The current renderer reads the head `vec3` chunk (`q`, `r`, `terrainType`) per tile and keeps the tail chunk (`elevation`, `featureType`, `visibility`) available for future GPU systems.
+Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The renderer reads the head `vec3` chunk (`q`, `r`, `terrainType`) per tile and also consumes the tail chunk (`elevation`, `featureType`, `visibility`) for fog-of-war shading, leaving elevation/feature metadata available for future GPU systems.

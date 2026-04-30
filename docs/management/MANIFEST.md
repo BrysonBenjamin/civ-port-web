@@ -51,4 +51,4 @@
 
 ### Buffer Format Expansion
 
-The GPU tile buffer now ships as 6 floats/tile `[q, r, terrainType, elevation, featureType, visibility]` via ADR-005 / **T-E007**. The current renderer still uses the head chunk for position + biome colour, while the tail chunk preserves elevation, feature, and visibility metadata for future GPU systems. This unblocks **T-L008** (`visibilitySystem.ts`) without changing current engine visuals.
+The GPU tile buffer now ships as 6 floats/tile `[q, r, terrainType, elevation, featureType, visibility]` via ADR-005 / **T-E007**. The renderer uses the head chunk for placement + biome colour and the tail chunk for fog-of-war visibility shading, while still preserving elevation/feature metadata for later GPU work. This keeps the engine aligned with **T-L008** (`visibilitySystem.ts`) without widening the IPC contract again.

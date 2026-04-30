@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { useLoader } from '@react-three/fiber';
+import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -19,6 +19,13 @@ export interface FeatureMaterialRule {
   readonly flatShading?: boolean;
 }
 
+export interface FeatureSwayOptions {
+  readonly amplitude: number;
+  readonly speed: number;
+  readonly rotationAmplitude?: number;
+  readonly verticalAmplitude?: number;
+}
+
 interface PreparedRenderable {
   readonly key: string;
   readonly geometry: THREE.BufferGeometry;
@@ -32,6 +39,7 @@ interface FeatureAssetInstancedProps {
   readonly materialRules?: readonly FeatureMaterialRule[];
   readonly castShadow?: boolean;
   readonly receiveShadow?: boolean;
+  readonly sway?: FeatureSwayOptions;
 }
 
 function matchesMaterialRule(
@@ -148,37 +156,67 @@ export default function FeatureAssetInstanced({
   materialRules = [],
   castShadow = true,
   receiveShadow = true,
+  sway,
 }: FeatureAssetInstancedProps) {
   const gltf = useLoader(GLTFLoader, assetPath);
   const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const dummyRef = useRef(new THREE.Object3D());
 
   const renderables = useMemo(
     () => normalizeGltfScene(assetPath, gltf, targetHeight, materialRules),
     [assetPath, gltf, materialRules, targetHeight],
   );
 
-  useLayoutEffect(() => {
+  const applyInstanceTransforms = (elapsedTime: number) => {
     if (instances.length === 0) return;
 
-    const dummy = new THREE.Object3D();
+    const dummy = dummyRef.current;
+    const swayRotationAmplitude = sway?.rotationAmplitude ?? sway?.amplitude ?? 0;
+    const swayVerticalAmplitude = sway?.verticalAmplitude ?? 0.025;
 
     renderables.forEach((_, meshIndex) => {
       const mesh = meshRefs.current[meshIndex];
       if (!mesh) return;
 
       instances.forEach(({ position, rotation, scale }, instanceIndex) => {
+        const swayPhase = position.x * 0.37 + position.z * 0.23 + instanceIndex * 0.19;
+        const bend = sway
+          ? Math.sin(elapsedTime * sway.speed + swayPhase) * sway.amplitude * scale
+          : 0;
+        const twist = sway
+          ? Math.cos(elapsedTime * sway.speed * 0.82 + swayPhase) * swayRotationAmplitude
+          : 0;
+
         dummy.position.copy(position);
-        dummy.rotation.set(0, rotation, 0);
+        dummy.position.x += bend * 0.18;
+        dummy.position.y += Math.abs(bend) * swayVerticalAmplitude;
+        dummy.position.z -= bend * 0.12;
+        dummy.rotation.set(bend * 0.12, rotation + twist, bend * 0.28);
         dummy.scale.setScalar(scale);
         dummy.updateMatrix();
         mesh.setMatrixAt(instanceIndex, dummy.matrix);
       });
 
       mesh.instanceMatrix.needsUpdate = true;
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (instances.length === 0) return;
+    applyInstanceTransforms(0);
+
+    renderables.forEach((_, meshIndex) => {
+      const mesh = meshRefs.current[meshIndex];
+      if (!mesh) return;
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
     });
-  }, [instances, renderables]);
+  }, [instances, renderables, sway]);
+
+  useFrame((state) => {
+    if (!sway || instances.length === 0) return;
+    applyInstanceTransforms(state.clock.elapsedTime);
+  });
 
   if (instances.length === 0) return null;
 

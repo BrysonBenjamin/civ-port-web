@@ -19,11 +19,14 @@ export function runGrowthSystem(state: GameState): GameState {
 
     const player = state.players.find((p) => p.player_id === city.owner_id);
     const matterRequiredForGrowth = city.population * GROWTH_MATTER_THRESHOLD_MULTIPLIER;
-    if (player && player.treasury.matter >= matterRequiredForGrowth) {
-      logMessages.push(`${city.name} grew to population ${city.population + 1}!`);
-      return { ...city, population: city.population + 1 };
+    if (!player || player.treasury.matter < matterRequiredForGrowth) return city;
+    if (city.population >= city.housing) {
+      logMessages.push(`${city.name} has stopped growing due to lack of Housing!`);
+      return city;
     }
-    return city;
+
+    logMessages.push(`${city.name} grew to population ${city.population + 1}!`);
+    return { ...city, population: city.population + 1 };
   });
 
   // Plague modifier: -1 population per city
