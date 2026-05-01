@@ -13,7 +13,7 @@
 
 - [ ] [HIGH] **Tech tree scaffold** — Implement a `TechTree` data structure in `packages/logic/src/types.ts` with tech nodes (id, cost, era, prerequisites, eurekaCondition). Add a `researchTech` command + handler. Acceptance: `GameState.researchedTechs` tracks unlocked techs; cost deducted from science yield. (`ADR-001`, `ADR-002`)
 - [ ] [HIGH] **Civic tree scaffold** — Mirror tech tree with `CivicTree` and `adoptCivic` command. Civics unlock policy slots and government tiers. Acceptance: `GameState.adoptedCivics` tracks progress; inspiration triggers parallel eureka system. (`ADR-001`, `ADR-002`)
-- [ ] [NORMAL] **City growth cap system** — Population growth should be gated by housing. Add `housing` field to city entity; `growthSystem.ts` should skip growth when `population >= housing`. Acceptance: cities with full housing do not grow past cap. (`D-007`)
+- [x] [NORMAL] **City growth cap system** — Population growth should be gated by housing. Add `housing` field to city entity; `growthSystem.ts` should skip growth when `population >= housing`. Acceptance: cities with full housing do not grow past cap. (`D-007`, `T-L011`)
 
 ## State & Data Migration
 

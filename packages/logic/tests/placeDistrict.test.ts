@@ -53,6 +53,7 @@ function makeCity(ownerId: string): City {
     name: "TestCity",
     position: "0,0",
     population: 1,
+    housing: 5,
     production_queue: [],
     territory: ["0,0", "1,0", "0,1", "2,0", "3,0"],
     buildings: [],

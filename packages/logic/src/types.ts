@@ -207,6 +207,7 @@ export interface City {
   readonly name: string;
   readonly position: HexId;
   readonly population: number;
+  readonly housing: number;
   readonly production_queue: ProductionQueueItem[];
   readonly territory: HexId[];
   readonly buildings: BuildingId[];

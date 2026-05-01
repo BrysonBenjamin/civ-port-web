@@ -4,17 +4,25 @@ import {
   storage,
   instanceIndex,
   color,
+  dot,
   mix,
   normalWorld,
   positionWorld,
   positionLocal,
+  vec2,
   vec3,
   float,
   add,
+  div,
   mul,
+  sub,
   select,
   equal,
   smoothstep,
+  texture,
+  time,
+  mx_fractal_noise_float,
+  mx_noise_float,
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
 import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT, TILE_BUFFER_STRIDE } from '@civ/math';
@@ -30,6 +38,8 @@ interface TileGridProps {
   showGrid?: boolean;
   grassTexture?: THREE.Texture;
   rockTexture?: THREE.Texture;
+  parchmentTexture?: THREE.Texture;
+  cloudMaskTexture?: THREE.Texture;
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
   onSplatReady?: (uniforms: SplatUniforms) => void;
 }
@@ -42,6 +52,8 @@ export default function TileGrid({
   showGrid = false,
   grassTexture,
   rockTexture,
+  parchmentTexture,
+  cloudMaskTexture,
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -55,32 +67,249 @@ export default function TileGrid({
       const tileChunkCount = count * (TILE_BUFFER_STRIDE / 3);
       // Each tile is packed as [q, r, terrainType] + [elevation, featureType, visibility].
       const tileData = storage(bufferAttr, 'vec3', tileChunkCount).element(add(instanceIndex, instanceIndex));
+      const tileMetadata = storage(bufferAttr, 'vec3', tileChunkCount).element(
+        add(add(instanceIndex, instanceIndex), 1),
+      );
       const qNode = tileData.x;
       const rNode = tileData.y;
       const typeIdNode = tileData.z;
+      const elevationNode = tileMetadata.x;
+      const featureTypeNode = tileMetadata.y;
+      const visibilityNode = tileMetadata.z;
 
       const radius = float(HexConstants.SIZE);
-      const sqrt3  = float(Math.sqrt(3));
-      const px     = mul(radius, mul(float(1.5), qNode));
+      const sqrt3 = float(Math.sqrt(3));
+      const px = mul(radius, mul(float(1.5), qNode));
       const pzTerm = add(rNode, mul(qNode, float(0.5)));
-      const pz     = mul(mul(radius, sqrt3), pzTerm);
+      const pz = mul(mul(radius, sqrt3), pzTerm);
 
       const finalPosition = add(positionLocal, vec3(px, float(0.0), pz));
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
       const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
+      const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
+      const topSurfaceBlend = smoothstep(float(0.72), float(0.97), normalWorld.y);
+      const isPlains = equal(typeIdNode, float(1.0)) as any;
+      const isGrassland = equal(typeIdNode, float(2.0)) as any;
+      const isTundra = equal(typeIdNode, float(3.0)) as any;
+      const isDesert = equal(typeIdNode, float(4.0)) as any;
+      const isOcean = equal(typeIdNode, float(5.0)) as any;
+      const isSnow = equal(typeIdNode, float(6.0)) as any;
+      const isMarsh = equal(featureTypeNode, float(4.0)) as any;
+      const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
+      const parchmentTint = vec3(float(0.843), float(0.769), float(0.627));
+      const parchmentFallbackColor = vec3(float(0.788), float(0.694), float(0.545));
+      const oceanHighlightColor = vec3(float(0.659), float(0.863), float(0.910));
+      const dirtPatchTint = vec3(float(0.64), float(0.54), float(0.29));
+      const marshTint = vec3(float(0.37), float(0.4), float(0.25));
+      const duneTint = vec3(float(0.71), float(0.55), float(0.28));
+
+      const parchmentUV = div(positionWorld.xz, float(20.0));
+      const cloudUV = div(positionWorld.xz, float(14.0));
+
+      const parchmentColorNode = parchmentTexture
+        ? mix(
+          vec3(texture(parchmentTexture, parchmentUV) as any),
+          parchmentTint,
+          float(0.22),
+        )
+        : parchmentFallbackColor;
+
+      const cloudNoiseNode = cloudMaskTexture
+        ? mix(
+          texture(cloudMaskTexture, cloudUV).r,
+          texture(cloudMaskTexture, add(mul(cloudUV, float(1.73)), vec2(float(0.23), float(0.61)))).r,
+          float(0.42),
+        )
+        : float(0.62);
+
+      const biomeMacroCoord = vec3(
+        div(positionWorld.x, float(6.2)),
+        add(float(0.27), mul(elevationNode, float(0.82))),
+        div(positionWorld.z, float(6.2)),
+      );
+      const biomeDetailCoord = vec3(
+        div(positionWorld.x, float(2.2)),
+        add(float(1.14), mul(elevationNode, float(1.55))),
+        div(positionWorld.z, float(2.2)),
+      );
+      const duneCoord = vec3(
+        div(positionWorld.x, float(9.0)),
+        add(float(2.08), mul(elevationNode, float(0.36))),
+        div(positionWorld.z, float(5.1)),
+      );
+      const marshCoord = vec3(
+        div(positionWorld.x, float(3.1)),
+        add(float(4.22), mul(elevationNode, float(0.92))),
+        div(positionWorld.z, float(3.1)),
+      );
+      const staticWaterCoord = vec3(
+        div(positionWorld.x, float(5.2)),
+        add(float(0.41), mul(elevationNode, float(0.18))),
+        div(positionWorld.z, float(5.2)),
+      );
+      const animatedWaterCoord = vec3(
+        add(div(positionWorld.x, float(5.2)), mul(time, float(0.05))),
+        add(mul(time, float(0.12)), float(0.41)),
+        add(div(positionWorld.z, float(5.2)), mul(time, float(-0.036))),
+      );
+      const staticWaterRippleCoord = vec3(
+        div(positionWorld.x, float(2.05)),
+        float(1.73),
+        div(positionWorld.z, float(2.05)),
+      );
+      const animatedWaterRippleCoord = vec3(
+        add(div(positionWorld.x, float(2.05)), mul(time, float(0.14))),
+        add(mul(time, float(0.18)), float(1.73)),
+        add(div(positionWorld.z, float(2.05)), mul(time, float(-0.11))),
+      );
+
+      const macroNoise = mx_fractal_noise_float(biomeMacroCoord, 4, 2.05, 0.54, 1.0);
+      const detailNoise = mx_fractal_noise_float(biomeDetailCoord, 5, 2.4, 0.5, 1.0);
+      const duneNoise = mx_fractal_noise_float(duneCoord, 4, 2.2, 0.5, 1.0);
+      const marshNoise = mx_fractal_noise_float(marshCoord, 4, 2.1, 0.56, 1.0);
+      const staticWaterNoise = mx_fractal_noise_float(staticWaterCoord, 4, 2.0, 0.55, 1.0);
+      const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
+      const staticWaterRipple = mx_noise_float(staticWaterRippleCoord, float(1.0), float(0.0));
+      const animatedWaterRipple = mx_noise_float(animatedWaterRippleCoord, float(1.0), float(0.0));
+
+      const plainsColor = color(terrainPalette.terrain.plains);
+      const grasslandColor = color(terrainPalette.terrain.grassland);
+      const tundraColor = color(terrainPalette.terrain.tundra);
+      const desertColor = color(terrainPalette.terrain.desert);
+      const oceanColor = color(terrainPalette.terrain.ocean);
+      const snowColor = color(terrainPalette.terrain.snow);
+
+      const resolveSurfaceColors = (baseColorNode: unknown) => {
+        const baseColorVec = vec3(baseColorNode as any);
+        const baseLuma = dot(baseColorVec, lumaWeights);
+        const brightnessMask = mix(float(0.78), float(1.08), baseLuma);
+
+        const plainsBase = mul(vec3(plainsColor as any), brightnessMask);
+        const grasslandBase = mul(vec3(grasslandColor as any), brightnessMask);
+        const tundraBase = mul(vec3(tundraColor as any), brightnessMask);
+        const desertBase = mul(vec3(desertColor as any), brightnessMask);
+        const snowBase = mul(vec3(snowColor as any), mix(float(0.92), float(1.05), baseLuma));
+
+        const plainsSurfaceColor = mix(
+          mul(plainsBase, mix(float(0.9), float(1.07), macroNoise)),
+          mix(plainsBase, dirtPatchTint, float(0.18)),
+          smoothstep(float(0.38), float(0.74), detailNoise),
+        );
+        const grasslandSurfaceColor = mix(
+          mul(grasslandBase, mix(float(0.86), float(1.12), macroNoise)),
+          mix(grasslandBase, dirtPatchTint, float(0.2)),
+          smoothstep(float(0.32), float(0.68), detailNoise),
+        );
+        const tundraSurfaceColor = mul(tundraBase, mix(float(0.92), float(1.06), macroNoise));
+        const desertSurfaceColor = mix(
+          mix(desertBase, duneTint, float(0.28)),
+          mul(desertBase, mix(float(0.88), float(1.14), duneNoise)),
+          smoothstep(float(0.28), float(0.82), duneNoise),
+        );
+        const snowSurfaceColor = mul(snowBase, mix(float(0.95), float(1.04), macroNoise));
+
+        const landSurfaceColor = select(isPlains, plainsSurfaceColor,
+          select(isGrassland, grasslandSurfaceColor,
+          select(isDesert, desertSurfaceColor,
+          select(isTundra, tundraSurfaceColor,
+          select(isSnow, snowSurfaceColor, plainsSurfaceColor)))));
+
+        const marshSurfaceColor = mix(
+          mul(landSurfaceColor, mix(float(0.6), float(0.84), marshNoise)),
+          marshTint,
+          smoothstep(float(0.24), float(0.72), marshNoise),
+        );
+
+        const staticWaterSurfaceColor = mix(
+          mul(vec3(oceanColor as any), mix(float(0.82), float(1.05), staticWaterNoise)),
+          oceanHighlightColor,
+          mul(smoothstep(float(0.44), float(0.82), staticWaterRipple), float(0.2)),
+        );
+        const animatedWaterSurfaceColor = mix(
+          mul(vec3(oceanColor as any), mix(float(0.78), float(1.12), animatedWaterNoise)),
+          oceanHighlightColor,
+          mul(smoothstep(float(0.36), float(0.88), animatedWaterRipple), float(0.34)),
+        );
+
+        const styledLandColor = mix(
+          baseColorVec,
+          select(isMarsh, marshSurfaceColor, landSurfaceColor),
+          topSurfaceBlend,
+        );
+
+        return {
+          fogReferenceColorNode: select(isOcean, staticWaterSurfaceColor, styledLandColor),
+          visibleColorNode: select(isOcean, animatedWaterSurfaceColor, styledLandColor),
+        };
+      };
+
+      const applyVisibilityToColor = (
+        visibleColorNode: unknown,
+        fogReferenceColorNode: unknown = visibleColorNode,
+      ) => {
+        const fogColorVec = vec3(fogReferenceColorNode as any);
+        const visibleColorVec = vec3(visibleColorNode as any);
+        const grayscaleValue = dot(fogColorVec, lumaWeights);
+        const foggedColor = mul(
+          mix(vec3(grayscaleValue), vec3(float(0.6), float(0.4), float(0.2)), float(0.72)),
+          float(0.72),
+        );
+        const fogThreshold = mix(float(0.58), float(1.02), cloudNoiseNode);
+        const parchmentToFogBlend = smoothstep(
+          sub(fogThreshold, float(0.12)),
+          add(fogThreshold, float(0.12)),
+          visibilityNode,
+        );
+        const parchmentToFogColor = mix(parchmentColorNode, foggedColor, parchmentToFogBlend);
+        const visibleBlend = smoothstep(float(1.15), float(1.85), visibilityNode);
+
+        return mix(parchmentToFogColor, visibleColorVec, visibleBlend);
+      };
+
+      const visibleWaterRoughness = mix(float(0.06), float(0.16), animatedWaterRipple);
+      const fogWaterRoughness = mix(float(0.08), float(0.18), staticWaterRipple);
+      const waterRoughnessNode = select(isVisibleTile, visibleWaterRoughness, fogWaterRoughness);
+      const landRoughnessNode = select(isSnow, float(0.62),
+        select(isTundra, float(0.72),
+        select(isDesert, float(0.78),
+        select(isGrassland, float(0.82),
+        select(isPlains, float(0.86), float(0.88))))));
+      const marshRoughnessNode = mix(float(0.34), float(0.52), marshNoise);
+      const roughnessNode = select(
+        isOcean,
+        waterRoughnessNode,
+        select(isMarsh, marshRoughnessNode, landRoughnessNode),
+      ) as any;
+
+      const visibleWaterMetalness = mix(float(0.68), float(0.84), animatedWaterNoise);
+      const fogWaterMetalness = mix(float(0.62), float(0.78), staticWaterNoise);
+      const waterMetalnessNode = select(isVisibleTile, visibleWaterMetalness, fogWaterMetalness);
+      const metalnessNode = select(
+        isOcean,
+        waterMetalnessNode,
+        select(isMarsh, float(0.08), float(0.02)),
+      ) as any;
 
       // ── Splat path: real grass/rock textures blended by slope ────────────
       if (grassTexture && rockTexture) {
         const { material: mat, uniforms } = createSplatMaterial({ grassTexture, rockTexture });
-        mat.flatShading  = false;
-        mat.wireframe    = showGrid;
+        const surfaceColors = resolveSurfaceColors(vec3(mat.colorNode as any));
+        const resolvedColorNode = debugView === 'normalWorld'
+          ? normalDebugColor
+          : debugView === 'positionWorld'
+            ? positionDebugColor
+            : surfaceColors.visibleColorNode;
+        const fogReferenceNode = debugView === 'terrain'
+          ? surfaceColors.fogReferenceColorNode
+          : resolvedColorNode;
+
+        mat.flatShading = false;
+        mat.wireframe = showGrid;
         mat.positionNode = finalPosition;
-        mat.aoNode       = float(1.0) as any;
-        if (debugView === 'normalWorld') {
-          mat.colorNode = normalDebugColor as any;
-        } else if (debugView === 'positionWorld') {
-          mat.colorNode = positionDebugColor as any;
-        }
+        mat.colorNode = applyVisibilityToColor(resolvedColorNode, fogReferenceNode) as any;
+        mat.roughnessNode = roughnessNode;
+        mat.metalnessNode = metalnessNode;
+        mat.aoNode = float(1.0) as any;
         if (onSplatReady) onSplatReady(uniforms);
         return mat;
       }
@@ -114,24 +343,31 @@ export default function TileGrid({
       const metalnessNode = select(isOcean, float(0.35),
         select(isCoast, float(0.28), float(0.02))) as any;
 
-      const cliffColor   = mix(color(terrainPalette.cliffShadow), color(terrainPalette.cliffBase),
-                               smoothstep(float(-0.05), float(0.72), normalWorld.y));
-      const terrainColor = mix(cliffColor, vec3(biomeColor as any),
-                               smoothstep(float(0.72), float(0.97), normalWorld.y));
+      const cliffColor = mix(
+        color(terrainPalette.cliffShadow),
+        color(terrainPalette.cliffBase),
+        smoothstep(float(-0.05), float(0.72), normalWorld.y),
+      );
+      const terrainColor = mix(cliffColor, vec3(biomeColor as any), topSurfaceBlend);
+      const surfaceColors = resolveSurfaceColors(terrainColor);
       const resolvedColorNode = debugView === 'normalWorld'
         ? normalDebugColor
         : debugView === 'positionWorld'
           ? positionDebugColor
-          : terrainColor;
+          : surfaceColors.visibleColorNode;
+      const fogReferenceNode = debugView === 'terrain'
+        ? surfaceColors.fogReferenceColorNode
+        : resolvedColorNode;
+      const visibleColorNode = applyVisibilityToColor(resolvedColorNode, fogReferenceNode);
 
       const mat = new THREE.MeshStandardNodeMaterial();
-      mat.flatShading    = false;
-      mat.wireframe      = showGrid;
-      mat.positionNode   = finalPosition;
-      mat.colorNode      = resolvedColorNode as any;
-      mat.roughnessNode  = roughnessNode;
-      mat.metalnessNode  = metalnessNode;
-      mat.aoNode         = float(1.0);
+      mat.flatShading = false;
+      mat.wireframe = showGrid;
+      mat.positionNode = finalPosition;
+      mat.colorNode = visibleColorNode as any;
+      mat.roughnessNode = roughnessNode;
+      mat.metalnessNode = metalnessNode;
+      mat.aoNode = float(1.0);
 
       return mat;
     } catch (e: any) {
@@ -139,7 +375,18 @@ export default function TileGrid({
       document.body.innerHTML = `<h1 style="color:red;z-index:9999;position:absolute;">${e.message}<br/>${e.stack}</h1>`;
       return new THREE.MeshBasicMaterial({ color: 'red' });
     }
-  }, [bufferAttr, count, debugView, grassTexture, rockTexture, showGrid, terrainPalette, onSplatReady]);
+  }, [
+    bufferAttr,
+    cloudMaskTexture,
+    count,
+    debugView,
+    grassTexture,
+    onSplatReady,
+    parchmentTexture,
+    rockTexture,
+    showGrid,
+    terrainPalette,
+  ]);
 
   return (
     <instancedMesh

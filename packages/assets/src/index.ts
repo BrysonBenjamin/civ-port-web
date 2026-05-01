@@ -17,6 +17,8 @@ export const AssetManifest = {
   },
   textures: {
     NOISE: "/assets/textures/noise.png",
+    INK_CLOUD_MASK: "/assets/textures/noise.png",
+    PARCHMENT_BASE: "/assets/textures/parchment-base.png",
   }
 };
 

@@ -130,22 +130,72 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Reasoning:** ADR-005 already exposed feature metadata in the tile buffer, so the missing piece was an engine-side rendering path that could consume wildly different source GLB scales without abandoning the display-only engine boundary or introducing custom GLSL outside ADR-006.
 **Debt introduced (if any):** None.
 
-### [2026-04-30] T-L101 — Shared Terrain / Resource / Improvement Taxonomy
-**Decision:** Promoted terrain, feature, resource, and improvement taxonomy into `@civ/types`, standardized `Tile.improvement` on the rich shared object shape, and added optional `tile.resource` plus shared helpers like `isWaterTerrain()`.
-**Reasoning:** Follow-on harvest, placement, resource, and renderer tasks were all blocked by the thin shared tile contract diverging from the richer logic-local tile shape; moving the taxonomy to the shared package gives logic, protocol, math, portal, and engine one compile-time source of truth without breaking the display-only engine boundary.
+### [2026-04-29] T-E019 — Unit Instanced Rendering
+**Decision:** Replaced per-unit mesh rendering in `UnitManager.tsx` with bucketed `instancedMesh` rendering driven by manager-owned matrix interpolation.
+**Reasoning:** Grouping by `type_id` preserves the engine's TSL material path while moving movement updates onto GPU instance matrices, which cuts draw-call overhead without violating ADR-006 or ADR-007.
 **Debt introduced (if any):** None.
 
-### [2026-04-30] T-L103 — Shared Improvement Placement Validator
-**Decision:** Centralized improvement geography checks in `utils/improvementValidation.ts` and routed both `BUILD_IMPROVEMENT` and `IMPROVE_TILE` through the same validator.
-**Reasoning:** The old action-specific validation let the improvement taxonomy expand faster than the placement rules, which would have produced inconsistent gameplay semantics between the builder path and the direct improvement path; one shared validator keeps the rules explicit, testable, and synchronized.
+### [2026-04-29] T-E020 — Fog of War Shader Layer
+**Decision:** Wired `TileGrid.tsx` to read the tail `vec3` buffer chunk and apply fog-of-war darkening/desaturation inside the existing TSL color pipeline.
+**Reasoning:** Consuming visibility directly from the ADR-005 tile buffer keeps fog-of-war on the real terrain material path and stays within ADR-006's TSL-only renderer constraint instead of introducing a parallel shader stack.
 **Debt introduced (if any):** None.
 
-### [2026-04-30] T-L102 — Harvest Actions Routed Through Real Economy State
-**Decision:** Implemented dedicated `HARVEST_FEATURE` and `HARVEST_RESOURCE` actions that consume builder charges, clear tile state immutably, and award deterministic burst yields to the owning player's treasury.
-**Reasoning:** The original task brief assumed a city stockpile model that does not exist in this codebase; routing harvest rewards through the real player treasury keeps the mechanic shippable now, preserves ADR-001 purity rules, and avoids inventing a phantom economy layer that later tasks would need to unwind.
+### [2026-04-29] T-L011 — City Growth Cap System
+**Decision:** Added `housing` to `City`, seeded new cities with starting housing, and short-circuited `runGrowthSystem` when `population >= housing`.
+**Reasoning:** Enforcing the cap in the existing end-turn system keeps growth deterministic and immutable under ADR-001 while making city founding the single place that seeds the new data field.
 **Debt introduced (if any):** None.
 
-### [2026-04-30] T-L105 — Strategic Extraction Bound to Tile Resource State
-**Decision:** Reworked `runResourceSystem()` so strategic generation depends on both the tile's shared `resource` value and a compatible built improvement, with per-resource extraction rates for the wider strategic roster.
-**Reasoning:** The previous logic treated improvement type alone as a proxy for extraction, which could not scale to shared resource taxonomy, sea oil, or future strategic additions without special-case drift. Binding extraction to explicit tile resource state keeps the system honest and lets new strategic resources plug into one table-driven path.
+### [2026-04-29] T-E021 — Component Sandbox Scenario Registry
+**Decision:** Replaced the legacy Sandbox scene-builder registry with a component registry plus a sandbox-only scenario context and helper layer.
+**Reasoning:** Adapting the scenario-wrapper pattern to the existing `EngineViewport` shell preserves ADR-003's environment split and ADR-007's shared scene setup without forcing a renderer rewrite just to host isolated sandboxes.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E022 — Leva Sandbox Scenario Menu
+**Decision:** Rebuilt `SandboxRoot.tsx` around a Leva-driven scenario selector, a shared event-log overlay, and a unified local message-dispatch path.
+**Reasoning:** Moving scenario switching and observability to a small environment shell keeps sandbox tooling outside production while staying within ADR-003's IPC boundary and ADR-006's shared renderer model.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E023 — FogOfWarScenario Wrapper
+**Decision:** Added a dedicated fog-of-war sandbox wrapper with scenario-local visibility controls that feed the live terrain material stack.
+**Reasoning:** Exercising all three ADR-005 visibility bands through the existing TSL terrain pipeline is the safest way to validate shader behavior while remaining inside ADR-006's no-GLSL constraint.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E024 — UnitStressScenario Wrapper
+**Decision:** Added a dedicated unit stress wrapper that drives deterministic high-count movement through repeated scene snapshots rather than adding sandbox-only switches to `UnitManager`.
+**Reasoning:** Keeping motion updates on the same axial snapshot path used elsewhere respects ADR-007's coordinate rules and validates the ADR-006 instanced-rendering path without leaking test-only props into reusable engine components.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-X005 — HousingCapScenario Integration
+**Decision:** Implemented the housing-cap sandbox by projecting deterministic `@civ/logic` state into `EngineSceneData` and replaying it through the existing shared snapshot flow.
+**Reasoning:** Reusing the current IPC-shaped snapshot boundary preserves ADR-003's display-only engine contract while still letting ADR-001 growth logic and ADR-005 visibility metadata meet in one focused integration sandbox.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E025 — Cartographic Parchment Asset Pipeline
+**Decision:** Generated seamless parchment and cloud-mask textures locally, added them to the shared asset manifest, and created a reusable repeat-wrapped texture loader seam under `visuals/factory`.
+**Reasoning:** Feeding cartographic textures through a shared loader keeps ADR-006's material work grounded in real engine assets while aligning the unexplored-map treatment with ADR-005's existing tile-buffer visibility contract.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E026 — Parchment Visibility Shader
+**Decision:** Replaced unexplored-tile darkening with a world-space parchment projection, moved fogged tiles to a sepia stale-intel treatment, and adapted clutter rendering so feature meshes respect the same visibility states.
+**Reasoning:** Treating `visibility = 0/1/2` as materially different render states makes ADR-005's numeric visibility bands legible in the live engine while staying inside ADR-006's TSL-only renderer model and ADR-007's shared world-space projection rules.
+**Debt introduced (if any):** None.
+
+### [2026-04-29] T-E027 — Procedural Ink Border Transition
+**Decision:** Replaced the hardest parchment/fog cut lines with a world-space `smoothstep` blend displaced by the shared cloud-mask texture.
+**Reasoning:** A noisy reveal edge communicates cartographic discovery more convincingly than tile-clean boundaries and can be layered on the existing ADR-005 visibility states without introducing a separate shader path outside ADR-006.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-E028 — Single Tile Biome Inspector
+**Decision:** Added a dedicated `BiomeInspectorScenario` and extended the sandbox-only scenario context with a small viewport-preset seam so a scenario can request its own close camera framing.
+**Reasoning:** The existing sandbox contract only streamed `EngineSceneData`, which was enough for content but not for camera ownership. A tiny sandbox-only viewport preset preserves ADR-003's production boundary and ADR-006's shared renderer shell while giving technical artists a real single-tile inspection loop.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-E029 — Animated Water Pipeline
+**Decision:** Implemented ocean animation directly in `TileGrid.tsx` with TSL `time` plus MaterialX noise helpers, and split visible-water shading from the fog reference branch so fogged water stays visually static.
+**Reasoning:** This checkout's `three@0.184.0` exposes `time` and `mx_*` noise nodes but not `timerLocal`, so using the shipped time node was the safest standards-compliant way to stay inside ADR-006 while still honoring the “freeze stale intel” requirement for fogged water.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-E030 — Procedural Land Biome Variation
+**Decision:** Layered plains, grassland, desert, and marsh variation into a shared world-space terrain-color resolver that sits above both the splat path and the palette fallback path.
+**Reasoning:** Applying biome variation after the base source color is resolved lets one TSL graph serve both textured and fallback terrain without reintroducing per-path visual drift, while world-space sampling keeps the breakup continuous across ADR-007's hex layout.
 **Debt introduced (if any):** None.

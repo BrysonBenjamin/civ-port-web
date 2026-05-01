@@ -80,6 +80,7 @@ function makeCity(territory: string[] = ["0,0"]): City {
     name:             "TestCity",
     position:         "0,0",
     population:       1,
+    housing:          5,
     production_queue: [],
     territory,
     buildings:        [],

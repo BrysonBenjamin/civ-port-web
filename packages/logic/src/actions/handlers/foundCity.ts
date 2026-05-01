@@ -7,6 +7,8 @@
 
 import type { GameAction, FoundCityCommand, City, District, HexId } from "../../types";
 import { getActivePlayer, isWaterTerrain } from "../../types";
+import { getActivePlayer, slotKey } from "../../types";
+import { STARTING_CITY_HOUSING } from "../../constants";
 import { HexMath } from "../../utils";
 
 let cityCounter = 0;
@@ -52,6 +54,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
       owner_id: unit.owner_id,
       position: unit.position,
       population: 1,
+      housing: STARTING_CITY_HOUSING,
       production_queue: [],
       territory,
       buildings: [],
@@ -67,6 +70,16 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
 
     const updatedUnits = state.units.filter((_, i) => i !== unitIdx);
     const updatedMap = { ...state.map };
+    const layerKey = slotKey(unit.unit_layer);
+    const originSlots = state.unitSlots[unit.position] ?? {};
+    const { [layerKey]: _vacated, ...remainingOriginSlots } = originSlots;
+    const updatedUnitSlots = { ...state.unitSlots };
+
+    if (Object.keys(remainingOriginSlots).length === 0) {
+      delete updatedUnitSlots[unit.position];
+    } else {
+      updatedUnitSlots[unit.position] = remainingOriginSlots;
+    }
 
     updatedMap[unit.position] = {
       ...updatedMap[unit.position],
@@ -88,6 +101,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
       cities: [...state.cities, newCity],
       districts: [...state.districts, cityCenterDistrict],
       map: updatedMap,
+      unitSlots: updatedUnitSlots,
       log: [
         ...state.log,
         `City "${params.city_name}" founded at (${coord.q}, ${coord.r}) with ${territory.length} territory tiles.`,

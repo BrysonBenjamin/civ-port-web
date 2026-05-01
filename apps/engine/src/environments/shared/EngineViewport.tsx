@@ -17,6 +17,7 @@ import { SplineManager } from '../../terrain/SplineManager';
 import { UnitManager } from '../../entities/UnitManager';
 import { InputManager } from '../../systems/InputManager';
 import { computeWorldBounds, type WorldBounds } from '../../constants';
+import { useCartographicTextureAssets } from '../../visuals/factory/AssetLoader';
 import {
   DEFAULT_TONE_MAPPING_EXPOSURE,
   createConfiguredWebGPURenderer,
@@ -374,6 +375,7 @@ interface EngineViewportProps {
   };
   tileDebugView?: TileGridDebugView;
   canvasOverlay?: ReactNode;
+  children?: ReactNode;
 }
 
 export default function EngineViewport({
@@ -385,6 +387,7 @@ export default function EngineViewport({
   splatThresholds,
   tileDebugView = 'terrain',
   canvasOverlay,
+  children,
 }: EngineViewportProps) {
   const initialParams = useMemo(
     () => (
@@ -436,6 +439,7 @@ export default function EngineViewport({
     ),
     [sceneData],
   );
+  const { parchmentTexture, inkCloudMaskTexture } = useCartographicTextureAssets();
   const rendererRef = useRef<WebGPURenderer | null>(null);
   const splatUniformsRef = useRef<SplatUniforms | null>(null);
 
@@ -469,7 +473,7 @@ export default function EngineViewport({
     : fallbackCameraTarget;
 
   return (
-    <div style={{ width: '100vw', height: '100vh', background }}>
+    <div style={{ position: 'relative', width: '100vw', height: '100vh', background }}>
       {showLightDebug && (
         <LightDebugPanel
           azimuth={lightAzimuth}
@@ -516,6 +520,8 @@ export default function EngineViewport({
             showGrid={showTerrainGrid}
             grassTexture={GRASS_TEXTURE}
             rockTexture={ROCK_TEXTURE}
+            parchmentTexture={parchmentTexture ?? undefined}
+            cloudMaskTexture={inkCloudMaskTexture ?? undefined}
             onSplatReady={(uniforms) => {
               splatUniformsRef.current = uniforms;
               if (splatThresholds) {
@@ -548,9 +554,10 @@ export default function EngineViewport({
           />
         )}
 
-        {canvasOverlay}
         <OrbitControls makeDefault target={cameraTarget} />
       </Canvas>
+      {canvasOverlay}
+      {children}
     </div>
   );
 }

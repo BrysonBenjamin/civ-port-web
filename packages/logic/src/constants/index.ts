@@ -63,6 +63,8 @@ export const GROWTH_MATTER_THRESHOLD_MULTIPLIER = 10;
 export const POPULATION_MATTER_CONSUMPTION      = 1;
 /** data produced per city per population point */
 export const CITY_DATA_PER_POPULATION           = 1;
+/** baseline housing granted to newly founded cities until buildings/districts raise it */
+export const STARTING_CITY_HOUSING              = 5;
 
 // ─── Builder Units ────────────────────────────────────────────────────────────
 
