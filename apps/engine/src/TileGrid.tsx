@@ -90,6 +90,7 @@ export default function TileGrid({
       const grasslandColor = color(terrainPalette.terrain.grassland);
       const tundraColor   = color(terrainPalette.terrain.tundra);
       const desertColor   = color(terrainPalette.terrain.desert);
+      const coastColor    = color(terrainPalette.terrain.coast);
       const oceanColor    = color(terrainPalette.terrain.ocean);
       const snowColor     = color(terrainPalette.terrain.snow);
 
@@ -98,16 +99,20 @@ export default function TileGrid({
         select(equal(typeIdNode, float(3.0)), tundraColor,
         select(equal(typeIdNode, float(4.0)), desertColor,
         select(equal(typeIdNode, float(5.0)), oceanColor,
-        select(equal(typeIdNode, float(6.0)), snowColor, oceanColor))))));
+        select(equal(typeIdNode, float(6.0)), snowColor,
+        select(equal(typeIdNode, float(7.0)), coastColor, oceanColor)))))));
 
       const isOcean  = equal(typeIdNode, float(5.0)) as any;
+      const isCoast  = equal(typeIdNode, float(7.0)) as any;
       const isSnow   = equal(typeIdNode, float(6.0)) as any;
       const isTundra = equal(typeIdNode, float(3.0)) as any;
 
       const roughnessNode = select(isOcean, float(0.2),
+        select(isCoast, float(0.28),
         select(isSnow, float(0.62),
-        select(isTundra, float(0.72), float(0.9)))) as any;
-      const metalnessNode = select(isOcean, float(0.35), float(0.02)) as any;
+        select(isTundra, float(0.72), float(0.9))))) as any;
+      const metalnessNode = select(isOcean, float(0.35),
+        select(isCoast, float(0.28), float(0.02))) as any;
 
       const cliffColor   = mix(color(terrainPalette.cliffShadow), color(terrainPalette.cliffBase),
                                smoothstep(float(-0.05), float(0.72), normalWorld.y));

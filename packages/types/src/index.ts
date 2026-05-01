@@ -1,7 +1,216 @@
 export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
-export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "ocean" | "snow";
-export type TerrainFeature = "none" | "woods" | "rainforest" | "marsh" | "mountains" | "hills" | "reef" | "geothermal_fissure";
+export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "snow";
+export type TerrainFeature =
+  | "none"
+  | "woods"
+  | "rainforest"
+  | "marsh"
+  | "mountains"
+  | "hills"
+  | "reef"
+  | "geothermal_fissure"
+  | "floodplains"
+  | "ice"
+  | "oasis"
+  | "volcanic_soil";
+
+export const LAND_TERRAIN_TYPES: readonly BaseTerrainType[] = [
+  "plains",
+  "grassland",
+  "tundra",
+  "desert",
+  "snow",
+];
+
+export const WATER_TERRAIN_TYPES: readonly BaseTerrainType[] = [
+  "coast",
+  "ocean",
+];
+
+export function isWaterTerrain(baseTerrain: BaseTerrainType): boolean {
+  return baseTerrain === "coast" || baseTerrain === "ocean";
+}
+
+export function isLandTerrain(baseTerrain: BaseTerrainType): boolean {
+  return !isWaterTerrain(baseTerrain);
+}
+
+export type BonusResourceType =
+  | "bananas"
+  | "cattle"
+  | "copper"
+  | "crabs"
+  | "deer"
+  | "fish"
+  | "maize"
+  | "rice"
+  | "sheep"
+  | "stone"
+  | "wheat";
+
+export type StrategicResourceType =
+  | "horses"
+  | "iron"
+  | "niter"
+  | "coal"
+  | "oil"
+  | "aluminum"
+  | "uranium";
+
+export type LuxuryResourceType =
+  | "citrus"
+  | "cocoa"
+  | "coffee"
+  | "cotton"
+  | "diamonds"
+  | "dyes"
+  | "furs"
+  | "gypsum"
+  | "incense"
+  | "ivory"
+  | "jade"
+  | "marble"
+  | "mercury"
+  | "pearls"
+  | "salt"
+  | "silk"
+  | "silver"
+  | "spices"
+  | "sugar"
+  | "tea"
+  | "tobacco"
+  | "truffles"
+  | "turtles"
+  | "whales"
+  | "wine";
+
+export type ResourceType =
+  | BonusResourceType
+  | StrategicResourceType
+  | LuxuryResourceType;
+
+export type ResourceCategory = "bonus" | "strategic" | "luxury";
+
+export const BONUS_RESOURCE_TYPES: readonly BonusResourceType[] = [
+  "bananas",
+  "cattle",
+  "copper",
+  "crabs",
+  "deer",
+  "fish",
+  "maize",
+  "rice",
+  "sheep",
+  "stone",
+  "wheat",
+];
+
+export const STRATEGIC_RESOURCE_TYPES: readonly StrategicResourceType[] = [
+  "horses",
+  "iron",
+  "niter",
+  "coal",
+  "oil",
+  "aluminum",
+  "uranium",
+];
+
+export const LUXURY_RESOURCE_TYPES: readonly LuxuryResourceType[] = [
+  "citrus",
+  "cocoa",
+  "coffee",
+  "cotton",
+  "diamonds",
+  "dyes",
+  "furs",
+  "gypsum",
+  "incense",
+  "ivory",
+  "jade",
+  "marble",
+  "mercury",
+  "pearls",
+  "salt",
+  "silk",
+  "silver",
+  "spices",
+  "sugar",
+  "tea",
+  "tobacco",
+  "truffles",
+  "turtles",
+  "whales",
+  "wine",
+];
+
+export const RESOURCE_CATEGORY_BY_TYPE: Record<ResourceType, ResourceCategory> = {
+  bananas: "bonus",
+  cattle: "bonus",
+  copper: "bonus",
+  crabs: "bonus",
+  deer: "bonus",
+  fish: "bonus",
+  maize: "bonus",
+  rice: "bonus",
+  sheep: "bonus",
+  stone: "bonus",
+  wheat: "bonus",
+  horses: "strategic",
+  iron: "strategic",
+  niter: "strategic",
+  coal: "strategic",
+  oil: "strategic",
+  aluminum: "strategic",
+  uranium: "strategic",
+  citrus: "luxury",
+  cocoa: "luxury",
+  coffee: "luxury",
+  cotton: "luxury",
+  diamonds: "luxury",
+  dyes: "luxury",
+  furs: "luxury",
+  gypsum: "luxury",
+  incense: "luxury",
+  ivory: "luxury",
+  jade: "luxury",
+  marble: "luxury",
+  mercury: "luxury",
+  pearls: "luxury",
+  salt: "luxury",
+  silk: "luxury",
+  silver: "luxury",
+  spices: "luxury",
+  sugar: "luxury",
+  tea: "luxury",
+  tobacco: "luxury",
+  truffles: "luxury",
+  turtles: "luxury",
+  whales: "luxury",
+  wine: "luxury",
+};
+
+export function getResourceCategory(resource: ResourceType): ResourceCategory {
+  return RESOURCE_CATEGORY_BY_TYPE[resource];
+}
+
+export function isStrategicResource(resource: ResourceType): resource is StrategicResourceType {
+  return RESOURCE_CATEGORY_BY_TYPE[resource] === "strategic";
+}
+
+export type ImprovementType =
+  | "farm"
+  | "mine"
+  | "quarry"
+  | "solar_array"
+  | "data_hub"
+  | "trading_post"
+  | "camp"
+  | "pasture"
+  | "fishing_boats"
+  | "plantation"
+  | "lumber_mill"
+  | "oil_well";
 
 // Unit layer for the slot-based stacking system (ADR-010).
 // One unit per layer per tile — MILITARY blocks MILITARY, not CIVILIAN.
@@ -14,14 +223,24 @@ export interface YieldModifier {
   readonly credits: number;
 }
 
+export interface Improvement {
+  readonly type: ImprovementType;
+  readonly health: number;
+  readonly maxHealth: number;
+  readonly yields: YieldModifier;
+}
+
 export interface Tile {
   readonly hex_id: HexId;
   readonly coord: HexCoordinate;
   readonly baseTerrain: BaseTerrainType;
   readonly feature: TerrainFeature;
+  // Optional for backwards-compatibility while the shared tile contract is
+  // rolled through protocol, logic, and renderer consumers.
+  readonly resource?: ResourceType | null;
   readonly yields: YieldModifier;
   readonly ownerId: string | null;
-  readonly improvement: string | null;
+  readonly improvement: Improvement | null;
   readonly unitIds: string[];
   readonly cityId: string | null;
 }

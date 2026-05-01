@@ -8,8 +8,9 @@
 import type { GameAction, BuildImprovementCommand, Improvement, YieldModifier, ImprovementType } from "../../types";
 import { ZERO_YIELD, getActivePlayer } from "../../types";
 import { dispatch } from "../../events/bus";
+import { validateImprovementPlacement } from "../../utils/improvementValidation";
 
-const IMPROVEMENT_YIELDS: Record<ImprovementType, YieldModifier> = {
+const IMPROVEMENT_YIELDS: Partial<Record<ImprovementType, YieldModifier>> = {
   farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
   mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
   quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
@@ -32,10 +33,11 @@ export const BuildImprovementAction: GameAction<BuildImprovementCommand> = {
       return { valid: false, reason: `Tile is not in your territory.` };
     if (tile.improvement !== null)
       return { valid: false, reason: `Tile already has an improvement.` };
-    if (tile.baseTerrain === "ocean")
-      return { valid: false, reason: `Cannot improve ocean tiles.` };
-    if (tile.feature === "mountains")
-      return { valid: false, reason: `Cannot improve mountain tiles.` };
+
+    const placementError = validateImprovementPlacement(tile, params.improvement_type);
+    if (placementError) {
+      return { valid: false, reason: placementError };
+    }
 
     return { valid: true };
   },

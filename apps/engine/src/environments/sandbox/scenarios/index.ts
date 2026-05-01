@@ -5,6 +5,7 @@ import type {
   Unit,
   UnitLayer,
 } from '@civ/types';
+import { isWaterTerrain } from '@civ/types';
 import type { EngineTileSnapshot } from '@civ/protocol';
 
 const ZERO_YIELDS = {
@@ -39,6 +40,7 @@ function createTileSnapshot(
     yields: ZERO_YIELDS,
     ownerId: null,
     improvement: null,
+    resource: null,
     unitIds: [],
     cityId: null,
     visibility,
@@ -145,8 +147,10 @@ function buildLargeIslandScenario(): EngineSceneData {
       ringNoise * 0.3;
 
     const baseTerrain: BaseTerrainType =
-      landMask < -0.08
+      landMask < -0.12
         ? 'ocean'
+        : landMask < -0.02
+          ? 'coast'
         : landMask > 0.62
           ? 'grassland'
           : landMask > 0.18
@@ -154,7 +158,7 @@ function buildLargeIslandScenario(): EngineSceneData {
             : 'desert';
 
     const feature: TerrainFeature =
-      baseTerrain === 'ocean'
+      isWaterTerrain(baseTerrain)
         ? 'none'
         : ridgeSignal > 0.92 && landMask > 0.12
           ? 'mountains'
@@ -171,7 +175,7 @@ function buildLargeIslandScenario(): EngineSceneData {
       baseTerrain,
       feature,
       visibility,
-      elevation: baseTerrain === 'ocean'
+      elevation: isWaterTerrain(baseTerrain)
         ? 0.02
         : clampVisibility(0.25 + landMask * 0.28),
     });

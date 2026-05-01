@@ -63,12 +63,26 @@ function makeTile(hexId: string, extras: Partial<Tile> = {}): Tile {
     coord:       { q: 0, r: 0 },
     baseTerrain: "plains",
     feature:     "none",
+    resource:    null,
     yields:      { matter: 2, energy: 0, data: 0, credits: 0 },
     ownerId:     "p1",
     improvement: null,
     unitIds:     [],
     cityId:      null,
     ...extras,
+  };
+}
+
+function makeStrategicTile(
+  hexId: string,
+  resource: Tile["resource"],
+  improvement: NonNullable<Tile["improvement"]>,
+  extras: Partial<Tile> = {},
+): Tile {
+  return {
+    ...makeTile(hexId, extras),
+    resource,
+    improvement,
   };
 }
 
@@ -126,7 +140,10 @@ function makeSwordsman(id = "sword-1", owner = "p1"): Unit {
   };
 }
 
-function makeBaseState(playerExtras: Partial<Player> = {}): GameState {
+function makeBaseState(
+  playerExtras: Partial<Player> = {},
+  tileExtras: Partial<Tile> = {},
+): GameState {
   const builder = makeBuilder();
   const slots: Record<string, UnitSlots> = { "1,1": { civilian: "builder-1" } };
 
@@ -137,7 +154,7 @@ function makeBaseState(playerExtras: Partial<Player> = {}): GameState {
     players:           [makePlayer(playerExtras)],
     map: {
       "0,0": makeTile("0,0", { ownerId: "p1" }),
-      "1,1": makeTile("1,1", { ownerId: "p1", unitIds: ["builder-1"] }),
+      "1,1": makeTile("1,1", { ownerId: "p1", unitIds: ["builder-1"], ...tileExtras }),
       "2,2": makeTile("2,2", { ownerId: "p1" }),
     },
     units:           [builder],
@@ -219,19 +236,24 @@ describe("IMPROVE_TILE validation", () => {
   });
 
   it("rejects mine on ocean tile", () => {
-    const state = makeBaseState();
-    const s = {
-      ...state,
-      map: { ...state.map, "1,1": { ...state.map["1,1"], baseTerrain: "ocean" as const } },
-    };
-    const r = ImproveTileAction.validate(s, {
+    const state = makeBaseState({}, { baseTerrain: "ocean" });
+    const r = ImproveTileAction.validate(state, {
       type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "mine",
     });
     expect(r.valid).toBe(false);
   });
 
+  it("rejects farm on hills", () => {
+    const state = makeBaseState({}, { feature: "hills" });
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "farm",
+    });
+    expect(r.valid).toBe(false);
+    expect((r as { valid: false; reason: string }).reason).toMatch(/flat plains\/grassland/i);
+  });
+
   it("rejects mine without MINING tech", () => {
-    const state = makeBaseState({ techUnlocks: {} });
+    const state = makeBaseState({ techUnlocks: {} }, { feature: "hills" });
     const r = ImproveTileAction.validate(state, {
       type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "mine",
     });
@@ -240,10 +262,13 @@ describe("IMPROVE_TILE validation", () => {
   });
 
   it("accepts mine when MINING is in scienceProgress.unlockedNodes", () => {
-    const state = makeBaseState({
-      techUnlocks: {},
-      scienceProgress: { unlockedNodes: ["MINING"], activeResearch: null, accumulatedProgress: {} },
-    });
+    const state = makeBaseState(
+      {
+        techUnlocks: {},
+        scienceProgress: { unlockedNodes: ["MINING"], activeResearch: null, accumulatedProgress: {} },
+      },
+      { feature: "hills" },
+    );
     const r = ImproveTileAction.validate(state, {
       type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "mine",
     });
@@ -254,6 +279,76 @@ describe("IMPROVE_TILE validation", () => {
     const state = makeBaseState({ techUnlocks: {} });
     const r = ImproveTileAction.validate(state, {
       type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "farm",
+    });
+    expect(r.valid).toBe(true);
+  });
+
+  it("accepts farm on a farm-compatible resource even off plains/grassland", () => {
+    const state = makeBaseState({}, { baseTerrain: "desert", resource: "wheat" });
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "farm",
+    });
+    expect(r.valid).toBe(true);
+  });
+
+  it("rejects camp without a camp-compatible resource", () => {
+    const state = makeBaseState();
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "camp",
+    });
+    expect(r.valid).toBe(false);
+    expect((r as { valid: false; reason: string }).reason).toMatch(/deer, truffles, or furs/i);
+  });
+
+  it("accepts camp on deer", () => {
+    const state = makeBaseState(
+      {
+        techUnlocks: { ANIMAL_HUSBANDRY: true },
+      },
+      { resource: "deer" },
+    );
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "camp",
+    });
+    expect(r.valid).toBe(true);
+  });
+
+  it("rejects fishing boats on ocean even when a sea resource exists", () => {
+    const state = makeBaseState(
+      {
+        techUnlocks: { SAILING: true },
+      },
+      { baseTerrain: "ocean", resource: "fish" },
+    );
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "fishing_boats",
+    });
+    expect(r.valid).toBe(false);
+    expect((r as { valid: false; reason: string }).reason).toMatch(/coast/i);
+  });
+
+  it("accepts fishing boats on coast with a compatible sea resource", () => {
+    const state = makeBaseState(
+      {
+        techUnlocks: { SAILING: true },
+      },
+      { baseTerrain: "coast", resource: "fish" },
+    );
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "fishing_boats",
+    });
+    expect(r.valid).toBe(true);
+  });
+
+  it("accepts oil wells on coast when the tile resource is oil", () => {
+    const state = makeBaseState(
+      {
+        techUnlocks: { REFINING: true },
+      },
+      { baseTerrain: "coast", resource: "oil" },
+    );
+    const r = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "oil_well",
     });
     expect(r.valid).toBe(true);
   });
@@ -408,17 +503,19 @@ describe("IMPROVE_TILE — Eureka event integration", () => {
 // ─── 5. Resource system: generation ──────────────────────────────────────────
 
 describe("runResourceSystem — resource generation", () => {
-  it("generates +1 iron per mine in city territory each turn", () => {
+  it("generates +2 iron per mine on an iron tile in city territory each turn", () => {
     // Arrange: player has a city with a mine in territory
     const mineHex = "3,3";
     const city = makeCity([mineHex]);
-    const tileWithMine: Tile = {
-      ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
+    const tileWithMine = makeStrategicTile(
+      mineHex,
+      "iron",
+      {
         type: "mine", health: 100, maxHealth: 100,
         yields: { matter: 1, energy: 1, data: 0, credits: 1 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
     const state: GameState = {
       ...makeBaseState(),
@@ -430,40 +527,44 @@ describe("runResourceSystem — resource generation", () => {
     };
 
     const next = runResourceSystem(state);
-    expect(next.players[0].resourceLedger?.iron?.amount).toBe(1);
+    expect(next.players[0].resourceLedger?.iron?.amount).toBe(2);
   });
 
-  it("generates +1 horses per farm in city territory", () => {
-    const farmHex = "3,3";
-    const city = makeCity([farmHex]);
-    const tileWithFarm: Tile = {
-      ...makeTile(farmHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
-        type: "farm", health: 100, maxHealth: 100,
+  it("generates +2 horses per pasture on a horses tile in city territory", () => {
+    const pastureHex = "3,3";
+    const city = makeCity([pastureHex]);
+    const tileWithPasture = makeStrategicTile(
+      pastureHex,
+      "horses",
+      {
+        type: "pasture", health: 100, maxHealth: 100,
         yields: { matter: 2, energy: 0, data: 0, credits: 0 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
     const state: GameState = {
       ...makeBaseState(),
       cities: [city],
-      map: { ...makeBaseState().map, [farmHex]: tileWithFarm },
+      map: { ...makeBaseState().map, [pastureHex]: tileWithPasture },
     };
 
     const next = runResourceSystem(state);
-    expect(next.players[0].resourceLedger?.horses?.amount).toBe(1);
+    expect(next.players[0].resourceLedger?.horses?.amount).toBe(2);
   });
 
   it("accumulates iron across multiple turns via END_TURN", () => {
     const mineHex = "3,3";
     const city = makeCity([mineHex]);
-    const tileWithMine: Tile = {
-      ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
+    const tileWithMine = makeStrategicTile(
+      mineHex,
+      "iron",
+      {
         type: "mine", health: 100, maxHealth: 100,
         yields: { matter: 1, energy: 1, data: 0, credits: 1 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
     let state: GameState = {
       ...makeBaseState(),
@@ -477,8 +578,31 @@ describe("runResourceSystem — resource generation", () => {
     state = produceNextState(state, { type: "END_TURN" });
     state = produceNextState(state, { type: "END_TURN" });
 
-    // After 3 END_TURNs the resource system runs 3 times: 3 iron
-    expect(state.players[0].resourceLedger?.iron?.amount).toBe(3);
+    // After 3 END_TURNs the resource system runs 3 times: 6 iron
+    expect(state.players[0].resourceLedger?.iron?.amount).toBe(6);
+  });
+
+  it("supports coast oil extraction with oil wells without a separate system path", () => {
+    const oilHex = "4,4";
+    const city = makeCity([oilHex]);
+    const tileWithOilWell = makeStrategicTile(
+      oilHex,
+      "oil",
+      {
+        type: "oil_well", health: 100, maxHealth: 100,
+        yields: { matter: 0, energy: 2, data: 0, credits: 2 },
+      },
+      { ownerId: "p1", cityId: "city-1", baseTerrain: "coast" },
+    );
+
+    const state: GameState = {
+      ...makeBaseState(),
+      cities: [city],
+      map: { ...makeBaseState().map, [oilHex]: tileWithOilWell },
+    };
+
+    const next = runResourceSystem(state);
+    expect(next.players[0].resourceLedger?.oil?.amount).toBe(3);
   });
 });
 
@@ -488,22 +612,24 @@ describe("runResourceSystem — unit maintenance", () => {
   it("deducts 1 iron/turn per swordsman unit", () => {
     const mineHex = "3,3";
     const city = makeCity([mineHex]);
-    const tileWithMine: Tile = {
-      ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
+    const tileWithMine = makeStrategicTile(
+      mineHex,
+      "iron",
+      {
         type: "mine", health: 100, maxHealth: 100,
         yields: { matter: 1, energy: 1, data: 0, credits: 1 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
-    // Player starts with 2 iron in stockpile, has 2 swordsmen (2 maintenance), 1 mine (1 gen)
-    // net = 1 - 2 = -1 → stockpile: 2 - 1 = 1
+    // Player starts with 2 iron in stockpile, has 3 swordsmen (3 maintenance), 1 mine on iron (2 gen)
+    // net = 2 - 3 = -1 → stockpile: 2 - 1 = 1
     const state: GameState = {
       ...makeBaseState({
         resourceLedger: { iron: { amount: 2, cap: MAX_RESOURCE_STOCKPILE } },
       }),
       cities: [city],
-      units: [makeBuilder(), makeSwordsman("s1"), makeSwordsman("s2")],
+      units: [makeBuilder(), makeSwordsman("s1"), makeSwordsman("s2"), makeSwordsman("s3")],
       map: { ...makeBaseState().map, [mineHex]: tileWithMine },
     };
 
@@ -563,13 +689,15 @@ describe("runResourceSystem — deficit cleared", () => {
   it("removes deficit modifier when net becomes non-negative", () => {
     const mineHex = "3,3";
     const city = makeCity([mineHex]);
-    const tileWithMine: Tile = {
-      ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
+    const tileWithMine = makeStrategicTile(
+      mineHex,
+      "iron",
+      {
         type: "mine", health: 100, maxHealth: 100,
         yields: { matter: 1, energy: 1, data: 0, credits: 1 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
     // Start with existing deficit modifier already active
     const existingDeficitMod = {
@@ -579,7 +707,7 @@ describe("runResourceSystem — deficit cleared", () => {
       effect:      { type: "FLAT_ADD" as const, stat: "combat_strength", amount: -10 },
     };
 
-    // Player now has 1 mine (gen=1), 1 swordsman (maint=1) — net=0, no deficit
+    // Player now has 1 iron mine (gen=2), 1 swordsman (maint=1) — net=+1, no deficit
     const state: GameState = {
       ...makeBaseState({
         resourceLedger: { iron: { amount: 0, cap: MAX_RESOURCE_STOCKPILE } },
@@ -604,13 +732,15 @@ describe("runResourceSystem — stockpile cap", () => {
   it("does not exceed MAX_RESOURCE_STOCKPILE", () => {
     const mineHex = "3,3";
     const city = makeCity([mineHex]);
-    const tileWithMine: Tile = {
-      ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
-      improvement: {
+    const tileWithMine = makeStrategicTile(
+      mineHex,
+      "iron",
+      {
         type: "mine", health: 100, maxHealth: 100,
         yields: { matter: 1, energy: 1, data: 0, credits: 1 },
       },
-    };
+      { ownerId: "p1", cityId: "city-1" },
+    );
 
     const state: GameState = {
       ...makeBaseState({

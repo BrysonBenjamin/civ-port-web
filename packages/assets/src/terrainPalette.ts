@@ -3,6 +3,7 @@ export interface TerrainBiomePalette {
   readonly grassland: string;
   readonly tundra: string;
   readonly desert: string;
+  readonly coast: string;
   readonly ocean: string;
   readonly snow: string;
 }
@@ -35,6 +36,7 @@ export const TERRAIN_PALETTE_PRESETS: readonly TerrainPalettePreset[] = [
       grassland: "#58b34c",
       tundra: "#8fb1bf",
       desert: "#dfb35d",
+      coast: "#4f91d9",
       ocean: "#2f74c8",
       snow: "#eef4fb",
     },

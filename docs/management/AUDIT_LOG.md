@@ -129,3 +129,23 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Replaced the placeholder tree clutter path with instanced GLB-backed woods, rainforest, and mountain feature rendering, normalized each asset to hex scale, and pushed feature color treatment into the terrain palette layer.
 **Reasoning:** ADR-005 already exposed feature metadata in the tile buffer, so the missing piece was an engine-side rendering path that could consume wildly different source GLB scales without abandoning the display-only engine boundary or introducing custom GLSL outside ADR-006.
 **Debt introduced (if any):** None.
+
+### [2026-04-30] T-L101 — Shared Terrain / Resource / Improvement Taxonomy
+**Decision:** Promoted terrain, feature, resource, and improvement taxonomy into `@civ/types`, standardized `Tile.improvement` on the rich shared object shape, and added optional `tile.resource` plus shared helpers like `isWaterTerrain()`.
+**Reasoning:** Follow-on harvest, placement, resource, and renderer tasks were all blocked by the thin shared tile contract diverging from the richer logic-local tile shape; moving the taxonomy to the shared package gives logic, protocol, math, portal, and engine one compile-time source of truth without breaking the display-only engine boundary.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-L103 — Shared Improvement Placement Validator
+**Decision:** Centralized improvement geography checks in `utils/improvementValidation.ts` and routed both `BUILD_IMPROVEMENT` and `IMPROVE_TILE` through the same validator.
+**Reasoning:** The old action-specific validation let the improvement taxonomy expand faster than the placement rules, which would have produced inconsistent gameplay semantics between the builder path and the direct improvement path; one shared validator keeps the rules explicit, testable, and synchronized.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-L102 — Harvest Actions Routed Through Real Economy State
+**Decision:** Implemented dedicated `HARVEST_FEATURE` and `HARVEST_RESOURCE` actions that consume builder charges, clear tile state immutably, and award deterministic burst yields to the owning player's treasury.
+**Reasoning:** The original task brief assumed a city stockpile model that does not exist in this codebase; routing harvest rewards through the real player treasury keeps the mechanic shippable now, preserves ADR-001 purity rules, and avoids inventing a phantom economy layer that later tasks would need to unwind.
+**Debt introduced (if any):** None.
+
+### [2026-04-30] T-L105 — Strategic Extraction Bound to Tile Resource State
+**Decision:** Reworked `runResourceSystem()` so strategic generation depends on both the tile's shared `resource` value and a compatible built improvement, with per-resource extraction rates for the wider strategic roster.
+**Reasoning:** The previous logic treated improvement type alone as a proxy for extraction, which could not scale to shared resource taxonomy, sea oil, or future strategic additions without special-case drift. Binding extraction to explicit tile resource state keeps the system honest and lets new strategic resources plug into one table-driven path.
+**Debt introduced (if any):** None.

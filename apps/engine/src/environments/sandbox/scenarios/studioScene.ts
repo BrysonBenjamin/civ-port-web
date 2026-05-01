@@ -1,5 +1,5 @@
 import type { EngineTileSnapshot } from '@civ/protocol';
-import type { BaseTerrainType } from '@civ/types';
+import type { BaseTerrainType, TerrainFeature } from '@civ/types';
 import type { EngineSceneData } from '../../shared/types';
 
 const ZERO_YIELDS = {
@@ -14,7 +14,7 @@ function createStudioTile(
   r: number,
   baseTerrain: BaseTerrainType,
   visibility: number,
-  feature: 'none' | 'woods' = 'none',
+  feature: TerrainFeature = 'none',
 ): EngineTileSnapshot {
   return {
     hex_id: `${q},${r}`,
@@ -24,6 +24,7 @@ function createStudioTile(
     yields: ZERO_YIELDS,
     ownerId: null,
     improvement: null,
+    resource: null,
     unitIds: [],
     cityId: null,
     visibility,
@@ -39,7 +40,7 @@ export function createStudioSceneData(): EngineSceneData {
     '2,0': createStudioTile(2, 0, 'desert', 0.35),
     '0,1': createStudioTile(0, 1, 'tundra', 0),
     '1,1': createStudioTile(1, 1, 'grassland', 1, 'woods'),
-    '2,1': createStudioTile(2, 1, 'ocean', 0.25),
+    '2,1': createStudioTile(2, 1, 'coast', 0.25),
     '-1,2': createStudioTile(-1, 2, 'snow', 0),
     '0,2': createStudioTile(0, 2, 'plains', 0.5),
     '1,2': createStudioTile(1, 2, 'desert', 1),
