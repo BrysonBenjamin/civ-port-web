@@ -6,8 +6,7 @@
  */
 
 import type { GameAction, FoundCityCommand, City, District, HexId } from "../../types";
-import { getActivePlayer, isWaterTerrain } from "../../types";
-import { getActivePlayer, slotKey } from "../../types";
+import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
 import { STARTING_CITY_HOUSING } from "../../constants";
 import { HexMath } from "../../utils";
 
