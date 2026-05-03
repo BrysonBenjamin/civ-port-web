@@ -1,0 +1,197 @@
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { CanvasTexture, SRGBColorSpace } from 'three';
+import * as THREE from 'three';
+import type { EngineTileSnapshot } from '@civ/protocol';
+import type { YieldModifier } from '@civ/types';
+import { getTileWorldAnchor } from './terrain/tilePlacement';
+
+const BILLBOARD_SIZE: [number, number] = [0.42, 0.26];
+
+const YIELD_PRESENTATION = {
+  matter: { label: 'M', color: '#b9d55d' },
+  energy: { label: 'E', color: '#f4c458' },
+  data: { label: 'D', color: '#5bc0eb' },
+  credits: { label: 'C', color: '#e88adf' },
+} satisfies Record<keyof YieldModifier, { label: string; color: string }>;
+
+type YieldKey = keyof YieldModifier;
+
+interface BillboardInstance {
+  readonly position: THREE.Vector3;
+}
+
+interface BillboardBatch {
+  readonly key: string;
+  readonly textureKey: string;
+  readonly instances: BillboardInstance[];
+}
+
+interface YieldBillboardInstancedProps {
+  readonly mapData: Record<string, EngineTileSnapshot>;
+  readonly visible: boolean;
+}
+
+interface BillboardBatchMeshProps {
+  readonly texture: THREE.Texture;
+  readonly instances: readonly BillboardInstance[];
+}
+
+function createBillboardTexture(label: string, amount: number, color: string): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 96;
+
+  const context = canvas.getContext('2d');
+  if (!context) {
+    throw new Error('Unable to create 2D canvas context for yield billboard');
+  }
+
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = 'rgba(10, 12, 18, 0.78)';
+  context.strokeStyle = color;
+  context.lineWidth = 5;
+  context.beginPath();
+  context.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 22);
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = '#f5f7fa';
+  context.font = '700 40px ui-sans-serif, system-ui, sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(`${label}${amount}`, canvas.width / 2, canvas.height / 2 + 2);
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function buildBillboardBatches(mapData: Record<string, EngineTileSnapshot>): BillboardBatch[] {
+  const grouped = new Map<string, BillboardBatch>();
+
+  for (const tile of Object.values(mapData)) {
+    const activeYields = (Object.entries(tile.yields) as Array<[YieldKey, number]>)
+      .filter(([, amount]) => amount > 0);
+
+    if (activeYields.length === 0) continue;
+
+    const anchor = getTileWorldAnchor(tile, 0.72);
+    const spread = activeYields.length > 1 ? 0.22 : 0;
+
+    activeYields.forEach(([yieldKey, amount], index) => {
+      const textureKey = `${yieldKey}:${amount}`;
+      const batchKey = `${yieldKey}:${amount}`;
+      const horizontalOffset = (index - (activeYields.length - 1) / 2) * spread;
+      const position = new THREE.Vector3(
+        anchor.x + horizontalOffset,
+        anchor.y + index * 0.18,
+        anchor.z,
+      );
+
+      const existing = grouped.get(batchKey);
+      if (existing) {
+        existing.instances.push({ position });
+        return;
+      }
+
+      grouped.set(batchKey, {
+        key: batchKey,
+        textureKey,
+        instances: [{ position }],
+      });
+    });
+  }
+
+  return Array.from(grouped.values());
+}
+
+function BillboardBatchMesh({ texture, instances }: BillboardBatchMeshProps) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const { camera } = useThree();
+
+  useLayoutEffect(() => {
+    if (!meshRef.current || instances.length === 0) return;
+
+    const mesh = meshRef.current;
+    const dummy = new THREE.Object3D();
+
+    instances.forEach(({ position }, index) => {
+      dummy.position.copy(position);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [instances]);
+
+  useFrame(() => {
+    if (!meshRef.current) return;
+    meshRef.current.quaternion.copy(camera.quaternion);
+  });
+
+  if (instances.length === 0) return null;
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, instances.length]} renderOrder={12}>
+      <planeGeometry args={BILLBOARD_SIZE} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        alphaTest={0.18}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </instancedMesh>
+  );
+}
+
+export default function YieldBillboardInstanced({
+  mapData,
+  visible,
+}: YieldBillboardInstancedProps) {
+  const batches = useMemo(() => buildBillboardBatches(mapData), [mapData]);
+  const textures = useMemo(() => {
+    const result = new Map<string, THREE.Texture>();
+
+    for (const batch of batches) {
+      const [yieldKey, amountText] = batch.textureKey.split(':') as [YieldKey, string];
+      const presentation = YIELD_PRESENTATION[yieldKey];
+      result.set(
+        batch.textureKey,
+        createBillboardTexture(
+          presentation.label,
+          Number.parseInt(amountText, 10),
+          presentation.color,
+        ),
+      );
+    }
+
+    return result;
+  }, [batches]);
+
+  useEffect(() => {
+    return () => {
+      textures.forEach((texture) => texture.dispose());
+    };
+  }, [textures]);
+
+  if (!visible || batches.length === 0) return null;
+
+  return (
+    <group>
+      {batches.map((batch) => {
+        const texture = textures.get(batch.textureKey);
+        if (!texture) return null;
+        return (
+          <BillboardBatchMesh
+            key={batch.key}
+            texture={texture}
+            instances={batch.instances}
+          />
+        );
+      })}
+    </group>
+  );
+}
