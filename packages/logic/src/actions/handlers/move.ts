@@ -11,7 +11,7 @@
  */
 
 import type { GameAction, MoveUnitCommand, HexId, UnitSlots } from "../../types";
-import { getActivePlayer, slotKey } from "../../types";
+import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
 import { HexMath } from "../../utils";
 
 export const MoveAction: GameAction<MoveUnitCommand> = {
@@ -41,8 +41,8 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
     if (destTile.feature === "mountains")
       return { valid: false, reason: `Mountains are impassable.` };
 
-    if (destTile.baseTerrain === "ocean" && !unit.tags.includes("double_movement_on_water"))
-      return { valid: false, reason: `Ocean is impassable without water movement.` };
+    if (isWaterTerrain(destTile.baseTerrain) && !unit.tags.includes("double_movement_on_water"))
+      return { valid: false, reason: `Water is impassable without water movement.` };
 
     // ── Layer-aware slot check (ADR-010) ─────────────────────────────────────
     // Only the matching layer slot is checked. A CIVILIAN may freely enter a
@@ -74,7 +74,7 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
 
     // Movement cost calculation
     let moveCost = 1;
-    if (destTile.baseTerrain === "ocean" && unit.tags.includes("double_movement_on_water")) {
+    if (isWaterTerrain(destTile.baseTerrain) && unit.tags.includes("double_movement_on_water")) {
       moveCost = 0.5;
     }
     if (
@@ -101,9 +101,9 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
     const updatedMap = {
       ...state.map,
       [originHexId]: {
-        ...state.map[originHexId],
-        unitIds: state.map[originHexId].unitIds.filter((id) => id !== unit.unit_id),
-      },
+      ...state.map[originHexId],
+      unitIds: state.map[originHexId].unitIds.filter((id: string) => id !== unit.unit_id),
+    },
       [params.target_hex]: {
         ...destTile,
         unitIds: [...destTile.unitIds, unit.unit_id],

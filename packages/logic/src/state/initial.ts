@@ -58,6 +58,7 @@ export function generateHexMap(width: number, height: number): Record<HexId, Til
         coord: { q, r },
         baseTerrain,
         feature,
+        resource: null,
         yields: combineYields(
           BASE_YIELDS[baseTerrain],
           FEATURE_YIELD_BONUS[feature],

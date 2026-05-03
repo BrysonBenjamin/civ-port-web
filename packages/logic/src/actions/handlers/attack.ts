@@ -79,7 +79,7 @@ export const AttackAction: GameAction<AttackCommand> = {
       if (updatedMap[target.position]) {
         updatedMap[target.position] = {
           ...updatedMap[target.position],
-          unitIds: updatedMap[target.position].unitIds.filter((id) => id !== target.unit_id),
+          unitIds: updatedMap[target.position].unitIds.filter((id: string) => id !== target.unit_id),
         };
       }
       updatedUnits = updatedUnits.filter((_, i) => i !== targetIdx);
@@ -95,7 +95,7 @@ export const AttackAction: GameAction<AttackCommand> = {
       if (updatedMap[attacker.position]) {
         updatedMap[attacker.position] = {
           ...updatedMap[attacker.position],
-          unitIds: updatedMap[attacker.position].unitIds.filter((id) => id !== attacker.unit_id),
+          unitIds: updatedMap[attacker.position].unitIds.filter((id: string) => id !== attacker.unit_id),
         };
       }
       updatedUnits = updatedUnits.filter((u) => u.unit_id !== params.attacker_id);

@@ -27,6 +27,7 @@ export const TERRAIN_TYPE_IDS: Record<BaseTerrainType, number> = {
   desert: 4,
   ocean: 5,
   snow: 6,
+  coast: 7,
 };
 
 export const FEATURE_TYPE_IDS: Record<TerrainFeature, number> = {
@@ -38,6 +39,10 @@ export const FEATURE_TYPE_IDS: Record<TerrainFeature, number> = {
   mountains: 5,
   reef: 6,
   geothermal_fissure: 7,
+  floodplains: 8,
+  ice: 9,
+  oasis: 10,
+  volcanic_soil: 11,
 };
 
 const BASE_ELEVATION_BY_TERRAIN: Record<BaseTerrainType, number> = {
@@ -47,6 +52,7 @@ const BASE_ELEVATION_BY_TERRAIN: Record<BaseTerrainType, number> = {
   desert: 0.28,
   ocean: 0.0,
   snow: 0.5,
+  coast: 0.04,
 };
 
 const FEATURE_ELEVATION_DELTA: Record<TerrainFeature, number> = {
@@ -58,6 +64,10 @@ const FEATURE_ELEVATION_DELTA: Record<TerrainFeature, number> = {
   mountains: 0.42,
   reef: 0.02,
   geothermal_fissure: 0.12,
+  floodplains: -0.04,
+  ice: 0.01,
+  oasis: 0.02,
+  volcanic_soil: 0.08,
 };
 
 function clampUnit(value: number): number {

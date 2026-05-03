@@ -22,6 +22,8 @@ import { PlaceDistrictAction } from "./handlers/placeDistrict";
 import { SwapPoliciesAction } from "./handlers/swapPolicies";
 import { SetResearchAction } from "./handlers/setResearch";
 import { ImproveTileAction } from "./handlers/improveTile";
+import { HarvestFeatureAction } from "./handlers/harvestFeature";
+import { HarvestResourceAction } from "./handlers/harvestResource";
 import { DeclareWarAction } from "./handlers/declareWar";
 import { QueueProductionAction } from "./handlers/queueProduction";
 
@@ -44,6 +46,8 @@ const registry: Record<string, GameAction<any>> = {
   SWAP_POLICIES:   SwapPoliciesAction,
   SET_RESEARCH:    SetResearchAction,
   IMPROVE_TILE:    ImproveTileAction,
+  HARVEST_FEATURE: HarvestFeatureAction,
+  HARVEST_RESOURCE: HarvestResourceAction,
   DECLARE_WAR:     DeclareWarAction,
   QUEUE_PRODUCTION: QueueProductionAction,
 };

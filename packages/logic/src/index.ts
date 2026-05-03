@@ -25,15 +25,22 @@ export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from ".
 export type { SetResearchCommand } from "./actions/handlers/setResearch";
 export { SetResearchAction } from "./actions/handlers/setResearch";
 // Builder charges & strategic resources (ADR-016)
-export type { ImproveTileCommand } from "./types";
+export type { ImproveTileCommand, HarvestFeatureCommand, HarvestResourceCommand } from "./types";
 export { ImproveTileAction } from "./actions/handlers/improveTile";
+export { HarvestFeatureAction } from "./actions/handlers/harvestFeature";
+export { HarvestResourceAction } from "./actions/handlers/harvestResource";
 export { runResourceSystem } from "./systems/resources/resourceSystem";
 export {
   BUILDER_MAX_CHARGES,
   MAX_RESOURCE_STOCKPILE,
   RESOURCE_DEFICIT_COMBAT_PENALTY,
   IMPROVEMENT_TECH_REQUIRED,
-  IMPROVEMENT_RESOURCE_OUTPUT,
+  FEATURE_HARVEST_TECH_REQUIRED,
+  RESOURCE_HARVEST_TECH_REQUIRED,
+  FEATURE_HARVEST_BASE_YIELDS,
+  RESOURCE_HARVEST_BASE_YIELDS,
+  STRATEGIC_RESOURCE_IMPROVEMENTS,
+  STRATEGIC_RESOURCE_EXTRACTION_RATE,
   STARTING_CITY_HOUSING,
   UNIT_RESOURCE_MAINTENANCE,
 } from "./constants";

@@ -24,9 +24,30 @@ export type {
   HexCoordinate,
   BaseTerrainType,
   TerrainFeature,
+  ResourceType,
+  ResourceCategory,
+  StrategicResourceType,
+  BonusResourceType,
+  LuxuryResourceType,
+  ImprovementType,
+  Improvement,
+  Tile,
   YieldModifier,
   Unit,
   UnitLayer,
+} from "@civ/types";
+
+export {
+  BONUS_RESOURCE_TYPES,
+  LUXURY_RESOURCE_TYPES,
+  STRATEGIC_RESOURCE_TYPES,
+  RESOURCE_CATEGORY_BY_TYPE,
+  LAND_TERRAIN_TYPES,
+  WATER_TERRAIN_TYPES,
+  getResourceCategory,
+  isLandTerrain,
+  isStrategicResource,
+  isWaterTerrain,
 } from "@civ/types";
 
 // Hex utility functions remain in the helper library.
@@ -43,7 +64,16 @@ export {
 } from "./utils/hexMath";
 
 // We need these types for use in this file
-import type { HexCoordinate, HexId, BaseTerrainType, TerrainFeature, YieldModifier, Unit, UnitLayer } from "@civ/types";
+import type {
+  HexCoordinate,
+  HexId,
+  ImprovementType,
+  StrategicResourceType,
+  Tile,
+  YieldModifier,
+  Unit,
+  UnitLayer,
+} from "@civ/types";
 import type { ActiveModifier } from "./modifiers/types";
 import type { ActiveGovernment, SlottedCard } from "./types/government";
 import type { ResearchProgress } from "./systems/progression/progressionTypes";
@@ -73,8 +103,9 @@ export type {
 export { EMPTY_RESEARCH_PROGRESS } from "./systems/progression/progressionTypes";
 
 // ─── 1. WORLD LAYER ──────────────────────────────────────────────────────────
-// BaseTerrainType, TerrainFeature, YieldModifier, and Tile are sourced from
-// @civ/types and re-exported above. Only portal-specific extensions live here.
+// Terrain, feature, resource, improvement, and tile contracts now live in
+// @civ/types and are re-exported above. Logic-specific state wrappers remain
+// local to this package.
 
 export const ZERO_YIELD: YieldModifier = { matter: 0, energy: 0, data: 0, credits: 0 };
 export type YieldType =
@@ -84,39 +115,6 @@ export type YieldType =
   | "SCIENCE"
   | "CULTURE"
   | "FAITH";
-
-// ── Improvements ─────────────────────────────────────────────────────────────
-
-export type ImprovementType =
-  | "farm"
-  | "mine"
-  | "quarry"
-  | "solar_array"
-  | "data_hub"
-  | "trading_post";
-
-export interface Improvement {
-  readonly type: ImprovementType;
-  readonly health: number;
-  readonly maxHealth: number;
-  readonly yields: YieldModifier;
-}
-
-// ── Tile ─────────────────────────────────────────────────────────────────────
-// Portal extends the @civ/types Tile: improvement is a rich Improvement object
-// rather than a plain string. All portal code uses this version.
-
-export interface Tile {
-  readonly hex_id: HexId;
-  readonly coord: HexCoordinate;
-  readonly baseTerrain: BaseTerrainType;
-  readonly feature: TerrainFeature;
-  readonly yields: YieldModifier;
-  readonly ownerId: string | null;
-  readonly improvement: Improvement | null;
-  readonly unitIds: string[];
-  readonly cityId: string | null;
-}
 
 // ─── 2. ENTITY LAYER ─────────────────────────────────────────────────────────
 // Unit is sourced from @civ/types and re-exported above.
@@ -220,17 +218,13 @@ export interface City {
   readonly loyaltyTrend?: number;   // last-turn net delta (written by loyaltySystem)
 }
 
-// ─── 2b. STRATEGIC RESOURCES ─────────────────────────────────────────────────
-
-export type ResourceType = "iron" | "horses";
-
 export interface ResourceStockpile {
   readonly amount: number;
   readonly cap: number;
 }
 
 /** Sparse map — absent key = resource not yet in play for this player. */
-export type ResourceLedger = Partial<Record<ResourceType, ResourceStockpile>>;
+export type ResourceLedger = Partial<Record<StrategicResourceType, ResourceStockpile>>;
 
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
 
@@ -389,6 +383,18 @@ export interface ImproveTileCommand {
   readonly improvement_type: ImprovementType;
 }
 
+export interface HarvestFeatureCommand {
+  readonly type:    "HARVEST_FEATURE";
+  readonly unit_id: string;
+  readonly hex_id:  HexId;
+}
+
+export interface HarvestResourceCommand {
+  readonly type:    "HARVEST_RESOURCE";
+  readonly unit_id: string;
+  readonly hex_id:  HexId;
+}
+
 export interface DeclareWarCommand {
   readonly type:           "DECLARE_WAR";
   readonly targetPlayerId: string;
@@ -413,6 +419,8 @@ export type Command =
   | SwapPoliciesCommand
   | SetResearchCommand
   | ImproveTileCommand
+  | HarvestFeatureCommand
+  | HarvestResourceCommand
   | DeclareWarCommand
   | QueueProductionCommand;
 
