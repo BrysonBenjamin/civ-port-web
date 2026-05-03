@@ -7,3 +7,7 @@ This file is maintained by the backlog conversion routine — do not edit manual
 
 - [HIGH] **Unit mesh instanced rendering** → `T-E019` (2026-04-29)
 - [NORMAL] **Fog of war shader layer** → `T-E020` (2026-04-29)
+- [NORMAL] **Unit selection highlight** → `T-E031` (2026-05-03)
+- [NORMAL] **Camera bounds clamping** → `T-E032` (2026-05-03)
+- [LOW] **Smooth camera pan to selected unit** → `T-E033` (2026-05-03)
+- [LOW] **Terrain transition blending** → `T-E034` (2026-05-03)

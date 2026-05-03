@@ -1,5 +1,5 @@
 # Task Management Summary
-<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-04-30 -->
+<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-05-03 -->
 <!-- Source: tasks/active/*.md · tasks/completed/*.md · backlog/*.md -->
 <!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
@@ -12,11 +12,11 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | Domain | In-Progress | Pending | Blocked | Backlog |
 | :----- | :---------- | :------ | :------ | :------ |
-| **Logic** (`packages/logic`) | 0 | 0 | 0 | 5 |
-| **Portal** (`apps/portal`) | 0 | 0 | 1 | 5 |
-| **Engine** (`apps/engine`, `packages/math`) | 0 | 0 | 0 | 4 |
+| **Logic** (`packages/logic`) | 0 | 5 | 0 | 0 |
+| **Portal** (`apps/portal`) | 0 | 5 | 1 | 0 |
+| **Engine** (`apps/engine`, `packages/math`) | 0 | 4 | 0 | 0 |
 | **Cross** (shared / multi-domain) | 0 | 0 | 0 | 0 |
-| **Total** | **0** | **0** | **1** | **14** |
+| **Total** | **0** | **14** | **1** | **0** |
 
 ---
 
@@ -28,7 +28,13 @@ _No Logic tasks currently in progress._
 
 ### 🟠 Pending
 
-_No pending Logic tasks._
+| ID | Title | Priority | Depends On | Updated |
+| :--- | :--- | :--- | :--- | :--- |
+| T-L012 | Tech tree scaffold | high | — | 2026-05-03 |
+| T-L013 | Civic tree scaffold | high | — | 2026-05-03 |
+| T-L014 | Religion system stub | normal | — | 2026-05-03 |
+| T-L015 | Era progression tracker | normal | — | 2026-05-03 |
+| T-L016 | HexPath BFS utility | low | — | 2026-05-03 |
 
 ### 🔴 Blocked
 
@@ -36,13 +42,7 @@ _No blocked Logic tasks._
 
 ### 🟡 Backlog
 
-| # | Priority | Title |
-| :- | :------- | :---- |
-| 1 | HIGH | Tech tree scaffold — `TechTree` data structure + `researchTech` command/handler |
-| 2 | HIGH | Civic tree scaffold — `CivicTree` + `adoptCivic` command; unlocks policy slots |
-| 3 | NORMAL | Religion system stub — `Religion` entity type in `types.ts`; no logic yet |
-| 4 | NORMAL | Era progression tracker — `era: EraType` on `GameState`; advances on tech research |
-| 5 | LOW | HexPath BFS utility — `hexPath(start, end, costFn)` in `utils/hexMath.ts` |
+_No Logic backlog items._
 
 ---
 
@@ -54,7 +54,13 @@ _No Portal tasks currently in progress._
 
 ### 🟠 Pending
 
-_No pending Portal tasks._
+| ID | Title | Priority | Depends On | Updated |
+| :--- | :--- | :--- | :--- | :--- |
+| T-P012 | Game HUD overlay | high | — | 2026-05-03 |
+| T-P013 | City detail panel | normal | — | 2026-05-03 |
+| T-P014 | Unit action toolbar | normal | — | 2026-05-03 |
+| T-P015 | Minimap component | low | — | 2026-05-03 |
+| T-P016 | Game state inspector panel | normal | — | 2026-05-03 |
 
 ### 🔴 Blocked
 
@@ -66,13 +72,7 @@ _No pending Portal tasks._
 
 ### 🟡 Backlog
 
-| # | Priority | Title |
-| :- | :------- | :---- |
-| 1 | HIGH | Game HUD overlay — persistent HUD component showing turn, yields, selected unit stats |
-| 2 | NORMAL | City detail panel — slide-out panel on city tile click (population, production, yields) |
-| 3 | NORMAL | Unit action toolbar — contextual action buttons when a unit is selected |
-| 4 | NORMAL | Game state inspector panel — dev-only raw `GameState` JSON tree (toggled via `?debug`) |
-| 5 | LOW | Minimap component — `<canvas>` top-down hex grid colored by terrain type |
+_No Portal backlog items._
 
 ---
 
@@ -84,7 +84,12 @@ _No Engine tasks currently in progress._
 
 ### 🟠 Pending
 
-_No pending Engine tasks._
+| ID | Title | Priority | Depends On | Updated |
+| :--- | :--- | :--- | :--- | :--- |
+| T-E031 | Unit selection highlight | normal | `T-E019` | 2026-05-03 |
+| T-E032 | Camera bounds clamping | normal | — | 2026-05-03 |
+| T-E033 | Smooth camera pan to selected unit | low | — | 2026-05-03 |
+| T-E034 | Terrain transition blending | low | — | 2026-05-03 |
 
 ### 🔴 Blocked
 
@@ -92,12 +97,7 @@ _No blocked Engine tasks._
 
 ### 🟡 Backlog
 
-| # | Priority | Title |
-| :- | :------- | :---- |
-| 1 | NORMAL | Unit selection highlight — TSL ring material under selected unit; no GLSL |
-| 2 | NORMAL | Camera bounds clamping — prevent pan beyond map bounding box extents |
-| 3 | LOW | Smooth camera pan to selected unit — eased ~300ms animation on `FOCUS_UNIT` IPC |
-| 4 | LOW | Terrain transition blending — TSL `mix()` node softening terrain edges |
+_No Engine backlog items._
 
 ---
 
@@ -180,7 +180,7 @@ Sorted by `completed_date` descending.
 
 | Domain | Pending Items |
 | :----- | :------------ |
-| Logic (`packages/logic`) | 5 |
-| Portal (`apps/portal`) | 5 |
-| Engine (`apps/engine`, `packages/math`) | 4 |
-| **Total** | **14** |
+| Logic (`packages/logic`) | 0 |
+| Portal (`apps/portal`) | 0 |
+| Engine (`apps/engine`, `packages/math`) | 0 |
+| **Total** | **0** |
