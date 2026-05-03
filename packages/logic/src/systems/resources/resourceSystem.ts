@@ -55,7 +55,10 @@ function computeGeneration(
     const tile = state.map[hexId];
     if (!tile?.improvement || !tile.resource || !isStrategicResource(tile.resource)) continue;
     const validImprovements = STRATEGIC_RESOURCE_IMPROVEMENTS[tile.resource];
-    if (!validImprovements.includes(tile.improvement.type)) continue;
+    const improvementType = typeof tile.improvement === "string"
+      ? tile.improvement
+      : tile.improvement.type;
+    if (!validImprovements.includes(improvementType)) continue;
 
     const extractionRate = STRATEGIC_RESOURCE_EXTRACTION_RATE[tile.resource] ?? 0;
     result[tile.resource] = (result[tile.resource] ?? 0) + extractionRate;

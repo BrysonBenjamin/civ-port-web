@@ -235,12 +235,14 @@ export interface Tile {
   readonly coord: HexCoordinate;
   readonly baseTerrain: BaseTerrainType;
   readonly feature: TerrainFeature;
+  readonly elevation?: number;
+  readonly visibility?: number;
   // Optional for backwards-compatibility while the shared tile contract is
   // rolled through protocol, logic, and renderer consumers.
   readonly resource?: ResourceType | null;
   readonly yields: YieldModifier;
   readonly ownerId: string | null;
-  readonly improvement: Improvement | null;
+  readonly improvement: Improvement | ImprovementType | null;
   readonly unitIds: string[];
   readonly cityId: string | null;
 }
