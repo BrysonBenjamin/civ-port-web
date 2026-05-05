@@ -24,7 +24,7 @@ import {
   syncRendererExposure,
 } from '../../renderer/createConfiguredWebGPURenderer';
 import type { SplatUniforms } from '../../renderer/materials/SplatMaterial';
-import type { EngineSceneData, TileGridDebugView } from './types';
+import type { EngineSceneData, TileGridDebugView, UnitFocusRequest } from './types';
 
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
@@ -367,6 +367,8 @@ interface EngineViewportProps {
   sceneData: EngineSceneData | null;
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
+  selectedUnitId?: string | null;
+  focusRequest?: UnitFocusRequest | null;
   background?: string;
   enableDebugTools?: boolean;
   splatThresholds?: {
@@ -420,7 +422,6 @@ export default function EngineViewport({
       ).id
       : DEFAULT_TERRAIN_PALETTE_ID,
   );
-
   const terrainPalette = useMemo<TerrainPalettePreset>(
     () => getTerrainPalettePreset(terrainPaletteId),
     [terrainPaletteId],

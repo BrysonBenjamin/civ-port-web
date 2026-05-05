@@ -18,6 +18,7 @@ export interface HoveredHex {
 
 interface InputManagerProps {
   onHoverHexChange?: (coord: HoveredHex | null) => void;
+  onHexClick?: (coord: HoveredHex) => void;
 }
 
 function isInputClickEvent(value: unknown): value is InputClickEvent {
@@ -30,7 +31,7 @@ function isInputClickEvent(value: unknown): value is InputClickEvent {
   );
 }
 
-export function InputManager({ onHoverHexChange }: InputManagerProps) {
+export function InputManager({ onHoverHexChange, onHexClick }: InputManagerProps) {
   const { camera, scene, size, gl } = useThree();
   const lastHoverKeyRef = useRef<string | null>(null);
 
@@ -87,6 +88,7 @@ export function InputManager({ onHoverHexChange }: InputManagerProps) {
 
         const hit = pickGround(x, y);
         if (hit) {
+          onHexClick?.({ q: hit.q, r: hit.r });
           const clickedMessage: HexClickedEvent = {
             type: 'HEX_CLICKED',
             coord: { q: hit.q, r: hit.r },
@@ -118,7 +120,7 @@ export function InputManager({ onHoverHexChange }: InputManagerProps) {
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [camera, gl, onHoverHexChange, scene, size]);
+  }, [camera, gl, onHexClick, onHoverHexChange, scene, size]);
 
   return null;
 }

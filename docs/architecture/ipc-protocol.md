@@ -15,7 +15,8 @@ export type IpcMessage =
   | HexUnhoveredEvent  // Engine → Portal
   | InitMapEvent       // Portal → Engine
   | InputClickEvent    // Portal → Engine
-  | UnitMoveEvent;     // Portal → Engine
+  | UnitMoveEvent      // Portal → Engine
+  | FocusUnitEvent;    // Portal → Engine
 ```
 
 ---
@@ -74,6 +75,24 @@ type UnitMoveEvent = {
 
 ---
 
+### `FOCUS_UNIT`
+
+Requests a smooth camera pan to a specific unit and syncs the engine-side
+selection highlight to that same unit.
+
+```typescript
+type FocusUnitEvent = {
+  type: "FOCUS_UNIT";
+  unitId: string;
+};
+```
+
+The engine resolves the unit's current world position from the latest
+`INIT_MAP` / `UNIT_MOVE` snapshot, eases the camera toward that point over
+roughly 300ms, and keeps normal pan clamping active throughout the animation.
+
+---
+
 ## Engine → Portal
 
 ### `HEX_CLICKED`
@@ -122,6 +141,7 @@ type HexUnhoveredEvent = {
 │    Portal (port 3000)   │ ──── INIT_MAP ──────► │   Engine (port 5173)     │
 │    apps/portal          │ ──── INPUT_CLICK ───► │   apps/engine            │
 │                         │ ──── UNIT_MOVE ─────► │                          │
+│                         │ ──── FOCUS_UNIT ────► │                          │
 │                         │ ◄─── HEX_CLICKED ──── │                          │
 └─────────────────────────┘                        └──────────────────────────┘
 ```

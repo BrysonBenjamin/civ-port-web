@@ -65,9 +65,10 @@ export default function TileGrid({
   const materialNode = useMemo(() => {
     try {
       const tileChunkCount = count * (TILE_BUFFER_STRIDE / 3);
+      const tileStorage = storage(bufferAttr, 'vec3', tileChunkCount);
       // Each tile is packed as [q, r, terrainType] + [elevation, featureType, visibility].
-      const tileData = storage(bufferAttr, 'vec3', tileChunkCount).element(add(instanceIndex, instanceIndex));
-      const tileMetadata = storage(bufferAttr, 'vec3', tileChunkCount).element(
+      const tileData = tileStorage.element(add(instanceIndex, instanceIndex));
+      const tileMetadata = tileStorage.element(
         add(add(instanceIndex, instanceIndex), 1),
       );
       const qNode = tileData.x;
@@ -179,10 +180,30 @@ export default function TileGrid({
       const oceanColor = color(terrainPalette.terrain.ocean);
       const snowColor = color(terrainPalette.terrain.snow);
 
-      const resolveSurfaceColors = (baseColorNode: unknown) => {
+      const resolveTerrainColor = (terrainTypeNode: unknown) => select(
+        equal(terrainTypeNode as any, float(1.0)), plainsColor,
+        select(equal(terrainTypeNode as any, float(2.0)), grasslandColor,
+        select(equal(terrainTypeNode as any, float(3.0)), tundraColor,
+        select(equal(terrainTypeNode as any, float(4.0)), desertColor,
+        select(equal(terrainTypeNode as any, float(5.0)), oceanColor,
+        select(equal(terrainTypeNode as any, float(6.0)), snowColor, oceanColor))))),
+      );
+
+      const resolveSurfaceColors = (
+        terrainTypeNode: unknown,
+        baseColorNode: unknown,
+        surfaceFeatureTypeNode: unknown = featureTypeNode,
+      ) => {
         const baseColorVec = vec3(baseColorNode as any);
         const baseLuma = dot(baseColorVec, lumaWeights);
         const brightnessMask = mix(float(0.78), float(1.08), baseLuma);
+        const isPlainsNode = equal(terrainTypeNode as any, float(1.0)) as any;
+        const isGrasslandNode = equal(terrainTypeNode as any, float(2.0)) as any;
+        const isTundraNode = equal(terrainTypeNode as any, float(3.0)) as any;
+        const isDesertNode = equal(terrainTypeNode as any, float(4.0)) as any;
+        const isOceanNode = equal(terrainTypeNode as any, float(5.0)) as any;
+        const isSnowNode = equal(terrainTypeNode as any, float(6.0)) as any;
+        const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
 
         const plainsBase = mul(vec3(plainsColor as any), brightnessMask);
         const grasslandBase = mul(vec3(grasslandColor as any), brightnessMask);
@@ -208,11 +229,11 @@ export default function TileGrid({
         );
         const snowSurfaceColor = mul(snowBase, mix(float(0.95), float(1.04), macroNoise));
 
-        const landSurfaceColor = select(isPlains, plainsSurfaceColor,
-          select(isGrassland, grasslandSurfaceColor,
-          select(isDesert, desertSurfaceColor,
-          select(isTundra, tundraSurfaceColor,
-          select(isSnow, snowSurfaceColor, plainsSurfaceColor)))));
+        const landSurfaceColor = select(isPlainsNode, plainsSurfaceColor,
+          select(isGrasslandNode, grasslandSurfaceColor,
+          select(isDesertNode, desertSurfaceColor,
+          select(isTundraNode, tundraSurfaceColor,
+          select(isSnowNode, snowSurfaceColor, plainsSurfaceColor)))));
 
         const marshSurfaceColor = mix(
           mul(landSurfaceColor, mix(float(0.6), float(0.84), marshNoise)),
@@ -233,13 +254,13 @@ export default function TileGrid({
 
         const styledLandColor = mix(
           baseColorVec,
-          select(isMarsh, marshSurfaceColor, landSurfaceColor),
+          select(isMarshNode, marshSurfaceColor, landSurfaceColor),
           topSurfaceBlend,
         );
 
         return {
-          fogReferenceColorNode: select(isOcean, staticWaterSurfaceColor, styledLandColor),
-          visibleColorNode: select(isOcean, animatedWaterSurfaceColor, styledLandColor),
+          fogReferenceColorNode: select(isOceanNode, staticWaterSurfaceColor, styledLandColor),
+          visibleColorNode: select(isOceanNode, animatedWaterSurfaceColor, styledLandColor),
         };
       };
 
@@ -293,7 +314,7 @@ export default function TileGrid({
       // ── Splat path: real grass/rock textures blended by slope ────────────
       if (grassTexture && rockTexture) {
         const { material: mat, uniforms } = createSplatMaterial({ grassTexture, rockTexture });
-        const surfaceColors = resolveSurfaceColors(vec3(mat.colorNode as any));
+        const surfaceColors = resolveSurfaceColors(typeIdNode, vec3(mat.colorNode as any));
         const resolvedColorNode = debugView === 'normalWorld'
           ? normalDebugColor
           : debugView === 'positionWorld'
@@ -315,12 +336,7 @@ export default function TileGrid({
       }
 
       // ── Palette fallback: per-biome solid colours ─────────────────────────
-      const biomeColor = select(isPlains, plainsColor,
-        select(isGrassland, grasslandColor,
-        select(isTundra, tundraColor,
-        select(isDesert, desertColor,
-        select(isOcean, oceanColor,
-        select(isSnow, snowColor, oceanColor))))));
+      const biomeColor = resolveTerrainColor(typeIdNode);
 
       const cliffColor = mix(
         color(terrainPalette.cliffShadow),
@@ -328,7 +344,7 @@ export default function TileGrid({
         smoothstep(float(-0.05), float(0.72), normalWorld.y),
       );
       const terrainColor = mix(cliffColor, vec3(biomeColor as any), topSurfaceBlend);
-      const surfaceColors = resolveSurfaceColors(terrainColor);
+      const surfaceColors = resolveSurfaceColors(typeIdNode, terrainColor, featureTypeNode);
       const resolvedColorNode = debugView === 'normalWorld'
         ? normalDebugColor
         : debugView === 'positionWorld'

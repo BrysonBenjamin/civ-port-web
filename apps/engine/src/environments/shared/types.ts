@@ -8,6 +8,11 @@ export interface EngineViewportPreset {
   cameraTarget?: [number, number, number];
 }
 
+export interface UnitFocusRequest {
+  unitId: string;
+  requestId: number;
+}
+
 export interface EngineSceneData {
   width: number;
   height: number;

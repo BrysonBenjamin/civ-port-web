@@ -199,3 +199,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Layered plains, grassland, desert, and marsh variation into a shared world-space terrain-color resolver that sits above both the splat path and the palette fallback path.
 **Reasoning:** Applying biome variation after the base source color is resolved lets one TSL graph serve both textured and fallback terrain without reintroducing per-path visual drift, while world-space sampling keeps the breakup continuous across ADR-007's hex layout.
 **Debt introduced (if any):** None.
+
+### [2026-05-05] T-E031/T-E032/T-E033/T-E034 — Engine Selection, Camera, and Terrain Polish
+**Decision:** Added engine-side selected-unit highlighting, world-bounds camera clamping, eased `FOCUS_UNIT` camera pans, and half-weight neighbor blending inside the existing tile-buffer TSL graph.
+**Reasoning:** Keeping all four behaviors on top of the current IPC snapshot flow and 6-float tile buffer preserves ADR-003's display-only engine split, ADR-005's stable buffer contract, ADR-006's TSL-only material path, and ADR-007's shared axial world-space math without introducing a second camera or shader pipeline.
+**Debt introduced (if any):** None.
