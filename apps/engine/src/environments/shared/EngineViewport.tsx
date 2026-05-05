@@ -33,6 +33,7 @@ import type { EngineSceneData, TileGridDebugView, UnitFocusRequest } from './typ
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
 const SHOW_TERRAIN_PALETTE_DEBUG = true;
+const ENABLE_TERRAIN_SPLAT_SHADER = false;
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -500,7 +501,7 @@ export default function EngineViewport({
     [terrainPaletteId],
   );
   const terrainTextures = useMemo(
-    () => createTerrainTextureSet(terrainPalette),
+    () => (ENABLE_TERRAIN_SPLAT_SHADER ? createTerrainTextureSet(terrainPalette) : null),
     [terrainPalette],
   );
   const mapBuffer = useMemo(
@@ -546,6 +547,7 @@ export default function EngineViewport({
   }, [toneMappingExposure]);
 
   useEffect(() => {
+    if (!terrainTextures) return;
     return () => {
       Object.values(terrainTextures).forEach((texture) => texture.dispose());
     };
@@ -611,7 +613,7 @@ export default function EngineViewport({
             terrainPalette={terrainPalette}
             debugView={tileDebugView}
             showGrid={showTerrainGrid}
-            terrainTextures={terrainTextures}
+            terrainTextures={terrainTextures ?? undefined}
             parchmentTexture={parchmentTexture ?? undefined}
             cloudMaskTexture={inkCloudMaskTexture ?? undefined}
             onSplatReady={(uniforms) => {

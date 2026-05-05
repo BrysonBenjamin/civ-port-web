@@ -434,7 +434,6 @@ export default function TileGrid({
     <instancedMesh
       ref={meshRef}
       args={[undefined, materialNode, count]}
-      castShadow
       receiveShadow
       userData={{ groundPicker: true }}
     >
