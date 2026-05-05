@@ -19,6 +19,10 @@ import type { GameState, Player } from "../../types";
 import type { ActiveModifier } from "../../modifiers/types";
 import type { ProgressionNode, ResearchProgress } from "./progressionTypes";
 import { getActivePlayer } from "../../types";
+import {
+  GAME_ERA_SEQUENCE,
+  GAME_ERA_TECH_UNLOCK_REQUIREMENTS,
+} from "../../constants";
 import { TECH_NODES } from "./techTree";
 import { CIVIC_NODES } from "./civicTree";
 import { EMPTY_RESEARCH_PROGRESS } from "./progressionTypes";
@@ -92,6 +96,51 @@ function applyUnlocks(
   };
 }
 
+function formatEraLabel(era: string): string {
+  return era
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function syncGameEraWithResearch(state: GameState, playerIdx: number): GameState {
+  const currentEraIndex = Math.max(0, GAME_ERA_SEQUENCE.indexOf(state.era));
+  const progress = state.players[playerIdx]?.scienceProgress ?? EMPTY_RESEARCH_PROGRESS;
+  const unlockedCountsByEra = progress.unlockedNodes.reduce<Record<number, number>>(
+    (counts, nodeId) => {
+      const node = TECH_NODES[nodeId];
+      if (!node) return counts;
+
+      return {
+        ...counts,
+        [node.era]: (counts[node.era] ?? 0) + 1,
+      };
+    },
+    {},
+  );
+
+  let nextEraIndex = currentEraIndex;
+  while (nextEraIndex < GAME_ERA_SEQUENCE.length - 1) {
+    const requiredUnlocks = GAME_ERA_TECH_UNLOCK_REQUIREMENTS[nextEraIndex];
+    const unlockedInEra = unlockedCountsByEra[nextEraIndex] ?? 0;
+    if (requiredUnlocks === undefined || unlockedInEra < requiredUnlocks) break;
+    nextEraIndex += 1;
+  }
+
+  if (nextEraIndex === currentEraIndex) return state;
+
+  const nextEra = GAME_ERA_SEQUENCE[nextEraIndex]!;
+  return {
+    ...state,
+    era: nextEra,
+    log: [
+      ...state.log,
+      `The world has advanced to the ${formatEraLabel(nextEra)} Era.`,
+    ],
+  };
+}
+
 // ─── Node unlock ──────────────────────────────────────────────────────────────
 
 function unlockNode(
@@ -124,7 +173,10 @@ function unlockNode(
     players: state.players.map((p, i) => (i === playerIdx ? updatedPlayer : p)),
   };
 
-  return applyUnlocks(stateWithPlayer, playerIdx, node);
+  return syncGameEraWithResearch(
+    applyUnlocks(stateWithPlayer, playerIdx, node),
+    playerIdx,
+  );
 }
 
 // ─── Per-tree progress advance ────────────────────────────────────────────────
@@ -260,7 +312,7 @@ export function runProgressionSystem(state: GameState): GameState {
     newState = advanceProgress(newState, playerIdx, cultureYield, "cultureProgress", CIVIC_NODES);
   }
 
-  return newState;
+  return syncGameEraWithResearch(newState, playerIdx);
 }
 
 // ─── DAG invariant validator ──────────────────────────────────────────────────

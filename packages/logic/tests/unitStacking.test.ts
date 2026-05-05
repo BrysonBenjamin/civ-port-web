@@ -125,7 +125,9 @@ function makeState(
     turn: 1,
     activePlayerIndex: Math.max(0, activeIndex),
     phase: "playing",
+    era: "ANCIENT",
     players: allPlayers,
+    religions: {},
     map,
     units,
     cities: [],
@@ -134,6 +136,7 @@ function makeState(
     mapSize: { width: 3, height: 3 },
     actionHistory: [],
     globalModifiers: {},
+    activeModifiers: [],
     log: [],
     randomSeed: 42,
   };

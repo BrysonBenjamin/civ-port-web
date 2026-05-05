@@ -111,3 +111,60 @@ export function hexArea(center: HexCoordinate, radius: number): HexId[] {
   }
   return results;
 }
+
+/**
+ * Find the cheapest reachable path between two hexes.
+ * Returns the inclusive [start ... end] path, or [] if no route is reachable
+ * under the provided terrain-cost function. Non-finite or non-positive costs
+ * are treated as impassable.
+ */
+export function hexPath(
+  start: HexId,
+  end: HexId,
+  costFn: (hexId: HexId) => number,
+): HexId[] {
+  if (start === end) return [start];
+
+  const frontier: Array<{ readonly hexId: HexId; readonly cost: number }> = [
+    { hexId: start, cost: 0 },
+  ];
+  const cameFrom: Record<HexId, HexId | null> = { [start]: null };
+  const bestCost: Record<HexId, number> = { [start]: 0 };
+
+  while (frontier.length > 0) {
+    frontier.sort((a, b) => (
+      a.cost === b.cost
+        ? a.hexId.localeCompare(b.hexId)
+        : a.cost - b.cost
+    ));
+
+    const current = frontier.shift()!;
+    if (current.hexId === end) break;
+
+    const neighbours = hexNeighbours(parseHexKey(current.hexId));
+    for (const neighbour of neighbours) {
+      const stepCost = costFn(neighbour);
+      if (!Number.isFinite(stepCost) || stepCost <= 0) continue;
+
+      const nextCost = current.cost + stepCost;
+      const knownCost = bestCost[neighbour];
+      if (knownCost !== undefined && knownCost <= nextCost) continue;
+
+      bestCost[neighbour] = nextCost;
+      cameFrom[neighbour] = current.hexId;
+      frontier.push({ hexId: neighbour, cost: nextCost });
+    }
+  }
+
+  if (!(end in cameFrom)) return [];
+
+  const reversedPath: HexId[] = [];
+  let cursor: HexId | null = end;
+
+  while (cursor !== null) {
+    reversedPath.push(cursor);
+    cursor = cameFrom[cursor] ?? null;
+  }
+
+  return reversedPath.reverse();
+}

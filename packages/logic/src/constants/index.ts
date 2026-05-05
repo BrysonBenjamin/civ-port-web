@@ -266,6 +266,34 @@ export const ERA_THRESHOLDS: Readonly<Record<number, { normal: number; golden: n
   6: { normal: 34, golden: 54 },   // Information → Future
 } as const;
 
+/** Ordered global era sequence for the game-state era tracker. */
+export const GAME_ERA_SEQUENCE = [
+  "ANCIENT",
+  "CLASSICAL",
+  "MEDIEVAL",
+  "RENAISSANCE",
+  "INDUSTRIAL",
+  "MODERN",
+  "ATOMIC",
+  "INFORMATION",
+  "FUTURE",
+] as const;
+
+/**
+ * Minimum number of unlocked science nodes in a given era before the global
+ * game era may advance to the next entry in GAME_ERA_SEQUENCE.
+ */
+export const GAME_ERA_TECH_UNLOCK_REQUIREMENTS: Readonly<Record<number, number>> = {
+  0: 3,
+  1: 3,
+  2: 3,
+  3: 4,
+  4: 4,
+  5: 4,
+  6: 5,
+  7: 5,
+} as const;
+
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;

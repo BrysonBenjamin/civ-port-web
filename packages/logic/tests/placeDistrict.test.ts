@@ -76,7 +76,9 @@ function makeBaseState(overrides: Partial<GameState> = {}): GameState {
     turn: 1,
     activePlayerIndex: 0,
     phase: "playing",
+    era: "ANCIENT",
     players: [player],
+    religions: {},
     map: {
       // Provide feature info for tiles that geospatial tests reference
       "0,0":  { hex_id: "0,0",  coord: { q: 0, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: "city-1" },
@@ -89,9 +91,11 @@ function makeBaseState(overrides: Partial<GameState> = {}): GameState {
     units: [],
     cities: [city],
     districts: [existingCityCenterDistrict],
+    unitSlots: {},
     mapSize: { width: 10, height: 10 },
     actionHistory: [],
     globalModifiers: {},
+    activeModifiers: [],
     log: [],
     randomSeed: 42,
     ...overrides,
