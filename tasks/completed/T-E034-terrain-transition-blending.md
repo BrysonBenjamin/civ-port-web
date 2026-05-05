@@ -2,15 +2,17 @@
 id: T-E034
 domain: engine
 title: Terrain transition blending
-status: todo
+status: done
 priority: low
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: a975
+completed_date: 2026-05-05
+adr_impact: [ADR-005, ADR-006]
 linked_debt: []
 linked_adr: [ADR-005, ADR-006]
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-05
 ---
 
 # T-E034: Terrain Transition Blending
@@ -31,3 +33,10 @@ terrain materials inside the TSL graph.
 - Terrain boundaries read as visually smoother than hard palette seams
 - No new buffer fields are required
 - The implementation stays in TSL with no standalone GLSL material path
+
+## Result
+
+- Sampled neighboring terrain IDs directly from the existing packed tile buffer
+  inside `TileGrid.tsx`
+- Added edge-direction blend weights that mix toward neighbor surface colors at
+  half strength, so both sides converge to the same softened boundary color

@@ -1,4 +1,5 @@
 import type {
+  FocusUnitEvent,
   EngineToPortalMessage,
   HexClickedEvent,
   HexHoveredEvent,
@@ -40,6 +41,15 @@ export function isUnitMoveEvent(value: unknown): value is UnitMoveEvent {
   );
 }
 
+export function isFocusUnitEvent(value: unknown): value is FocusUnitEvent {
+  if (!isRecord(value)) return false;
+
+  return (
+    value.type === 'FOCUS_UNIT' &&
+    typeof value.unitId === 'string'
+  );
+}
+
 export function isPortalToEngineMessage(
   value: unknown,
 ): value is PortalToEngineMessage {
@@ -47,7 +57,8 @@ export function isPortalToEngineMessage(
   return (
     value.type === 'INIT_MAP' ||
     value.type === 'INPUT_CLICK' ||
-    value.type === 'UNIT_MOVE'
+    value.type === 'UNIT_MOVE' ||
+    value.type === 'FOCUS_UNIT'
   );
 }
 
@@ -147,6 +158,7 @@ export function applyPortalMessageToSceneData(
       return sceneDataFromInitMapEvent(message);
     case 'UNIT_MOVE':
       return current ? applyUnitMove(current, message) : current;
+    case 'FOCUS_UNIT':
     case 'INPUT_CLICK':
     default:
       return current;
@@ -174,6 +186,8 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'UNIT_MOVE':
       return `UNIT_MOVE ${message.unitId} -> ${message.targetHexId}`;
+    case 'FOCUS_UNIT':
+      return `FOCUS_UNIT ${message.unitId}`;
   }
 
   return 'UNKNOWN_PORTAL_MESSAGE';

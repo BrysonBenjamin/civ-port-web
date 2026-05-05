@@ -218,4 +218,7 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 ### [2026-05-04] T-L014 / T-L015 / T-L016 — Logic Scaffold Sweep
 **Decision:** Added `Religion` and `GameState.religions`, promoted `GameState.era` to a first-class field synced from science progression, and introduced the shared `hexPath()` helper with focused tests.
 **Reasoning:** Grouping the new type-layer scaffolds with the path utility kept the logic package internally consistent: future systems now have canonical state seams for religion and era gating, while movement/path consumers can share one deterministic hex utility instead of ad hoc traversal code.
+### [2026-05-05] T-E031/T-E032/T-E033/T-E034 — Engine Selection, Camera, and Terrain Polish
+**Decision:** Added engine-side selected-unit highlighting, world-bounds camera clamping, eased `FOCUS_UNIT` camera pans, and half-weight neighbor blending inside the existing tile-buffer TSL graph.
+**Reasoning:** Keeping all four behaviors on top of the current IPC snapshot flow and 6-float tile buffer preserves ADR-003's display-only engine split, ADR-005's stable buffer contract, ADR-006's TSL-only material path, and ADR-007's shared axial world-space math without introducing a second camera or shader pipeline.
 **Debt introduced (if any):** None.

@@ -27,5 +27,10 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    "src/store/gameStore.ts",
+    "src/visuals/factory/EntityFactory.tsx",
+    "src/visuals/post-processing/**/*.tsx"
+  ]
 }

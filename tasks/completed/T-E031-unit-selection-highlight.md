@@ -2,15 +2,17 @@
 id: T-E031
 domain: engine
 title: Unit selection highlight
-status: todo
+status: done
 priority: normal
 depends_on: [T-E019]
 blocks: []
-claimed_by: null
+claimed_by: a975
+completed_date: 2026-05-05
+adr_impact: [ADR-003, ADR-006, ADR-007]
 linked_debt: []
 linked_adr: [ADR-006]
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-05
 ---
 
 # T-E031: Unit Selection Highlight
@@ -31,3 +33,10 @@ TSL node material.
 - Highlight ring appears under the selected unit and disappears on deselection
 - The ring tracks unit world-position updates correctly
 - The implementation stays fully inside the engine's TSL material model
+
+## Result
+
+- Added a TSL-backed torus highlight ring in `UnitManager.tsx` that follows the
+  selected unit's interpolated world position
+- Wired engine-side unit selection to hex clicks and to external focus messages
+  so the highlight stays in sync in both sandbox and production

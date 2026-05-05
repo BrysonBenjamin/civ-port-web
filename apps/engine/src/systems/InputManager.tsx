@@ -18,6 +18,7 @@ export interface HoveredHex {
 
 interface InputManagerProps {
   onHoverHexChange?: (coord: HoveredHex | null) => void;
+  onHexClick?: (coord: HoveredHex) => void;
   onToggleYieldBillboards?: () => void;
 }
 
@@ -31,11 +32,18 @@ function isInputClickEvent(value: unknown): value is InputClickEvent {
   );
 }
 
-export function InputManager({ onHoverHexChange, onToggleYieldBillboards }: InputManagerProps) {
+export function InputManager({
+  onHoverHexChange,
+  onHexClick,
+  onToggleYieldBillboards,
+}: InputManagerProps) {
   const { camera, scene, size, gl } = useThree();
   const lastHoverKeyRef = useRef<string | null>(null);
   const emitHoverChange = useEffectEvent((coord: HoveredHex | null) => {
     onHoverHexChange?.(coord);
+  });
+  const emitHexClick = useEffectEvent((coord: HoveredHex) => {
+    onHexClick?.(coord);
   });
   const emitYieldToggle = useEffectEvent(() => {
     onToggleYieldBillboards?.();
@@ -94,6 +102,7 @@ export function InputManager({ onHoverHexChange, onToggleYieldBillboards }: Inpu
 
         const hit = pickGround(x, y);
         if (hit) {
+          emitHexClick({ q: hit.q, r: hit.r });
           const clickedMessage: HexClickedEvent = {
             type: 'HEX_CLICKED',
             coord: { q: hit.q, r: hit.r },
@@ -134,7 +143,7 @@ export function InputManager({ onHoverHexChange, onToggleYieldBillboards }: Inpu
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [camera, emitHoverChange, emitYieldToggle, gl, scene, size]);
+  }, [camera, emitHexClick, emitHoverChange, emitYieldToggle, gl, scene, size]);
 
   return null;
 }

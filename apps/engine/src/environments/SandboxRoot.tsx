@@ -22,7 +22,11 @@ import {
   formatSandboxLogEntry,
   isEngineToPortalMessage,
 } from './shared/portalMessages';
-import type { EngineSceneData, EngineViewportPreset } from './shared/types';
+import type {
+  EngineSceneData,
+  EngineViewportPreset,
+  UnitFocusRequest,
+} from './shared/types';
 
 function buildLogEntry(
   counter: number,
@@ -115,7 +119,10 @@ export function SandboxRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
   const [eventLog, setEventLog] = useState<SandboxLogEntry[]>([]);
   const [viewportPreset, setViewportPreset] = useState<EngineViewportPreset | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const logCounterRef = useRef(0);
+  const focusRequestIdRef = useRef(0);
   type ScenarioKey = SandboxScenarioDefinition['id'];
   const controls = useControls('Test Environment', {
     activeScenario: {
@@ -160,6 +167,20 @@ export function SandboxRoot() {
     startTransition(() => {
       setSceneData((current) => applyPortalMessageToSceneData(current, message));
     });
+
+    if (message.type === 'INIT_MAP') {
+      setSelectedUnitId(null);
+      setFocusRequest(null);
+    }
+
+    if (message.type === 'FOCUS_UNIT') {
+      focusRequestIdRef.current += 1;
+      setSelectedUnitId(message.unitId);
+      setFocusRequest({
+        unitId: message.unitId,
+        requestId: focusRequestIdRef.current,
+      });
+    }
 
     if (message.type === 'INPUT_CLICK') {
       window.postMessage(message, '*');
@@ -213,6 +234,8 @@ export function SandboxRoot() {
         sceneData={sceneData}
         cameraPosition={viewportPreset?.cameraPosition}
         fallbackCameraTarget={viewportPreset?.cameraTarget}
+        selectedUnitId={selectedUnitId}
+        focusRequest={focusRequest}
         enableDebugTools
         canvasOverlay={controls.showPerformanceOverlay ? <Stats showPanel={0} /> : null}
       >

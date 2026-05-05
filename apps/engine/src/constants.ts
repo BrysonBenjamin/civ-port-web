@@ -1,3 +1,6 @@
+import { axialToWorld, parseHexKey } from '@civ/math';
+import type { HexCoordinate } from '@civ/types';
+
 export const HexConstants = {
   SIZE: 1.0,
   WATER_LEVEL: -.1,
@@ -23,43 +26,74 @@ export interface WorldBounds {
   mapHeight: number;
 }
 
-// Computes the world-space bounding box of the flat-top axial hex grid using the
-// same shared layout as the terrain mesh, picker, and standalone sandbox generator.
-export function computeWorldBounds(width: number, height: number): WorldBounds {
-  const SIZE = HexConstants.SIZE;
-  const SQRT3 = Math.sqrt(3);
-  let minX = Infinity, maxX = -Infinity;
-  let minZ = Infinity, maxZ = -Infinity;
-
-  for (let row = 0; row < height; row++) {
-    const qOffset = Math.floor(row / 2);
-    for (let col = -qOffset; col < width - qOffset; col++) {
-      const q = col;
-      const r = row;
-      const x = 1.5 * q * SIZE;
-      const z = SQRT3 * (r + q / 2) * SIZE;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
+function buildWorldBoundsFromCoords(coords: readonly HexCoordinate[]): WorldBounds | null {
+  if (coords.length === 0) {
+    return null;
   }
 
-  // Add one hex-radius of margin on each side so edge tiles are not clipped
-  const margin = HexConstants.SIZE * 1.0;
-  minX -= margin; maxX += margin;
-  minZ -= margin; maxZ += margin;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
 
-  const worldWidth  = maxX - minX;
+  for (const coord of coords) {
+    const [x, z] = axialToWorld(coord.q, coord.r, HexConstants.SIZE);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+
+  const margin = HexConstants.SIZE * 1.0;
+  minX -= margin;
+  maxX += margin;
+  minZ -= margin;
+  maxZ += margin;
+
+  const worldWidth = maxX - minX;
   const worldHeight = maxZ - minZ;
+
   return {
-    minX, maxX, minZ, maxZ,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
     centerX: (minX + maxX) / 2,
     centerZ: (minZ + maxZ) / 2,
     worldWidth,
     worldHeight,
+    mapWidth: 0,
+    mapHeight: 0,
+  };
+}
+
+// Computes the world-space bounding box of the flat-top axial hex grid using the
+// same shared layout as the terrain mesh, picker, and standalone sandbox generator.
+export function computeWorldBounds(width: number, height: number): WorldBounds {
+  const coords: HexCoordinate[] = [];
+
+  for (let row = 0; row < height; row++) {
+    const qOffset = Math.floor(row / 2);
+    for (let col = -qOffset; col < width - qOffset; col++) {
+      coords.push({ q: col, r: row });
+    }
+  }
+
+  const bounds = buildWorldBoundsFromCoords(coords);
+  if (!bounds) {
+    throw new Error('Cannot compute bounds for an empty grid.');
+  }
+
+  return {
+    ...bounds,
     mapWidth: width,
     mapHeight: height,
   };
 }
 
+export function computeWorldBoundsFromMapData(
+  mapData: Record<string, { coord?: HexCoordinate }>,
+): WorldBounds | null {
+  const coords = Object.entries(mapData).map(([hexId, tile]) => tile.coord ?? parseHexKey(hexId));
+  return buildWorldBoundsFromCoords(coords);
+}

@@ -42,10 +42,16 @@ export type UnitMoveEvent = {
   targetHexId: string;
 };
 
+export type FocusUnitEvent = {
+  type: "FOCUS_UNIT";
+  unitId: string;
+};
+
 export type PortalToEngineMessage =
   | InitMapEvent
   | InputClickEvent
-  | UnitMoveEvent;
+  | UnitMoveEvent
+  | FocusUnitEvent;
 
 export type EngineToPortalMessage =
   | HexClickedEvent

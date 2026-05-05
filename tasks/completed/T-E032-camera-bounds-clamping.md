@@ -2,15 +2,17 @@
 id: T-E032
 domain: engine
 title: Camera bounds clamping
-status: todo
+status: done
 priority: normal
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: a975
+completed_date: 2026-05-05
+adr_impact: [ADR-007]
 linked_debt: []
 linked_adr: [ADR-007]
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-05
 ---
 
 # T-E032: Camera Bounds Clamping
@@ -29,3 +31,10 @@ bounding box.
 - Camera cannot be dragged beyond the map edges
 - Zoom-to-fit still works correctly
 - Clamping feels smooth without visible snapping or jitter
+
+## Result
+
+- Switched viewport bounds calculation to the live hex grid data instead of a
+  fixed rectangle assumption
+- Added per-frame target clamping that corrects both the camera target and
+  camera position together, avoiding jitter while preserving zoom distance

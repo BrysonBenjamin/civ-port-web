@@ -28,11 +28,12 @@ import type {
   SplatUniforms,
   TerrainTextureSet,
 } from '../../renderer/materials/SplatMaterial';
-import type { EngineSceneData, TileGridDebugView } from './types';
+import type { EngineSceneData, TileGridDebugView, UnitFocusRequest } from './types';
 
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
 const SHOW_TERRAIN_PALETTE_DEBUG = true;
+const ENABLE_TERRAIN_SPLAT_SHADER = false;
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -437,6 +438,8 @@ interface EngineViewportProps {
   sceneData: EngineSceneData | null;
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
+  selectedUnitId?: string | null;
+  focusRequest?: UnitFocusRequest | null;
   background?: string;
   enableDebugTools?: boolean;
   splatThresholds?: {
@@ -452,6 +455,7 @@ export default function EngineViewport({
   sceneData,
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
+  selectedUnitId,
   background = '#0a0a0a',
   enableDebugTools = false,
   splatThresholds,
@@ -492,13 +496,12 @@ export default function EngineViewport({
       : DEFAULT_TERRAIN_PALETTE_ID,
   );
   const [showYieldBillboards, setShowYieldBillboards] = useState(showYieldsDefault);
-
   const terrainPalette = useMemo<TerrainPalettePreset>(
     () => getTerrainPalettePreset(terrainPaletteId),
     [terrainPaletteId],
   );
   const terrainTextures = useMemo(
-    () => createTerrainTextureSet(terrainPalette),
+    () => (ENABLE_TERRAIN_SPLAT_SHADER ? createTerrainTextureSet(terrainPalette) : null),
     [terrainPalette],
   );
   const mapBuffer = useMemo(
@@ -544,6 +547,7 @@ export default function EngineViewport({
   }, [toneMappingExposure]);
 
   useEffect(() => {
+    if (!terrainTextures) return;
     return () => {
       Object.values(terrainTextures).forEach((texture) => texture.dispose());
     };
@@ -609,7 +613,7 @@ export default function EngineViewport({
             terrainPalette={terrainPalette}
             debugView={tileDebugView}
             showGrid={showTerrainGrid}
-            terrainTextures={terrainTextures}
+            terrainTextures={terrainTextures ?? undefined}
             parchmentTexture={parchmentTexture ?? undefined}
             cloudMaskTexture={inkCloudMaskTexture ?? undefined}
             onSplatReady={(uniforms) => {
@@ -644,6 +648,7 @@ export default function EngineViewport({
           <UnitManager
             units={sceneData.units}
             worldScale={1.0}
+            selectedUnitId={selectedUnitId}
             terrainPalette={terrainPalette}
           />
         )}

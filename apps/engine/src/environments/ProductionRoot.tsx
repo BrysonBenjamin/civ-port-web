@@ -1,6 +1,6 @@
-import { startTransition, useEffect, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import EngineViewport from './shared/EngineViewport';
-import type { EngineSceneData } from './shared/types';
+import type { EngineSceneData, UnitFocusRequest } from './shared/types';
 import {
   applyPortalMessageToSceneData,
   isPortalToEngineMessage,
@@ -39,6 +39,9 @@ function ProductionLoadingState() {
 
 export function ProductionRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
+  const focusRequestIdRef = useRef(0);
 
   useEffect(() => {
     const handler = (event: MessageEvent<unknown>) => {
@@ -54,6 +57,8 @@ export function ProductionRoot() {
 
         startTransition(() => {
           setSceneData(validation.sceneData);
+          setSelectedUnitId(null);
+          setFocusRequest(null);
         });
         return;
       }
@@ -70,6 +75,18 @@ export function ProductionRoot() {
         startTransition(() => {
           setSceneData((current) => applyPortalMessageToSceneData(current, message));
         });
+        return;
+      }
+
+      if (message.type === 'FOCUS_UNIT') {
+        focusRequestIdRef.current += 1;
+        startTransition(() => {
+          setSelectedUnitId(message.unitId);
+          setFocusRequest({
+            unitId: message.unitId,
+            requestId: focusRequestIdRef.current,
+          });
+        });
       }
     };
 
@@ -81,7 +98,13 @@ export function ProductionRoot() {
     return <ProductionLoadingState />;
   }
 
-  return <EngineViewport sceneData={sceneData} />;
+  return (
+    <EngineViewport
+      sceneData={sceneData}
+      selectedUnitId={selectedUnitId}
+      focusRequest={focusRequest}
+    />
+  );
 }
 
 export default ProductionRoot;

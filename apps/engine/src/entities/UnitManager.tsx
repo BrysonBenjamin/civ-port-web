@@ -12,6 +12,7 @@ interface UnitManagerProps {
   units: Unit[];
   worldScale: number;
   heightSampler?: (worldX: number, worldZ: number) => number;
+  selectedUnitId?: string | null;
   terrainPalette: TerrainPalettePreset;
 }
 
@@ -34,6 +35,9 @@ const UNIT_LERP_ALPHA = 0.12;
 const UNIT_HEIGHT_OFFSET = 0.4;
 const UNIT_RADIUS = 0.2;
 const UNIT_SEGMENTS = 16;
+const SELECTION_RING_RADIUS = 0.38;
+const SELECTION_RING_TUBE = 0.04;
+const SELECTION_RING_LIFT = 0.05;
 
 function buildUnitMaterial(terrainPalette: TerrainPalettePreset): MeshStandardNodeMaterial {
   const mat = new MeshStandardNodeMaterial();
@@ -46,6 +50,15 @@ function buildUnitMaterial(terrainPalette: TerrainPalettePreset): MeshStandardNo
   mat.roughnessNode = float(0.5);
   mat.metalnessNode = float(0.1);
   mat.emissiveNode = rimColor;
+  return mat;
+}
+
+function buildSelectionRingMaterial(terrainPalette: TerrainPalettePreset): MeshStandardNodeMaterial {
+  const mat = new MeshStandardNodeMaterial();
+  mat.colorNode = color(terrainPalette.unitRim);
+  mat.emissiveNode = color(terrainPalette.unitRim).mul(float(1.25));
+  mat.roughnessNode = float(0.35);
+  mat.metalnessNode = float(0.12);
   return mat;
 }
 
@@ -69,9 +82,17 @@ function resolveTargetPosition(
   return target.set(x, y, z);
 }
 
-export function UnitManager({ units, worldScale, heightSampler, terrainPalette }: UnitManagerProps) {
+export function UnitManager({
+  units,
+  worldScale,
+  heightSampler,
+  selectedUnitId,
+  terrainPalette,
+}: UnitManagerProps) {
   const meshRefs = useRef<Record<string, THREE.InstancedMesh | null>>({});
   const bucketLerpStatesRef = useRef<Record<string, BucketLerpState>>({});
+  const selectionRingRef = useRef<THREE.Mesh | null>(null);
+  const selectedPositionRef = useRef<THREE.Vector3 | null>(null);
 
   const unitBuckets = useMemo<UnitBucket[]>(() => {
     const buckets = new Map<string, EngineUnit[]>();
@@ -98,7 +119,15 @@ export function UnitManager({ units, worldScale, heightSampler, terrainPalette }
     () => new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS),
     [],
   );
+  const selectionRingGeometry = useMemo(
+    () => new THREE.TorusGeometry(SELECTION_RING_RADIUS, SELECTION_RING_TUBE, 12, 48),
+    [],
+  );
   const unitMaterial = useMemo(() => buildUnitMaterial(terrainPalette), [terrainPalette]);
+  const selectionRingMaterial = useMemo(
+    () => buildSelectionRingMaterial(terrainPalette),
+    [terrainPalette],
+  );
   const instanceMatrix = useMemo(() => new THREE.Matrix4(), []);
   const identityRotation = useMemo(() => new THREE.Quaternion(), []);
   const scratchTargetPosition = useMemo(() => new THREE.Vector3(), []);
@@ -160,6 +189,8 @@ export function UnitManager({ units, worldScale, heightSampler, terrainPalette }
   ]);
 
   useFrame(() => {
+    selectedPositionRef.current = null;
+
     for (const bucket of unitBuckets) {
       const mesh = meshRefs.current[bucket.typeId];
       const bucketState = bucketLerpStatesRef.current[bucket.typeId];
@@ -177,6 +208,10 @@ export function UnitManager({ units, worldScale, heightSampler, terrainPalette }
         currentPosition.lerp(targetPosition, UNIT_LERP_ALPHA);
         bucketState.positions[index] = currentPosition;
 
+        if (selectedUnitId && unit.unit_id === selectedUnitId) {
+          selectedPositionRef.current = currentPosition;
+        }
+
         instanceMatrix.compose(currentPosition, identityRotation, unitScale);
         mesh.setMatrixAt(index, instanceMatrix);
       });
@@ -184,12 +219,38 @@ export function UnitManager({ units, worldScale, heightSampler, terrainPalette }
       mesh.count = bucket.units.length;
       mesh.instanceMatrix.needsUpdate = true;
     }
+
+    if (!selectionRingRef.current) {
+      return;
+    }
+
+    const selectedPosition = selectedPositionRef.current as THREE.Vector3 | null;
+
+    if (!selectedPosition) {
+      selectionRingRef.current.visible = false;
+      return;
+    }
+
+    selectionRingRef.current.visible = true;
+    selectionRingRef.current.position.set(
+      selectedPosition.x,
+      selectedPosition.y - UNIT_HEIGHT_OFFSET + SELECTION_RING_LIFT,
+      selectedPosition.z,
+    );
   });
 
   if (unitBuckets.length === 0) return null;
 
   return (
     <group>
+      <mesh
+        ref={selectionRingRef}
+        geometry={selectionRingGeometry}
+        material={selectionRingMaterial}
+        rotation={[Math.PI / 2, 0, 0]}
+        visible={false}
+        receiveShadow={false}
+      />
       {unitBuckets.map((bucket) => (
         <instancedMesh
           key={`${bucket.typeId}:${bucket.units.length}`}
