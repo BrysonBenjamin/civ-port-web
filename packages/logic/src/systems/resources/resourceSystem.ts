@@ -12,18 +12,19 @@
  *
  * Design rules:
  *   - No Math.random(). No mutations. Spread-only state updates.
- *   - Blueprints (IMPROVEMENT_RESOURCE_OUTPUT, UNIT_RESOURCE_MAINTENANCE) never
- *     enter GameState; only the ResourceLedger (plain amounts) lives in Player.
+ *   - Resource generation is driven by tile resource + compatible improvement,
+ *     while only the ResourceLedger (plain amounts) lives in Player state.
  */
 
-import type { GameState, ResourceType, ResourceStockpile } from "../../types";
+import type { GameState, ResourceStockpile, StrategicResourceType } from "../../types";
 import type { ActiveModifier } from "../../modifiers/types";
-import { getActivePlayer } from "../../types";
+import { getActivePlayer, isStrategicResource } from "../../types";
 import { STAT_COMBAT_STRENGTH } from "../../modifiers/types";
 import {
   MAX_RESOURCE_STOCKPILE,
   RESOURCE_DEFICIT_COMBAT_PENALTY,
-  IMPROVEMENT_RESOURCE_OUTPUT,
+  STRATEGIC_RESOURCE_EXTRACTION_RATE,
+  STRATEGIC_RESOURCE_IMPROVEMENTS,
   UNIT_RESOURCE_MAINTENANCE,
 } from "../../constants";
 
@@ -46,16 +47,21 @@ function ownedCityTileIds(playerId: string, state: GameState): Set<string> {
 function computeGeneration(
   playerId: string,
   state: GameState,
-): Partial<Record<ResourceType, number>> {
-  const result: Partial<Record<ResourceType, number>> = {};
+): Partial<Record<StrategicResourceType, number>> {
+  const result: Partial<Record<StrategicResourceType, number>> = {};
   const tileIds = ownedCityTileIds(playerId, state);
 
   for (const hexId of tileIds) {
     const tile = state.map[hexId];
-    if (!tile?.improvement) continue;
-    const resource = IMPROVEMENT_RESOURCE_OUTPUT[tile.improvement.type] as ResourceType | undefined;
-    if (!resource) continue;
-    result[resource] = (result[resource] ?? 0) + 1;
+    if (!tile?.improvement || !tile.resource || !isStrategicResource(tile.resource)) continue;
+    const validImprovements = STRATEGIC_RESOURCE_IMPROVEMENTS[tile.resource];
+    const improvementType = typeof tile.improvement === "string"
+      ? tile.improvement
+      : tile.improvement.type;
+    if (!validImprovements.includes(improvementType)) continue;
+
+    const extractionRate = STRATEGIC_RESOURCE_EXTRACTION_RATE[tile.resource] ?? 0;
+    result[tile.resource] = (result[tile.resource] ?? 0) + extractionRate;
   }
 
   return result;
@@ -68,13 +74,13 @@ function computeGeneration(
 function computeMaintenance(
   playerId: string,
   state: GameState,
-): Partial<Record<ResourceType, number>> {
-  const result: Partial<Record<ResourceType, number>> = {};
+): Partial<Record<StrategicResourceType, number>> {
+  const result: Partial<Record<StrategicResourceType, number>> = {};
 
   for (const unit of state.units) {
     if (unit.owner_id !== playerId) continue;
     for (const tag of unit.tags) {
-      const resource = UNIT_RESOURCE_MAINTENANCE[tag] as ResourceType | undefined;
+      const resource = UNIT_RESOURCE_MAINTENANCE[tag];
       if (!resource) continue;
       result[resource] = (result[resource] ?? 0) + 1;
     }
@@ -85,7 +91,7 @@ function computeMaintenance(
 
 // ─── Deficit modifier ID convention ──────────────────────────────────────────
 
-function deficitModifierId(resource: ResourceType, playerId: string): string {
+function deficitModifierId(resource: StrategicResourceType, playerId: string): string {
   return `resource:deficit:${resource}:${playerId}`;
 }
 
@@ -114,9 +120,9 @@ export function runResourceSystem(state: GameState): GameState {
   const maintenance = computeMaintenance(playerId, state);
 
   // 4. All resource types in play this turn
-  const allResources = new Set<ResourceType>([
-    ...(Object.keys(generation) as ResourceType[]),
-    ...(Object.keys(maintenance) as ResourceType[]),
+  const allResources = new Set<StrategicResourceType>([
+    ...(Object.keys(generation) as StrategicResourceType[]),
+    ...(Object.keys(maintenance) as StrategicResourceType[]),
   ]);
 
   if (allResources.size === 0) {

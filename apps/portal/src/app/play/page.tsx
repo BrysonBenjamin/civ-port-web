@@ -31,6 +31,13 @@ function getTargetOrigin(engineUrl: string): string {
   }
 }
 
+function serializeImprovement(
+  improvement: GameSnapshot["map"][string]["improvement"],
+): EngineTileSnapshot["improvement"] {
+  if (typeof improvement === "string") return improvement;
+  return improvement?.type ?? null;
+}
+
 function buildEngineMapData(state: GameSnapshot): InitMapEvent["mapData"] {
   const tiles = Object.entries(state.map) as Array<[string, GameSnapshot["map"][string]]>;
 
@@ -43,7 +50,7 @@ function buildEngineMapData(state: GameSnapshot): InitMapEvent["mapData"] {
         feature: tile.feature,
         yields: tile.yields,
         ownerId: tile.ownerId,
-        improvement: tile.improvement?.type ?? null,
+        improvement: serializeImprovement(tile.improvement),
         unitIds: tile.unitIds,
         cityId: tile.cityId,
       };

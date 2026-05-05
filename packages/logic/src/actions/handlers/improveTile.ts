@@ -13,10 +13,12 @@ import type { GameAction, ImproveTileCommand, Improvement, YieldModifier, Improv
 import { ZERO_YIELD, getActivePlayer, slotKey } from "../../types";
 import { dispatch } from "../../events/bus";
 import { IMPROVEMENT_TECH_REQUIRED } from "../../constants";
+import { validateImprovementPlacement } from "../../utils/improvementValidation";
+import { playerHasUnlockedTech } from "../../utils/progressionUnlocks";
 
 // ─── Improvement yield table (mirrored from buildImprovement) ─────────────────
 
-const IMPROVEMENT_YIELDS: Record<ImprovementType, YieldModifier> = {
+const IMPROVEMENT_YIELDS: Partial<Record<ImprovementType, YieldModifier>> = {
   farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
   mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
   quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
@@ -34,17 +36,7 @@ function playerHasTechFor(
   improvementType: ImprovementType,
 ): boolean {
   const required = IMPROVEMENT_TECH_REQUIRED[improvementType];
-  if (!required) return true;
-
-  // Check ADR-014 progression system first, then legacy techUnlocks
-  const inProgression =
-    player.scienceProgress?.unlockedNodes.includes(required) ?? false;
-  const inLegacy =
-    player.techUnlocks[required] === true ||
-    // Support the can_build_X legacy pattern
-    player.techUnlocks[`can_build_${improvementType}`] === true;
-
-  return inProgression || inLegacy;
+  return playerHasUnlockedTech(player, required, [`can_build_${improvementType}`]);
 }
 
 // ─── Action ───────────────────────────────────────────────────────────────────
@@ -81,11 +73,10 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
     if (tile.improvement !== null)
       return { valid: false, reason: `Tile already has an improvement.` };
 
-    // 6. Terrain must be improvable
-    if (tile.baseTerrain === "ocean")
-      return { valid: false, reason: `Cannot improve ocean tiles.` };
-    if (tile.feature === "mountains")
-      return { valid: false, reason: `Cannot improve mountain tiles.` };
+    // 6. Improvement-specific placement rules
+    const placementError = validateImprovementPlacement(tile, params.improvement_type);
+    if (placementError)
+      return { valid: false, reason: placementError };
 
     // 7. Tech prerequisite
     if (!playerHasTechFor(activePlayer, params.improvement_type))
@@ -149,7 +140,7 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
       improvement:  newImprovement,
       yields:       updatedTileYields,
       unitIds: unitExpended
-        ? tile.unitIds.filter((id) => id !== unit.unit_id)
+        ? tile.unitIds.filter((id: string) => id !== unit.unit_id)
         : tile.unitIds,
     };
 

@@ -16,6 +16,7 @@ This directory tracks architectural decisions using the [Nygard ADR format](http
 | [ADR-008](./ADR-008-geospatial-validation-pattern.md) | Geospatial Validation Pattern for District Placement | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.1) |
 | [ADR-009](./ADR-009-adjacency-caching-strategy.md) | Adjacency Yield Caching vs. JIT Calculation | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.2) |
 | [ADR-010](./ADR-010-layered-unit-stacking.md) | Layered Unit Stacking — Slot System Design | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.3) |
+| [ADR-011](./ADR-011-hill-elevation-strategy.md) | Hill Elevation Strategy | Accepted | 2026-04-30 | Engine | T-E100, T-E101 |
 
 ## Statuses
 

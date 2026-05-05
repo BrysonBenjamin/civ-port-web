@@ -25,6 +25,10 @@ export const FEATURE_TINT: Record<TerrainFeature, string | null> = {
   hills:      "#a89060",
   reef:       "#40b0a0",
   geothermal_fissure: "#d97706",
+  floodplains: "#b59b68",
+  ice: "#d9f1ff",
+  oasis: "#2d8f78",
+  volcanic_soil: "#8b4d2f",
 };
 
 /** Resolve a tile's display colour: feature tint if present, else base terrain. */

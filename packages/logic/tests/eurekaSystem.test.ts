@@ -41,21 +41,27 @@ function makePlayer(id: string, extras: Partial<Player> = {}): Player {
   };
 }
 
-function makeTile(hexId: string, ownerId: string): Tile {
+function makeTile(hexId: string, ownerId: string, extras: Partial<Tile> = {}): Tile {
   return {
     hex_id:      hexId,
     coord:       { q: 1, r: 1 },
     baseTerrain: "plains",
     feature:     "none",
+    resource:    null,
     yields:      { matter: 2, energy: 1, data: 0, credits: 0 },
     ownerId,
     improvement: null,
     unitIds:     [],
     cityId:      null,
+    ...extras,
   };
 }
 
-function makeState(players: Player[], tileOwnerId = "p1"): GameState {
+function makeState(
+  players: Player[],
+  tileOwnerId = "p1",
+  tileExtras: Partial<Tile> = {},
+): GameState {
   const hexId = "1,1";
   return {
     turn: 1,
@@ -63,8 +69,8 @@ function makeState(players: Player[], tileOwnerId = "p1"): GameState {
     phase: "playing",
     era: "ANCIENT",
     players,
+    map: { [hexId]: makeTile(hexId, tileOwnerId, tileExtras) },
     religions: {},
-    map: { [hexId]: makeTile(hexId, tileOwnerId) },
     units: [],
     cities: [],
     districts: [],
@@ -204,7 +210,7 @@ describe("Eureka listener — direct dispatch", () => {
 
 describe("Integration — action → event → Eureka (produceNextState)", () => {
   it("BUILD_IMPROVEMENT quarry triggers MASONRY Eureka via full pipeline", () => {
-    const state    = makeState([makePlayer("p1")]);
+    const state    = makeState([makePlayer("p1")], "p1", { resource: "stone" });
     const newState = produceNextState(state, {
       type:             "BUILD_IMPROVEMENT",
       hex_id:           "1,1",
@@ -230,7 +236,7 @@ describe("Integration — action → event → Eureka (produceNextState)", () =>
   });
 
   it("dispatching the same action twice does not double-award the Eureka", () => {
-    const state  = makeState([makePlayer("p1")]);
+    const state  = makeState([makePlayer("p1")], "p1", { resource: "stone" });
     const state1 = produceNextState(state, {
       type:             "BUILD_IMPROVEMENT",
       hex_id:           "1,1",
@@ -251,7 +257,7 @@ describe("Integration — action → event → Eureka (produceNextState)", () =>
   });
 
   it("original state is not mutated by the action pipeline", () => {
-    const state = makeState([makePlayer("p1")]);
+    const state = makeState([makePlayer("p1")], "p1", { resource: "stone" });
     const originalEurekas = state.players[0].unlockedEurekas;
 
     produceNextState(state, {
@@ -263,7 +269,7 @@ describe("Integration — action → event → Eureka (produceNextState)", () =>
   });
 
   it("the Eureka log entry is included in the final state log", () => {
-    const state    = makeState([makePlayer("p1")]);
+    const state    = makeState([makePlayer("p1")], "p1", { resource: "stone" });
     const newState = produceNextState(state, {
       type: "BUILD_IMPROVEMENT", hex_id: "1,1", improvement_type: "quarry",
     });
@@ -276,8 +282,8 @@ describe("Integration — action → event → Eureka (produceNextState)", () =>
 
 describe("Determinism — same inputs produce same outputs", () => {
   it("running the same action on identical states produces identical new states", () => {
-    const stateA = makeState([makePlayer("p1")]);
-    const stateB = makeState([makePlayer("p1")]);
+    const stateA = makeState([makePlayer("p1")], "p1", { resource: "stone" });
+    const stateB = makeState([makePlayer("p1")], "p1", { resource: "stone" });
 
     const resultA = produceNextState(stateA, {
       type: "BUILD_IMPROVEMENT", hex_id: "1,1", improvement_type: "quarry",

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useMemo } from 'react';
-import { hexNeighbours } from '@civ/logic';
+import { hexNeighbours, isWaterTerrain } from '@civ/logic';
 import { axialToWorld } from '@civ/math';
 
 // Extracted from engine payload shape
@@ -18,11 +18,11 @@ export function SplineManager({ mapData, worldScale }: SplineManagerProps) {
 
     for (const hexId of rawIds) {
       const tile = mapData[hexId];
-      if (tile.baseTerrain === "ocean") continue;
+      if (isWaterTerrain(tile.baseTerrain)) continue;
 
       for (const nId of hexNeighbours(tile.coord)) {
         const nTile = mapData[nId];
-        if (nTile?.baseTerrain === "ocean") {
+        if (nTile && isWaterTerrain(nTile.baseTerrain)) {
           const edgeId = hexId < nId ? `${hexId}|${nId}` : `${nId}|${hexId}`;
           riverEdges.add(edgeId);
         }

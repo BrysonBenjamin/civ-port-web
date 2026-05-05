@@ -6,7 +6,7 @@
  */
 
 import type { GameAction, FoundCityCommand, City, District, HexId } from "../../types";
-import { getActivePlayer, slotKey } from "../../types";
+import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
 import { STARTING_CITY_HOUSING } from "../../constants";
 import { HexMath } from "../../utils";
 
@@ -29,7 +29,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
     const tile = state.map[unit.position];
     if (!tile) return { valid: false, reason: `Tile not found.` };
     if (tile.cityId !== null) return { valid: false, reason: `Tile already has a city.` };
-    if (tile.baseTerrain === "ocean") return { valid: false, reason: `Cannot settle on ocean.` };
+    if (isWaterTerrain(tile.baseTerrain)) return { valid: false, reason: `Cannot settle on water.` };
 
     return { valid: true };
   },
@@ -82,7 +82,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
 
     updatedMap[unit.position] = {
       ...updatedMap[unit.position],
-      unitIds: updatedMap[unit.position].unitIds.filter((id) => id !== unit.unit_id),
+      unitIds: updatedMap[unit.position].unitIds.filter((id: string) => id !== unit.unit_id),
       cityId,
       ownerId: unit.owner_id,
     };
