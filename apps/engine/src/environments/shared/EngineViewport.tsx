@@ -13,6 +13,7 @@ import {
 } from '@civ/assets';
 import TileGrid from '../../TileGrid';
 import ClutterInstanced from '../../ClutterInstanced';
+import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
 import { UnitManager } from '../../entities/UnitManager';
 import { InputManager } from '../../systems/InputManager';
@@ -23,7 +24,10 @@ import {
   createConfiguredWebGPURenderer,
   syncRendererExposure,
 } from '../../renderer/createConfiguredWebGPURenderer';
-import type { SplatUniforms } from '../../renderer/materials/SplatMaterial';
+import type {
+  SplatUniforms,
+  TerrainTextureSet,
+} from '../../renderer/materials/SplatMaterial';
 import type { EngineSceneData, TileGridDebugView, UnitFocusRequest } from './types';
 
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
@@ -52,25 +56,91 @@ function makeProceduralTexture(
   }
 
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.needsUpdate = true;
   return texture;
 }
 
-const GRASS_TEXTURE = makeProceduralTexture(64, (x, y) => {
-  const noise = hashNoise(x, y);
-  return [
-    Math.round(55 + noise * 25),
-    Math.round(100 + noise * 45),
-    Math.round(35 + noise * 20),
-  ];
-});
+function hexToRgb(hex: string): [number, number, number] {
+  const normalized = hex.replace('#', '');
+  const expanded = normalized.length === 3
+    ? normalized.split('').map((char) => `${char}${char}`).join('')
+    : normalized;
 
-const ROCK_TEXTURE = makeProceduralTexture(64, (x, y) => {
-  const noise = hashNoise(x * 2.3, y * 1.7);
-  const base = Math.round(85 + noise * 40);
-  return [base, Math.round(base * 0.93), Math.round(base * 0.85)];
-});
+  return [
+    Number.parseInt(expanded.slice(0, 2), 16),
+    Number.parseInt(expanded.slice(2, 4), 16),
+    Number.parseInt(expanded.slice(4, 6), 16),
+  ];
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function blendRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number,
+): [number, number, number] {
+  return [
+    clampByte(a[0] + (b[0] - a[0]) * t),
+    clampByte(a[1] + (b[1] - a[1]) * t),
+    clampByte(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function makeBiomeTexture(
+  baseHex: string,
+  accentHex: string,
+  shadowHex: string,
+  scale = 1,
+): THREE.DataTexture {
+  const base = hexToRgb(baseHex);
+  const accent = hexToRgb(accentHex);
+  const shadow = hexToRgb(shadowHex);
+
+  return makeProceduralTexture(64, (x, y) => {
+    const coarse = hashNoise(x * 0.6 * scale, y * 0.6 * scale);
+    const fine = hashNoise(x * 1.8 * scale + 19, y * 1.4 * scale + 31);
+    const blend = Math.min(1, Math.max(0, coarse * 0.7 + fine * 0.3));
+    const mixed = blendRgb(base, accent, blend * 0.55);
+    return blendRgb(shadow, mixed, 0.52 + fine * 0.4);
+  });
+}
+
+function makeWaterTexture(
+  baseHex: string,
+  highlightHex: string,
+  foamHex: string,
+): THREE.DataTexture {
+  const base = hexToRgb(baseHex);
+  const highlight = hexToRgb(highlightHex);
+  const foam = hexToRgb(foamHex);
+
+  return makeProceduralTexture(64, (x, y) => {
+    const wave =
+      (Math.sin(x * 0.22) + Math.cos(y * 0.31) + Math.sin((x + y) * 0.15)) / 3;
+    const ripple = hashNoise(x * 0.9 + 13, y * 1.3 + 29);
+    const mixAmount = clamp(0.3 + wave * 0.25 + ripple * 0.2, 0, 1);
+    const water = blendRgb(base, highlight, mixAmount);
+    return blendRgb(water, foam, clamp(ripple - 0.8, 0, 0.2) * 2.5);
+  });
+}
+
+function createTerrainTextureSet(terrainPalette: TerrainPalettePreset): TerrainTextureSet {
+  return {
+    plains: makeBiomeTexture(terrainPalette.terrain.plains, '#d4da7d', '#8c9350', 0.8),
+    grassland: makeBiomeTexture(terrainPalette.terrain.grassland, '#7ecf62', '#3e7a35', 0.9),
+    tundra: makeBiomeTexture(terrainPalette.terrain.tundra, '#b4cedb', '#6f8794', 0.75),
+    desert: makeBiomeTexture(terrainPalette.terrain.desert, '#f0ca7f', '#b88642', 0.65),
+    snow: makeBiomeTexture(terrainPalette.terrain.snow, '#ffffff', '#cfdceb', 0.6),
+    coast: makeWaterTexture(terrainPalette.terrain.coast, '#9edff4', '#f6f8ff'),
+    ocean: makeWaterTexture(terrainPalette.terrain.ocean, '#4a92e3', '#d6efff'),
+    rock: makeBiomeTexture(terrainPalette.cliffBase, '#b6977d', terrainPalette.cliffShadow, 1.1),
+  };
+}
 
 function paletteSwatch(colorValue: string): string {
   return colorValue;
@@ -384,6 +454,7 @@ export default function EngineViewport({
   sceneData,
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
+  selectedUnitId,
   background = '#0a0a0a',
   enableDebugTools = false,
   splatThresholds,
@@ -402,6 +473,7 @@ export default function EngineViewport({
   const showLightDebug = enableDebugTools && initialParams.has('lightdebug');
   const showTerrainGrid = enableDebugTools && initialParams.has('terraingrid');
   const showSplineDebug = enableDebugTools && initialParams.has('splines');
+  const showYieldsDefault = enableDebugTools && initialParams.has('yields');
 
   const [lightAzimuth, setLightAzimuth] = useState(63);
   const [lightElevation, setLightElevation] = useState(61);
@@ -422,9 +494,14 @@ export default function EngineViewport({
       ).id
       : DEFAULT_TERRAIN_PALETTE_ID,
   );
+  const [showYieldBillboards, setShowYieldBillboards] = useState(showYieldsDefault);
   const terrainPalette = useMemo<TerrainPalettePreset>(
     () => getTerrainPalettePreset(terrainPaletteId),
     [terrainPaletteId],
+  );
+  const terrainTextures = useMemo(
+    () => createTerrainTextureSet(terrainPalette),
+    [terrainPalette],
   );
   const mapBuffer = useMemo(
     () => (
@@ -450,18 +527,29 @@ export default function EngineViewport({
     const params = new URLSearchParams(window.location.search);
     params.set('plainspalette', terrainPaletteId);
     params.set('exposure', toneMappingExposure.toFixed(2));
+    if (showYieldBillboards) {
+      params.set('yields', '1');
+    } else {
+      params.delete('yields');
+    }
     const query = params.toString();
     window.history.replaceState(
       {},
       '',
       query ? `${window.location.pathname}?${query}` : window.location.pathname,
     );
-  }, [enableDebugTools, terrainPaletteId, toneMappingExposure]);
+  }, [enableDebugTools, showYieldBillboards, terrainPaletteId, toneMappingExposure]);
 
   useEffect(() => {
     if (!rendererRef.current) return;
     syncRendererExposure(rendererRef.current, toneMappingExposure);
   }, [toneMappingExposure]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(terrainTextures).forEach((texture) => texture.dispose());
+    };
+  }, [terrainTextures]);
 
   useEffect(() => {
     if (!splatUniformsRef.current || !splatThresholds) return;
@@ -510,7 +598,11 @@ export default function EngineViewport({
           bounds={worldBounds}
           fallbackTarget={fallbackCameraTarget}
         />
-        {sceneData && <InputManager />}
+        {sceneData && (
+          <InputManager
+            onToggleYieldBillboards={() => setShowYieldBillboards((value) => !value)}
+          />
+        )}
 
         {mapBuffer && sceneData && (
           <TileGrid
@@ -519,8 +611,7 @@ export default function EngineViewport({
             terrainPalette={terrainPalette}
             debugView={tileDebugView}
             showGrid={showTerrainGrid}
-            grassTexture={GRASS_TEXTURE}
-            rockTexture={ROCK_TEXTURE}
+            terrainTextures={terrainTextures}
             parchmentTexture={parchmentTexture ?? undefined}
             cloudMaskTexture={inkCloudMaskTexture ?? undefined}
             onSplatReady={(uniforms) => {
@@ -535,6 +626,10 @@ export default function EngineViewport({
 
         {sceneData && (
           <>
+            <YieldBillboardInstanced
+              mapData={sceneData.mapData}
+              visible={showYieldBillboards}
+            />
             <Suspense fallback={null}>
               <ClutterInstanced
                 mapData={sceneData.mapData}
@@ -551,6 +646,7 @@ export default function EngineViewport({
           <UnitManager
             units={sceneData.units}
             worldScale={1.0}
+            selectedUnitId={selectedUnitId}
             terrainPalette={terrainPalette}
           />
         )}

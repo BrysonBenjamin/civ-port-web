@@ -78,7 +78,6 @@ Proof-of-concept registry entries currently cover:
 
 | Command | File | Description |
 |---------|------|-------------|
-| `RESEARCH_TECH` | `actions/handlers/researchTech.ts` | Tech tree progression |
 | `PROPOSE_DEAL` | `actions/handlers/proposeDeal.ts` | Diplomacy deals |
 | `OPEN_TRADE_ROUTE` | `actions/handlers/openTradeRoute.ts` | Trade routes |
 

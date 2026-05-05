@@ -14,6 +14,7 @@ import {
   float,
   add,
   div,
+  max,
   mul,
   sub,
   select,
@@ -27,7 +28,11 @@ import {
 import type { TerrainPalettePreset } from '@civ/assets';
 import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT, TILE_BUFFER_STRIDE } from '@civ/math';
 import { HexConstants } from './constants';
-import { createSplatMaterial, type SplatUniforms } from './renderer/materials/SplatMaterial';
+import {
+  createSplatMaterial,
+  type SplatUniforms,
+  type TerrainTextureSet,
+} from './renderer/materials/SplatMaterial';
 import type { TileGridDebugView } from './environments/shared/types';
 
 interface TileGridProps {
@@ -36,8 +41,7 @@ interface TileGridProps {
   terrainPalette: TerrainPalettePreset;
   debugView?: TileGridDebugView;
   showGrid?: boolean;
-  grassTexture?: THREE.Texture;
-  rockTexture?: THREE.Texture;
+  terrainTextures?: TerrainTextureSet;
   parchmentTexture?: THREE.Texture;
   cloudMaskTexture?: THREE.Texture;
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
@@ -50,8 +54,7 @@ export default function TileGrid({
   terrainPalette,
   debugView = 'terrain',
   showGrid = false,
-  grassTexture,
-  rockTexture,
+  terrainTextures,
   parchmentTexture,
   cloudMaskTexture,
   onSplatReady,
@@ -65,11 +68,10 @@ export default function TileGrid({
   const materialNode = useMemo(() => {
     try {
       const tileChunkCount = count * (TILE_BUFFER_STRIDE / 3);
-      const tileStorage = storage(bufferAttr, 'vec3', tileChunkCount);
-      // Each tile is packed as [q, r, terrainType] + [elevation, featureType, visibility].
-      const tileData = tileStorage.element(add(instanceIndex, instanceIndex));
-      const tileMetadata = tileStorage.element(
-        add(add(instanceIndex, instanceIndex), 1),
+      const tileChunkIndex = add(instanceIndex, instanceIndex);
+      const tileData = storage(bufferAttr, 'vec3', tileChunkCount).element(tileChunkIndex);
+      const tileMetadata = storage(bufferAttr, 'vec3', tileChunkCount).element(
+        add(tileChunkIndex, float(1.0)),
       );
       const qNode = tileData.x;
       const rNode = tileData.y;
@@ -84,7 +86,27 @@ export default function TileGrid({
       const pzTerm = add(rNode, mul(qNode, float(0.5)));
       const pz = mul(mul(radius, sqrt3), pzTerm);
 
-      const finalPosition = add(positionLocal, vec3(px, float(0.0), pz));
+      const isHillFeature = equal(featureTypeNode, float(2.0));
+      const isMountainFeature = equal(featureTypeNode, float(5.0));
+      const hillScalar = select(
+        isMountainFeature,
+        mul(elevationNode, float(1.18)),
+        select(isHillFeature, elevationNode, float(0.0)),
+      );
+      const topWallMask = smoothstep(float(-0.05), float(0.24), positionLocal.y);
+      const topCapMask = smoothstep(float(0.02), float(0.25), positionLocal.y);
+      const radialRatio = div(
+        dot(positionLocal.xz, positionLocal.xz),
+        float(HexConstants.SIZE * HexConstants.SIZE),
+      );
+      const centerFalloff = max(float(0.0), sub(float(1.0), radialRatio));
+      const hillBaseLift = mul(hillScalar, mul(topWallMask, float(0.22)));
+      const hillPeakLift = mul(
+        hillScalar,
+        mul(topCapMask, mul(mul(centerFalloff, centerFalloff), float(0.82))),
+      );
+      const tileSurfaceLift = add(hillBaseLift, hillPeakLift);
+      const finalPosition = add(positionLocal, vec3(px, tileSurfaceLift, pz));
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
       const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
       const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
@@ -95,6 +117,7 @@ export default function TileGrid({
       const isDesert = equal(typeIdNode, float(4.0)) as any;
       const isOcean = equal(typeIdNode, float(5.0)) as any;
       const isSnow = equal(typeIdNode, float(6.0)) as any;
+      const isCoast = equal(typeIdNode, float(7.0)) as any;
       const isMarsh = equal(featureTypeNode, float(4.0)) as any;
       const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
       const parchmentTint = vec3(float(0.843), float(0.769), float(0.627));
@@ -180,15 +203,6 @@ export default function TileGrid({
       const oceanColor = color(terrainPalette.terrain.ocean);
       const snowColor = color(terrainPalette.terrain.snow);
 
-      const resolveTerrainColor = (terrainTypeNode: unknown) => select(
-        equal(terrainTypeNode as any, float(1.0)), plainsColor,
-        select(equal(terrainTypeNode as any, float(2.0)), grasslandColor,
-        select(equal(terrainTypeNode as any, float(3.0)), tundraColor,
-        select(equal(terrainTypeNode as any, float(4.0)), desertColor,
-        select(equal(terrainTypeNode as any, float(5.0)), oceanColor,
-        select(equal(terrainTypeNode as any, float(6.0)), snowColor, oceanColor))))),
-      );
-
       const resolveSurfaceColors = (
         terrainTypeNode: unknown,
         baseColorNode: unknown,
@@ -203,6 +217,7 @@ export default function TileGrid({
         const isDesertNode = equal(terrainTypeNode as any, float(4.0)) as any;
         const isOceanNode = equal(terrainTypeNode as any, float(5.0)) as any;
         const isSnowNode = equal(terrainTypeNode as any, float(6.0)) as any;
+        const isCoastNode = equal(terrainTypeNode as any, float(7.0)) as any;
         const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
 
         const plainsBase = mul(vec3(plainsColor as any), brightnessMask);
@@ -259,8 +274,16 @@ export default function TileGrid({
         );
 
         return {
-          fogReferenceColorNode: select(isOceanNode, staticWaterSurfaceColor, styledLandColor),
-          visibleColorNode: select(isOceanNode, animatedWaterSurfaceColor, styledLandColor),
+          fogReferenceColorNode: select(
+            isOceanNode,
+            staticWaterSurfaceColor,
+            select(isCoastNode, staticWaterSurfaceColor, styledLandColor),
+          ),
+          visibleColorNode: select(
+            isOceanNode,
+            animatedWaterSurfaceColor,
+            select(isCoastNode, animatedWaterSurfaceColor, styledLandColor),
+          ),
         };
       };
 
@@ -311,9 +334,13 @@ export default function TileGrid({
         select(isMarsh, float(0.08), float(0.02)),
       ) as any;
 
-      // ── Splat path: real grass/rock textures blended by slope ────────────
-      if (grassTexture && rockTexture) {
-        const { material: mat, uniforms } = createSplatMaterial({ grassTexture, rockTexture });
+      // ── Splat path: biome-aware textures blended with cartographic visibility ─
+      if (terrainTextures) {
+        const { material: mat, uniforms } = createSplatMaterial({
+          terrainTextures,
+          terrainTypeNode: typeIdNode,
+          elevationNode,
+        });
         const surfaceColors = resolveSurfaceColors(typeIdNode, vec3(mat.colorNode as any));
         const resolvedColorNode = debugView === 'normalWorld'
           ? normalDebugColor
@@ -336,7 +363,28 @@ export default function TileGrid({
       }
 
       // ── Palette fallback: per-biome solid colours ─────────────────────────
-      const biomeColor = resolveTerrainColor(typeIdNode);
+      const fallbackPlainsColor = color(terrainPalette.terrain.plains);
+      const fallbackGrasslandColor = color(terrainPalette.terrain.grassland);
+      const fallbackTundraColor = color(terrainPalette.terrain.tundra);
+      const fallbackDesertColor = color(terrainPalette.terrain.desert);
+      const fallbackCoastColor = color(terrainPalette.terrain.coast);
+      const fallbackOceanColor = color(terrainPalette.terrain.ocean);
+      const fallbackSnowColor = color(terrainPalette.terrain.snow);
+
+      const biomeColor = select(equal(typeIdNode, float(1.0)), fallbackPlainsColor,
+        select(equal(typeIdNode, float(2.0)), fallbackGrasslandColor,
+        select(equal(typeIdNode, float(3.0)), fallbackTundraColor,
+        select(equal(typeIdNode, float(4.0)), fallbackDesertColor,
+        select(equal(typeIdNode, float(5.0)), fallbackOceanColor,
+        select(equal(typeIdNode, float(6.0)), fallbackSnowColor,
+        select(equal(typeIdNode, float(7.0)), fallbackCoastColor, fallbackOceanColor)))))));
+
+      const fallbackRoughnessNode = select(isOcean, float(0.2),
+        select(isCoast, float(0.28),
+        select(isSnow, float(0.62),
+        select(isTundra, float(0.72), float(0.9))))) as any;
+      const fallbackMetalnessNode = select(isOcean, float(0.35),
+        select(isCoast, float(0.28), float(0.02))) as any;
 
       const cliffColor = mix(
         color(terrainPalette.cliffShadow),
@@ -360,8 +408,8 @@ export default function TileGrid({
       mat.wireframe = showGrid;
       mat.positionNode = finalPosition;
       mat.colorNode = visibleColorNode as any;
-      mat.roughnessNode = roughnessNode;
-      mat.metalnessNode = metalnessNode;
+      mat.roughnessNode = fallbackRoughnessNode;
+      mat.metalnessNode = fallbackMetalnessNode;
       mat.aoNode = float(1.0);
 
       return mat;
@@ -375,12 +423,11 @@ export default function TileGrid({
     cloudMaskTexture,
     count,
     debugView,
-    grassTexture,
     onSplatReady,
     parchmentTexture,
-    rockTexture,
     showGrid,
     terrainPalette,
+    terrainTextures,
   ]);
 
   return (

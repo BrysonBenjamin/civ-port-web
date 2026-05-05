@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { worldToAxial } from '@civ/math';
 import type {
@@ -19,6 +19,7 @@ export interface HoveredHex {
 interface InputManagerProps {
   onHoverHexChange?: (coord: HoveredHex | null) => void;
   onHexClick?: (coord: HoveredHex) => void;
+  onToggleYieldBillboards?: () => void;
 }
 
 function isInputClickEvent(value: unknown): value is InputClickEvent {
@@ -31,9 +32,22 @@ function isInputClickEvent(value: unknown): value is InputClickEvent {
   );
 }
 
-export function InputManager({ onHoverHexChange, onHexClick }: InputManagerProps) {
+export function InputManager({
+  onHoverHexChange,
+  onHexClick,
+  onToggleYieldBillboards,
+}: InputManagerProps) {
   const { camera, scene, size, gl } = useThree();
   const lastHoverKeyRef = useRef<string | null>(null);
+  const emitHoverChange = useEffectEvent((coord: HoveredHex | null) => {
+    onHoverHexChange?.(coord);
+  });
+  const emitHexClick = useEffectEvent((coord: HoveredHex) => {
+    onHexClick?.(coord);
+  });
+  const emitYieldToggle = useEffectEvent(() => {
+    onToggleYieldBillboards?.();
+  });
 
   useEffect(() => {
     const raycaster = new THREE.Raycaster();
@@ -49,7 +63,7 @@ export function InputManager({ onHoverHexChange, onHexClick }: InputManagerProps
       if (nextKey === lastHoverKeyRef.current) return;
 
       lastHoverKeyRef.current = nextKey;
-      onHoverHexChange?.(coord);
+      emitHoverChange(coord);
 
       if (coord) {
         const hoverMessage: HexHoveredEvent = { type: 'HEX_HOVERED', coord };
@@ -88,7 +102,7 @@ export function InputManager({ onHoverHexChange, onHexClick }: InputManagerProps
 
         const hit = pickGround(x, y);
         if (hit) {
-          onHexClick?.({ q: hit.q, r: hit.r });
+          emitHexClick({ q: hit.q, r: hit.r });
           const clickedMessage: HexClickedEvent = {
             type: 'HEX_CLICKED',
             coord: { q: hit.q, r: hit.r },
@@ -111,16 +125,25 @@ export function InputManager({ onHoverHexChange, onHexClick }: InputManagerProps
       emitHover(null);
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (event.code !== 'KeyY') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      emitYieldToggle();
+    };
+
     window.addEventListener('message', handlePortalMessage);
+    window.addEventListener('keydown', handleKeyDown);
     gl.domElement.addEventListener('pointermove', handlePointerMove);
     gl.domElement.addEventListener('pointerleave', handlePointerLeave);
 
     return () => {
       window.removeEventListener('message', handlePortalMessage);
+      window.removeEventListener('keydown', handleKeyDown);
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [camera, gl, onHexClick, onHoverHexChange, scene, size]);
+  }, [camera, emitHexClick, emitHoverChange, emitYieldToggle, gl, scene, size]);
 
   return null;
 }

@@ -1,5 +1,5 @@
 # Task Management Summary
-<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-05-03 -->
+<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-05-05 -->
 <!-- Source: tasks/active/*.md · tasks/completed/*.md · backlog/*.md -->
 <!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
@@ -12,11 +12,11 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | Domain | In-Progress | Pending | Blocked | Backlog |
 | :----- | :---------- | :------ | :------ | :------ |
-| **Logic** (`packages/logic`) | 0 | 5 | 0 | 0 |
-| **Portal** (`apps/portal`) | 0 | 5 | 1 | 0 |
-| **Engine** (`apps/engine`, `packages/math`) | 0 | 4 | 0 | 0 |
+| **Logic** (`packages/logic`) | 1 | 0 | 4 | 0 |
+| **Portal** (`apps/portal`) | 0 | 1 | 1 | 0 |
+| **Engine** (`apps/engine`, `packages/math`) | 1 | 4 | 6 | 0 |
 | **Cross** (shared / multi-domain) | 0 | 0 | 0 | 0 |
-| **Total** | **0** | **14** | **1** | **0** |
+| **Total** | **2** | **5** | **11** | **0** |
 
 ---
 
@@ -24,21 +24,22 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 ### 🟢 In-Progress
 
-_No Logic tasks currently in progress._
+| ID | Title | Priority | Claimed By | Blocks | Updated |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T-L101 | Expand shared terrain, feature, resource, and improvement taxonomy | high | a278/civ-port-web@HEAD | T-L102, T-L103, T-L104, T-L105, T-E102, T-E103, T-E105, T-E106 | 2026-04-30 |
 
 ### 🟠 Pending
 
-| ID | Title | Priority | Depends On | Updated |
-| :--- | :--- | :--- | :--- | :--- |
-| T-L012 | Tech tree scaffold | high | — | 2026-05-03 |
-| T-L013 | Civic tree scaffold | high | — | 2026-05-03 |
-| T-L014 | Religion system stub | normal | — | 2026-05-03 |
-| T-L015 | Era progression tracker | normal | — | 2026-05-03 |
-| T-L016 | HexPath BFS utility | low | — | 2026-05-03 |
+_No pending Logic tasks._
 
 ### 🔴 Blocked
 
-_No blocked Logic tasks._
+| ID | Title | Priority | Blocked By | Updated |
+| :--- | :--- | :--- | :--- | :--- |
+| T-L102 | Add builder harvest and clear actions for features and resources | high | T-L101 | 2026-04-30 |
+| T-L103 | Unify and harden improvement placement validation | high | T-L101 | 2026-04-30 |
+| T-L104 | Move improvement yield bonuses into a shared derived-yield pipeline | high | T-L101, T-L103 | 2026-04-30 |
+| T-L105 | Extend strategic resource accumulation to the full resource roster | high | T-L101 | 2026-04-30 |
 
 ### 🟡 Backlog
 
@@ -56,11 +57,7 @@ _No Portal tasks currently in progress._
 
 | ID | Title | Priority | Depends On | Updated |
 | :--- | :--- | :--- | :--- | :--- |
-| T-P012 | Game HUD overlay | high | — | 2026-05-03 |
-| T-P013 | City detail panel | normal | — | 2026-05-03 |
-| T-P014 | Unit action toolbar | normal | — | 2026-05-03 |
 | T-P015 | Minimap component | low | — | 2026-05-03 |
-| T-P016 | Game state inspector panel | normal | — | 2026-05-03 |
 
 ### 🔴 Blocked
 
@@ -80,7 +77,9 @@ _No Portal backlog items._
 
 ### 🟢 In-Progress
 
-_No Engine tasks currently in progress._
+| ID | Title | Priority | Claimed By | Blocks | Updated |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T-E100 | Architectural spike: hill elevation rendering strategy and elevation-data plumbing | high | a278/civ-port-web@HEAD | T-E101 | 2026-04-30 |
 
 ### 🟠 Pending
 
@@ -93,7 +92,14 @@ _No Engine tasks currently in progress._
 
 ### 🔴 Blocked
 
-_No blocked Engine tasks._
+| ID | Title | Priority | Blocked By | Updated |
+| :--- | :--- | :--- | :--- | :--- |
+| T-E101 | Expand terrain surfacing to exhaustive biome splats and hill-aware normals | high | T-E100 | 2026-04-30 |
+| T-E102 | Expand feature instancing to exhaustive overlay coverage | high | T-L101 | 2026-04-30 |
+| T-E103 | Add instanced 3D resource rendering for map resources | high | T-L101 | 2026-04-30 |
+| T-E104 | Add antiquity site and shipwreck visual markers | normal | T-E103, T-L101 | 2026-04-30 |
+| T-E105 | Render player-built improvements as tile meshes with suppression rules | high | T-L101, T-L103 | 2026-04-30 |
+| T-E106 | Add camera-facing yield and resource billboard overlays | normal | T-L101 | 2026-04-30 |
 
 ### 🟡 Backlog
 
@@ -119,7 +125,20 @@ _No blocked Cross-domain tasks._
 
 ## Cross-Domain Dependencies
 
-_No active cross-domain dependencies._
+| ID | Domain | Title | Depends On | Blocks |
+| :--- | :--- | :--- | :--- | :--- |
+| T-L101 | Logic | Expand shared terrain, feature, resource, and improvement taxonomy | — | T-L102, T-L103, T-L104, T-L105, T-E102, T-E103, T-E105, T-E106 |
+| T-L102 | Logic | Add builder harvest and clear actions for features and resources | T-L101 | — |
+| T-L103 | Logic | Unify and harden improvement placement validation | T-L101 | T-E105 |
+| T-L104 | Logic | Move improvement yield bonuses into a shared derived-yield pipeline | T-L101, T-L103 | — |
+| T-L105 | Logic | Extend strategic resource accumulation to the full resource roster | T-L101 | — |
+| T-E100 | Engine | Architectural spike: hill elevation rendering strategy and elevation-data plumbing | — | T-E101 |
+| T-E101 | Engine | Expand terrain surfacing to exhaustive biome splats and hill-aware normals | T-E100 | — |
+| T-E102 | Engine | Expand feature instancing to exhaustive overlay coverage | T-L101 | — |
+| T-E103 | Engine | Add instanced 3D resource rendering for map resources | T-L101 | — |
+| T-E104 | Engine | Add antiquity site and shipwreck visual markers | T-E103, T-L101 | — |
+| T-E105 | Engine | Render player-built improvements as tile meshes with suppression rules | T-L101, T-L103 | — |
+| T-E106 | Engine | Add camera-facing yield and resource billboard overlays | T-L101 | — |
 
 ---
 
@@ -132,17 +151,17 @@ Sorted by `completed_date` descending.
 | T-E028 | Add a single-tile biome inspector scenario for terrain and feature tuning | Engine | high | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
 | T-E029 | Add animated water and shoreline treatment to the TSL terrain pipeline | Engine | high | 2026-04-30 | ADR-005, ADR-006 |
 | T-E030 | Add procedural variation for plains, grassland, desert, and marsh terrain | Engine | normal | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
-| T-E025 | Build the cartographic parchment texture pipeline for fog-of-war rendering | Engine | high | 2026-04-29 | ADR-005, ADR-006 |
-| T-E026 | Implement tri-planar parchment and fog-state visibility shading in TileGrid | Engine | high | 2026-04-29 | ADR-005, ADR-006, ADR-007 |
-| T-E027 | Add procedural cloud or ink border transitions between parchment and explored terrain | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
+| T-E019 | Unit mesh instanced rendering in UnitManager.tsx | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
+| T-E020 | Add fog-of-war shader layer to TileGrid.tsx | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
 | T-E021 | Introduce a component-based sandbox scenario registry | Engine | high | 2026-04-29 | ADR-003, ADR-006, ADR-007 |
 | T-E022 | Refactor SandboxRoot to use a Leva-driven scenario menu | Engine | normal | 2026-04-29 | ADR-003, ADR-006 |
 | T-E023 | Add a dedicated FogOfWarScenario wrapper | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
 | T-E024 | Add a dedicated UnitStressScenario wrapper | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
-| T-X005 | Add a HousingCapScenario wrapper for sandbox logic integration | Cross | normal | 2026-04-29 | ADR-001, ADR-003, ADR-005 |
-| T-E019 | Unit mesh instanced rendering in UnitManager.tsx | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
-| T-E020 | Add fog-of-war shader layer to TileGrid.tsx | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
+| T-E025 | Build the cartographic parchment texture pipeline for fog-of-war rendering | Engine | high | 2026-04-29 | ADR-005, ADR-006 |
+| T-E026 | Implement tri-planar parchment and fog-state visibility shading in TileGrid | Engine | high | 2026-04-29 | ADR-005, ADR-006, ADR-007 |
+| T-E027 | Add procedural cloud or ink border transitions between parchment and explored terrain | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
 | T-L011 | Implement city growth cap system via housing in growthSystem.ts | Logic | normal | 2026-04-29 | ADR-001 |
+| T-X005 | Add a HousingCapScenario wrapper for sandbox logic integration | Cross | normal | 2026-04-29 | ADR-001, ADR-003, ADR-005 |
 | T-E007 | Implement ADR-005 buffer expansion — 4→6 floats per tile (`elevation`, `featureType`) | Engine | high | 2026-04-28 | ADR-005 |
 | T-E008 | Refactor `main.tsx` to route engine environments from the `env` query param | Engine | high | 2026-04-28 | ADR-003 |
 | T-E009 | Extract shared `WebGPURenderer` configuration into a reusable engine utility | Engine | high | 2026-04-28 | ADR-006 |

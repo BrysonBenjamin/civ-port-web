@@ -200,6 +200,24 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Reasoning:** Applying biome variation after the base source color is resolved lets one TSL graph serve both textured and fallback terrain without reintroducing per-path visual drift, while world-space sampling keeps the breakup continuous across ADR-007's hex layout.
 **Debt introduced (if any):** None.
 
+### [2026-05-04] T-L012 / T-L013 — Progression Task Cleanup
+**Decision:** Closed the tech-tree and civic-tree scaffold tasks as already satisfied by the existing progression stack (`progressionTypes`, `SET_RESEARCH`, `runProgressionSystem`, and `tests/progression.test.ts`).
+**Reasoning:** ADR-001 and ADR-002 are already honored by the newer player-scoped progression model, so re-adding the older one-off task API would create duplicate mechanics instead of advancing the deterministic command system.
+**Debt introduced (if any):** None.
+
+### [2026-05-04] T-P012 — Portal HUD and Play Shell
+**Decision:** Added a `/play` portal shell that embeds the production engine iframe, mirrors `useGameStore` state into the engine over `INIT_MAP`, and overlays a HUD that reads exclusively from the Zustand logic bridge.
+**Reasoning:** ADR-003 and ADR-004 both point toward a thin portal shell over the store boundary, so syncing the iframe through IPC while keeping all UI state derived from `useGameStore` delivers the HUD without leaking logic directly into portal components.
+**Debt introduced (if any):** None.
+
+### [2026-05-04] T-P013 / T-P014 / T-P016 — Play Surface Follow-up
+**Decision:** Added store-backed hex selection and command validation, then layered a city detail drawer, contextual unit-action toolbar, and a dev-only `?debug` state inspector onto `/play`.
+**Reasoning:** Keeping selection and command validation inside `useGameStore` preserves ADR-004's single portal-side logic bridge, while the toolbar and city panel stay aligned with ADR-003 by dispatching through the store instead of reaching into engine state directly.
+**Debt introduced (if any):** None.
+
+### [2026-05-04] T-L014 / T-L015 / T-L016 — Logic Scaffold Sweep
+**Decision:** Added `Religion` and `GameState.religions`, promoted `GameState.era` to a first-class field synced from science progression, and introduced the shared `hexPath()` helper with focused tests.
+**Reasoning:** Grouping the new type-layer scaffolds with the path utility kept the logic package internally consistent: future systems now have canonical state seams for religion and era gating, while movement/path consumers can share one deterministic hex utility instead of ad hoc traversal code.
 ### [2026-05-05] T-E031/T-E032/T-E033/T-E034 — Engine Selection, Camera, and Terrain Polish
 **Decision:** Added engine-side selected-unit highlighting, world-bounds camera clamping, eased `FOCUS_UNIT` camera pans, and half-weight neighbor blending inside the existing tile-buffer TSL graph.
 **Reasoning:** Keeping all four behaviors on top of the current IPC snapshot flow and 6-float tile buffer preserves ADR-003's display-only engine split, ADR-005's stable buffer contract, ADR-006's TSL-only material path, and ADR-007's shared axial world-space math without introducing a second camera or shader pipeline.

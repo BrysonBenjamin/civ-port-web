@@ -7,9 +7,10 @@ import type {
 } from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import {
-  DEFAULT_SANDBOX_SCENARIO_KEY,
-  SCENARIO_REGISTRY,
-  type ScenarioKey,
+  DEFAULT_SANDBOX_SCENARIO_ID,
+  SANDBOX_SCENARIOS,
+  getSandboxScenario,
+  type SandboxScenarioDefinition,
 } from './sandbox/scenarios';
 import {
   SandboxScenarioContext,
@@ -122,10 +123,11 @@ export function SandboxRoot() {
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const logCounterRef = useRef(0);
   const focusRequestIdRef = useRef(0);
+  type ScenarioKey = SandboxScenarioDefinition['id'];
   const controls = useControls('Test Environment', {
     activeScenario: {
-      options: Object.keys(SCENARIO_REGISTRY),
-      value: DEFAULT_SANDBOX_SCENARIO_KEY,
+      options: SANDBOX_SCENARIOS.map((scenario) => scenario.id),
+      value: DEFAULT_SANDBOX_SCENARIO_ID,
       label: 'scenario',
     },
     showPerformanceOverlay: {
@@ -203,11 +205,12 @@ export function SandboxRoot() {
   }, [appendLog]);
 
   const activeScenario = controls.activeScenario as ScenarioKey;
-  const ActiveScenario = SCENARIO_REGISTRY[activeScenario];
+  const activeScenarioDefinition = getSandboxScenario(activeScenario);
 
   useEffect(() => {
     setViewportPreset(null);
-  }, [activeScenario]);
+    loadScene(activeScenarioDefinition.build(), { log: false });
+  }, [activeScenarioDefinition, loadScene]);
 
   const contextValue = useMemo(
     () => ({
@@ -236,7 +239,6 @@ export function SandboxRoot() {
         enableDebugTools
         canvasOverlay={controls.showPerformanceOverlay ? <Stats showPanel={0} /> : null}
       >
-        <ActiveScenario key={activeScenario} />
         {controls.showEventLog && <SandboxEventLogPanel eventLog={eventLog} />}
       </EngineViewport>
     </SandboxScenarioContext.Provider>

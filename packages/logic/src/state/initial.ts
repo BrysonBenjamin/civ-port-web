@@ -58,6 +58,7 @@ export function generateHexMap(width: number, height: number): Record<HexId, Til
         coord: { q, r },
         baseTerrain,
         feature,
+        resource: null,
         yields: combineYields(
           BASE_YIELDS[baseTerrain],
           FEATURE_YIELD_BONUS[feature],
@@ -197,7 +198,9 @@ export function createInitialState(): GameState {
     turn: 1,
     activePlayerIndex: 0,
     phase: "playing",
+    era: "ANCIENT",
     players,
+    religions: {},
     map,
     units,
     cities: [],

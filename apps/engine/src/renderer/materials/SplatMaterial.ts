@@ -4,6 +4,7 @@ import {
   positionWorld,
   div,
   float,
+  select,
   smoothstep,
   mix,
   texture,
@@ -19,9 +20,21 @@ export interface SplatUniforms {
   edge1: { value: number };
 }
 
+export interface TerrainTextureSet {
+  plains: THREE.Texture;
+  grassland: THREE.Texture;
+  tundra: THREE.Texture;
+  desert: THREE.Texture;
+  coast: THREE.Texture;
+  ocean: THREE.Texture;
+  snow: THREE.Texture;
+  rock: THREE.Texture;
+}
+
 export interface SplatMaterialOptions {
-  grassTexture: THREE.Texture;
-  rockTexture: THREE.Texture;
+  terrainTextures: TerrainTextureSet;
+  terrainTypeNode: any;
+  elevationNode: any;
   // Slope threshold range — surfaces steeper than edge0→edge1 become rock.
   edge0?: number;
   edge1?: number;
@@ -38,8 +51,9 @@ export interface SplatMaterialOptions {
  *   uniforms.edge1.value = 0.78;  // tighten transition end
  */
 export function createSplatMaterial({
-  grassTexture,
-  rockTexture,
+  terrainTextures,
+  terrainTypeNode,
+  elevationNode,
   edge0 = 0.50,
   edge1 = 0.75,
   uvScale = 2.0,
@@ -50,22 +64,78 @@ export function createSplatMaterial({
   // World-space XZ planar projection — tiles consistently across the entire
   // map regardless of per-instance UV seams on the cylinder geometry.
   const worldUV = div(positionWorld.xz, float(uvScale));
+  const waterUV = div(positionWorld.xz, float(uvScale * 1.4));
 
-  const grassSample = texture(grassTexture, worldUV);
-  const rockSample  = texture(rockTexture,  worldUV);
+  const plainsSample = texture(terrainTextures.plains, worldUV);
+  const grasslandSample = texture(terrainTextures.grassland, worldUV);
+  const tundraSample = texture(terrainTextures.tundra, worldUV);
+  const desertSample = texture(terrainTextures.desert, worldUV);
+  const snowSample = texture(terrainTextures.snow, worldUV);
+  const coastSample = texture(terrainTextures.coast, waterUV);
+  const oceanSample = texture(terrainTextures.ocean, waterUV);
+  const rockSample  = texture(terrainTextures.rock,  worldUV);
 
   // normalWorld.y  ≡  dot(normalWorld, vec3(0, 1, 0))
   //   1.0 → face-up (hex top cap)    → grass
   //   0.0 → vertical (hex side face) → rock
   const slopeMask = smoothstep(edge0Node, edge1Node, normalWorld.y);
-
-  // mix(a, b, t): t=0 → a (rock on steep),  t=1 → b (grass on flat)
-  const splatColor = mix(rockSample, grassSample, slopeMask);
+  const isOcean = terrainTypeNode.equal(float(5.0));
+  const isCoast = terrainTypeNode.equal(float(7.0));
+  const landSurface = select(
+    terrainTypeNode.equal(float(1.0)),
+    plainsSample,
+    select(
+      terrainTypeNode.equal(float(2.0)),
+      grasslandSample,
+      select(
+        terrainTypeNode.equal(float(3.0)),
+        tundraSample,
+        select(
+          terrainTypeNode.equal(float(4.0)),
+          desertSample,
+          snowSample,
+        ),
+      ),
+    ),
+  );
+  const coastMask = smoothstep(float(0.025), float(0.09), elevationNode);
+  const waterSurface = select(
+    isCoast,
+    coastSample,
+    mix(oceanSample, coastSample, coastMask),
+  );
+  const splatColor = select(
+    isCoast,
+    waterSurface,
+    select(
+      isOcean,
+      waterSurface,
+      mix(rockSample, landSurface, slopeMask),
+    ),
+  );
+  const roughnessNode = select(
+    isCoast,
+    float(0.32),
+    select(
+      isOcean,
+      mix(float(0.18), float(0.32), coastMask),
+      float(0.88),
+    ),
+  );
+  const metalnessNode = select(
+    isCoast,
+    float(0.18),
+    select(
+      isOcean,
+      mix(float(0.36), float(0.18), coastMask),
+      float(0.02),
+    ),
+  );
 
   const mat = new THREE.MeshStandardNodeMaterial();
   mat.colorNode     = splatColor as any;
-  mat.roughnessNode = float(0.88)  as any;
-  mat.metalnessNode = float(0.02)  as any;
+  mat.roughnessNode = roughnessNode as any;
+  mat.metalnessNode = metalnessNode as any;
 
   return { material: mat, uniforms: { edge0: edge0Node, edge1: edge1Node } };
 }

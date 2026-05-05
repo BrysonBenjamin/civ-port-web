@@ -150,6 +150,7 @@ function createHousingScenarioState(
     turn: 1,
     activePlayerIndex: 0,
     phase: 'playing',
+    era: 'ANCIENT',
     players: [player],
     map,
     units: [unit],
@@ -163,6 +164,7 @@ function createHousingScenarioState(
     actionHistory: [],
     globalModifiers: {},
     activeModifiers: [],
+    religions: {},
     log: ['── Turn 1 ──', "Sandbox Player's turn."],
     randomSeed: 42,
   });

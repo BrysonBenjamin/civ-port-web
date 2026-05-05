@@ -6,7 +6,7 @@ export * from "./state/initial";
 export * from "./actions/registry";
 export * from "./systems/pipeline";
 export { runVisibilitySystem } from "./systems/visibilitySystem";
-export { hexNeighbours, parseHexKey, hexKey } from "./utils/hexMath";
+export { hexNeighbours, parseHexKey, hexKey, hexPath } from "./utils/hexMath";
 export * from "./utils/economyMath";
 export * from "./utils/prng";
 // Modifier engine (ADR-011) — also re-exported via types.ts; explicit here
@@ -25,15 +25,22 @@ export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from ".
 export type { SetResearchCommand } from "./actions/handlers/setResearch";
 export { SetResearchAction } from "./actions/handlers/setResearch";
 // Builder charges & strategic resources (ADR-016)
-export type { ImproveTileCommand } from "./types";
+export type { ImproveTileCommand, HarvestFeatureCommand, HarvestResourceCommand } from "./types";
 export { ImproveTileAction } from "./actions/handlers/improveTile";
+export { HarvestFeatureAction } from "./actions/handlers/harvestFeature";
+export { HarvestResourceAction } from "./actions/handlers/harvestResource";
 export { runResourceSystem } from "./systems/resources/resourceSystem";
 export {
   BUILDER_MAX_CHARGES,
   MAX_RESOURCE_STOCKPILE,
   RESOURCE_DEFICIT_COMBAT_PENALTY,
   IMPROVEMENT_TECH_REQUIRED,
-  IMPROVEMENT_RESOURCE_OUTPUT,
+  FEATURE_HARVEST_TECH_REQUIRED,
+  RESOURCE_HARVEST_TECH_REQUIRED,
+  FEATURE_HARVEST_BASE_YIELDS,
+  RESOURCE_HARVEST_BASE_YIELDS,
+  STRATEGIC_RESOURCE_IMPROVEMENTS,
+  STRATEGIC_RESOURCE_EXTRACTION_RATE,
   STARTING_CITY_HOUSING,
   UNIT_RESOURCE_MAINTENANCE,
 } from "./constants";
@@ -62,4 +69,6 @@ export {
   SURPRISE_WAR_GRIEVANCES,
   FORMAL_WAR_GRIEVANCES,
   ERA_THRESHOLDS,
+  GAME_ERA_SEQUENCE,
+  GAME_ERA_TECH_UNLOCK_REQUIREMENTS,
 } from "./constants";

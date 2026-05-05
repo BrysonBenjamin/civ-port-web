@@ -2,18 +2,25 @@
 id: T-L012
 domain: logic
 title: Tech tree scaffold
-status: todo
+status: done
 priority: high
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: codex/t-l012-t-l013-t-p012
+completed_date: 2026-05-04
+adr_impact: [ADR-001, ADR-002]
 linked_debt: []
 linked_adr: [ADR-001, ADR-002]
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-04
 ---
 
 # T-L012: Tech Tree Scaffold
+
+Closed as satisfied by the existing progression stack: `TechNode` blueprints,
+player-scoped science progress, the `SET_RESEARCH` action, and
+`packages/logic/tests/progression.test.ts` already cover the scaffold this
+task asked for.
 
 Implement a `TechTree` data structure in `packages/logic/src/types.ts` with
 tech nodes (`id`, `cost`, `era`, `prerequisites`, `eurekaCondition`) and add a
