@@ -36,6 +36,7 @@ export {
   parseHexKey,
   hexDistance,
   hexNeighbours,
+  hexPath,
   isAdjacent,
   hexRing,
   hexArea,
@@ -84,6 +85,17 @@ export type YieldType =
   | "SCIENCE"
   | "CULTURE"
   | "FAITH";
+
+export type EraType =
+  | "ANCIENT"
+  | "CLASSICAL"
+  | "MEDIEVAL"
+  | "RENAISSANCE"
+  | "INDUSTRIAL"
+  | "MODERN"
+  | "ATOMIC"
+  | "INFORMATION"
+  | "FUTURE";
 
 // ── Improvements ─────────────────────────────────────────────────────────────
 
@@ -232,6 +244,15 @@ export interface ResourceStockpile {
 /** Sparse map — absent key = resource not yet in play for this player. */
 export type ResourceLedger = Partial<Record<ResourceType, ResourceStockpile>>;
 
+// ─── 3a. RELIGION LAYER ──────────────────────────────────────────────────────
+
+export interface Religion {
+  readonly id: string;
+  readonly founder: string;
+  readonly tenets: readonly string[];
+  readonly spreadCount: number;
+}
+
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
 
 export interface Treasury {
@@ -292,7 +313,9 @@ export interface GameState {
   readonly turn: number;
   readonly activePlayerIndex: number;
   readonly phase: GamePhase;
+  readonly era: EraType;
   readonly players: Player[];
+  readonly religions: Record<string, Religion>;
   readonly map: Record<HexId, Tile>;
   readonly units: Unit[];
   readonly cities: City[];

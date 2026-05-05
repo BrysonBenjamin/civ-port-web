@@ -135,7 +135,9 @@ function makeBaseState(playerExtras: Partial<Player> = {}): GameState {
     turn:              1,
     activePlayerIndex: 0,
     phase:             "playing",
+    era:               "ANCIENT",
     players:           [makePlayer(playerExtras)],
+    religions:         {},
     map: {
       "0,0": makeTile("0,0", { ownerId: "p1" }),
       "1,1": makeTile("1,1", { ownerId: "p1", unitIds: ["builder-1"] }),

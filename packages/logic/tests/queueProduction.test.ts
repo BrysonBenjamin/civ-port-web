@@ -79,7 +79,9 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     turn: 1,
     activePlayerIndex: 0,
     phase: "playing",
+    era: "ANCIENT",
     players: [makePlayer("p1")],
+    religions: {},
     map: {
       "0,0": makeTile("0,0", 3, "city-1"),
       "1,0": makeTile("1,0", 2),

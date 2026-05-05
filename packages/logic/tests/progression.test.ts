@@ -22,7 +22,10 @@ import { beforeEach, afterEach, describe, it, expect } from "vitest";
 import { setupEventBus } from "../src/events/setup";
 import { reset, dispatch } from "../src/events/bus";
 import { produceNextState } from "../src/state/store";
-import { validateDAG } from "../src/systems/progression/progressionSystem";
+import {
+  runProgressionSystem,
+  validateDAG,
+} from "../src/systems/progression/progressionSystem";
 import { TECH_NODES } from "../src/systems/progression/techTree";
 import { CIVIC_NODES } from "../src/systems/progression/civicTree";
 import { EMPTY_RESEARCH_PROGRESS } from "../src/systems/progression/progressionTypes";
@@ -93,7 +96,9 @@ function makeState(playerOverrides: Partial<Player> = {}, dataYield = 5, credits
     turn:               1,
     activePlayerIndex:  0,
     phase:              "playing",
+    era:                "ANCIENT",
     players:            [makePlayer(playerOverrides)],
+    religions:          {},
     map:                { "0,0": makeTile("0,0", dataYield, creditsYield) },
     units:              [],
     cities:             [makeCity(["0,0"])],
@@ -433,7 +438,42 @@ describe("Eureka → instant research completion", () => {
   });
 });
 
-// ─── 6. Immutability ──────────────────────────────────────────────────────────
+// ─── 6. Global era tracker ────────────────────────────────────────────────────
+
+describe("Global era tracker", () => {
+  it("starts in the Ancient era", () => {
+    expect(makeState().era).toBe("ANCIENT");
+  });
+
+  it("advances the global era to Classical after enough Ancient techs are unlocked", () => {
+    const progress: ResearchProgress = {
+      unlockedNodes: ["POTTERY", "MINING", "ANIMAL_HUSBANDRY"],
+      activeResearch: null,
+      accumulatedProgress: {},
+    };
+    const state = makeState({ scienceProgress: progress });
+
+    const result = runProgressionSystem(state);
+
+    expect(result.era).toBe("CLASSICAL");
+    expect(result.log.at(-1)).toMatch(/Classical Era/i);
+  });
+
+  it("does not advance the global era when the current-era unlock threshold is not met", () => {
+    const progress: ResearchProgress = {
+      unlockedNodes: ["POTTERY", "MINING"],
+      activeResearch: null,
+      accumulatedProgress: {},
+    };
+    const state = makeState({ scienceProgress: progress });
+
+    const result = runProgressionSystem(state);
+
+    expect(result.era).toBe("ANCIENT");
+  });
+});
+
+// ─── 7. Immutability ──────────────────────────────────────────────────────────
 
 describe("Immutability — state is never mutated", () => {
   it("SET_RESEARCH does not mutate the input state", () => {

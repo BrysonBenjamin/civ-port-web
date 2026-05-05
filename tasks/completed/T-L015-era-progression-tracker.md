@@ -2,15 +2,17 @@
 id: T-L015
 domain: logic
 title: Era progression tracker
-status: todo
+status: done
 priority: normal
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: codex/t-l012-t-l013-t-p012
+completed_date: 2026-05-04
+adr_impact: [ADR-001]
 linked_debt: []
 linked_adr: []
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-04
 ---
 
 # T-L015: Era Progression Tracker

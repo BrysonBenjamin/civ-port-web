@@ -1,4 +1,4 @@
-import { Gamepad2, ChevronRight, Compass, Globe, Server } from 'lucide-react';
+import { Gamepad2, ChevronRight, Globe, Server } from 'lucide-react';
 
 export default function Home() {
   return (
@@ -27,14 +27,23 @@ export default function Home() {
         {/* CTA */}
         <div className="relative group">
           <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl blur opacity-25 group-hover:opacity-75 transition duration-500 group-hover:duration-200"></div>
-          <a 
-            href={process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173"}
-            className="relative inline-flex items-center gap-4 px-10 py-5 bg-slate-50 text-slate-950 rounded-2xl font-bold text-[1.1rem] hover:bg-white transition-all hover:scale-[1.02] active:scale-95 shadow-xl"
-          >
-            <Gamepad2 className="w-7 h-7 transition-transform group-hover:-rotate-12 text-blue-600" />
-            <span>Launch Engine</span>
-            <ChevronRight className="w-6 h-6 ml-2 opacity-50 group-hover:translate-x-1 group-hover:opacity-100 transition-all" />
-          </a>
+          <div className="relative flex flex-col items-center gap-4">
+            <a
+              href="/play"
+              className="relative inline-flex items-center gap-4 px-10 py-5 bg-slate-50 text-slate-950 rounded-2xl font-bold text-[1.1rem] hover:bg-white transition-all hover:scale-[1.02] active:scale-95 shadow-xl"
+            >
+              <Gamepad2 className="w-7 h-7 transition-transform group-hover:-rotate-12 text-blue-600" />
+              <span>Enter Command Table</span>
+              <ChevronRight className="w-6 h-6 ml-2 opacity-50 group-hover:translate-x-1 group-hover:opacity-100 transition-all" />
+            </a>
+
+            <a
+              href={process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173"}
+              className="text-sm font-medium text-slate-300 transition hover:text-white"
+            >
+              Open raw engine sandbox
+            </a>
+          </div>
         </div>
 
         {/* Features Grid */}

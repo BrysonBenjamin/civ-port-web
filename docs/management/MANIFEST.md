@@ -38,7 +38,6 @@
 
 | Command | Description | Domain | Linked ADR / Roadmap |
 | :--- | :--- | :--- | :--- |
-| `RESEARCH_TECH` | Tech tree progression | Logic | logic-roadmap.md |
 | `PROPOSE_DEAL` | Diplomacy deal offers | Logic | logic-roadmap.md |
 | `OPEN_TRADE_ROUTE` | Trade route establishment | Logic | logic-roadmap.md |
 

@@ -5,9 +5,10 @@ import type {
   Tile,
   TerrainFeature,
   GameState,
+  ValidationResult,
 } from "@civ/logic";
 import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
-import { createInitialState, produceNextState } from "@civ/logic";
+import { createInitialState, getAction, produceNextState } from "@civ/logic";
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 
@@ -37,26 +38,84 @@ export function tileColor(tile: Tile): string {
 interface GameStore {
   state: GameState;
   selectedUnitId: string | null;
+  selectedHexId: string | null;
   dispatch: (command: Command) => void;
+  canDispatch: (command: Command) => ValidationResult;
+  selectHex: (hexId: string | null) => void;
   selectUnit: (unitId: string | null) => void;
   resetGame: () => void;
 }
 
-export const useGameStore = create<GameStore>((set) => ({
+function syncSelection(
+  state: GameState,
+  selectedUnitId: string | null,
+  selectedHexId: string | null,
+): Pick<GameStore, "selectedUnitId" | "selectedHexId"> {
+  const selectedUnit = selectedUnitId
+    ? state.units.find((unit) => unit.unit_id === selectedUnitId) ?? null
+    : null;
+
+  return {
+    selectedUnitId: selectedUnit?.unit_id ?? null,
+    selectedHexId: selectedUnit
+      ? selectedUnit.position
+      : (selectedHexId && state.map[selectedHexId] ? selectedHexId : null),
+  };
+}
+
+export const useGameStore = create<GameStore>((set, get) => ({
   state: createInitialState(),
   selectedUnitId: null,
+  selectedHexId: null,
 
   dispatch: (command: Command) => {
-    set((store) => ({
-      state: produceNextState(store.state, command),
-    }));
+    set((store) => {
+      const nextState = produceNextState(store.state, command);
+
+      return {
+        state: nextState,
+        ...syncSelection(
+          nextState,
+          store.selectedUnitId,
+          store.selectedHexId,
+        ),
+      };
+    });
+  },
+
+  canDispatch: (command: Command) => {
+    if (command.type === "END_TURN") return { valid: true };
+
+    const action = getAction(command.type);
+    if (!action) {
+      return { valid: false, reason: `Unknown command: ${command.type}.` };
+    }
+
+    return action.validate(get().state, command);
+  },
+
+  selectHex: (hexId: string | null) => {
+    set({ selectedHexId: hexId });
   },
 
   selectUnit: (unitId: string | null) => {
-    set({ selectedUnitId: unitId });
+    set((store) => {
+      const selectedUnit = unitId
+        ? store.state.units.find((unit) => unit.unit_id === unitId) ?? null
+        : null;
+
+      return {
+        selectedUnitId: selectedUnit?.unit_id ?? null,
+        selectedHexId: selectedUnit?.position ?? store.selectedHexId,
+      };
+    });
   },
 
   resetGame: () => {
-    set({ state: createInitialState(), selectedUnitId: null });
+    set({
+      state: createInitialState(),
+      selectedUnitId: null,
+      selectedHexId: null,
+    });
   },
 }));

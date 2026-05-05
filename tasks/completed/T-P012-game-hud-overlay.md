@@ -2,15 +2,17 @@
 id: T-P012
 domain: portal
 title: Game HUD overlay
-status: todo
+status: done
 priority: high
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: codex/t-l012-t-l013-t-p012
+completed_date: 2026-05-04
+adr_impact: [ADR-003, ADR-004]
 linked_debt: []
 linked_adr: [ADR-003]
 created: 2026-05-03
-updated: 2026-05-03
+updated: 2026-05-04
 ---
 
 # T-P012: Game HUD Overlay
