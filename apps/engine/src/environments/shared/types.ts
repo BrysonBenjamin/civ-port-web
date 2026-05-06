@@ -13,9 +13,15 @@ export interface UnitFocusRequest {
   requestId: number;
 }
 
+export interface EngineEdgeOverlayConfig {
+  focusHexId?: string;
+  showCornerMarkers?: boolean;
+}
+
 export interface EngineSceneData {
   width: number;
   height: number;
   mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
+  edgeOverlay?: EngineEdgeOverlayConfig;
 }

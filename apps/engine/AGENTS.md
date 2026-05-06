@@ -82,3 +82,8 @@ import { storage, instanceIndex, color, select, equal, float, smoothstep } from 
 ```
 
 Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The renderer reads the head `vec4` chunk (`q`, `r`, `terrainType`, `elevation`) per tile and the tail `vec4` chunk (`featureType`, `visibility`, `edgeMask`, `resourceId`) for terrain-state shading and future river / resource passes.
+
+Hex-edge overlays for rivers and cliffs are canonical **top-face strip meshes**
+derived from `@civ/math` visible-side helpers. Do not reintroduce centered bar
+primitives or alternate side-mapping geometry. See
+`docs/architecture/hex-edge-overlay.md`.

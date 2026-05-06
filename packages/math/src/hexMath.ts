@@ -1,15 +1,16 @@
 import {
   createHexEdges,
+  type OwnedHexEdge,
   type HexCoordinate,
   type HexEdgeType,
   type HexId,
-  type OwnedHexEdge,
   type Tile,
 } from "@civ/types";
 
 const SQRT3 = Math.sqrt(3);
 export const HEX_LAYOUT = "flat-top" as const;
 export const HEX_GEOMETRY_THETA_START = Math.PI / 6;
+export const HEX_GEOMETRY_RADIAL_SEGMENTS = 6 as const;
 export const HEX_DIRECTIONS = {
   E: { q: +1, r: 0 },
   W: { q: -1, r: 0 },
@@ -18,13 +19,75 @@ export const HEX_DIRECTIONS = {
   NE: { q: +1, r: -1 },
   SW: { q: -1, r: +1 },
 } as const;
+export const VISIBLE_HEX_SIDES = ["N", "NE", "SE", "S", "SW", "NW"] as const;
 
 export type HexDirection = keyof typeof HEX_DIRECTIONS;
+export type VisibleHexSide = typeof VISIBLE_HEX_SIDES[number];
+export type HexTopFacePoint = readonly [number, number];
+export type HexEdgeSegment = readonly [HexTopFacePoint, HexTopFacePoint];
+export type HexBorderStripPoints = readonly [
+  outerStart: HexTopFacePoint,
+  outerEnd: HexTopFacePoint,
+  innerEnd: HexTopFacePoint,
+  innerStart: HexTopFacePoint,
+];
+
+export interface HexTopFaceVertexPoints {
+  readonly topLeft: HexTopFacePoint;
+  readonly topRight: HexTopFacePoint;
+  readonly right: HexTopFacePoint;
+  readonly bottomRight: HexTopFacePoint;
+  readonly bottomLeft: HexTopFacePoint;
+  readonly left: HexTopFacePoint;
+}
 
 interface SharedEdgeResolution {
   readonly edge: OwnedHexEdge;
   readonly owner: HexCoordinate;
 }
+
+interface VisibleHexBorderResolution extends SharedEdgeResolution {
+  readonly side: VisibleHexSide;
+}
+
+const OWNED_EDGE_TO_VISIBLE_SIDE: Record<OwnedHexEdge, VisibleHexSide> = {
+  NE: "SE",
+  E: "NE",
+  SE: "N",
+};
+
+const VISIBLE_SIDE_TO_OWNER_OFFSET: Record<
+  VisibleHexSide,
+  {
+    readonly ownerOffset: HexCoordinate;
+    readonly edge: OwnedHexEdge;
+  }
+> = {
+  N: {
+    ownerOffset: { q: 0, r: 0 },
+    edge: "SE",
+  },
+  NE: {
+    ownerOffset: { q: 0, r: 0 },
+    edge: "E",
+  },
+  SE: {
+    ownerOffset: { q: 0, r: 0 },
+    edge: "NE",
+  },
+  S: {
+    ownerOffset: { q: 0, r: -1 },
+    edge: "SE",
+  },
+  SW: {
+    ownerOffset: { q: -1, r: 0 },
+    edge: "E",
+  },
+  NW: {
+    ownerOffset: { q: -1, r: +1 },
+    edge: "NE",
+  },
+};
 
 export function hexKey(coord: HexCoordinate): HexId {
   return `${coord.q},${coord.r}`;
@@ -64,6 +127,184 @@ export function axialToWorld(q: number, r: number, size: number): [number, numbe
   ];
 }
 
+/**
+ * Mirrors the top-face vertex generation used by Three's CylinderGeometry for
+ * the flat-top hex meshes in the engine: x = sin(theta), z = cos(theta).
+ */
+export function buildHexTopFaceVertexRing(size: number): readonly HexTopFacePoint[] {
+  return Array.from({ length: HEX_GEOMETRY_RADIAL_SEGMENTS }, (_, index) => {
+    const theta = (index / HEX_GEOMETRY_RADIAL_SEGMENTS) * (Math.PI * 2) + HEX_GEOMETRY_THETA_START;
+    return [
+      Math.sin(theta) * size,
+      Math.cos(theta) * size,
+    ] as HexTopFacePoint;
+  });
+}
+
+export function getHexTopFaceVertexPoints(size: number): HexTopFaceVertexPoints {
+  const ring = buildHexTopFaceVertexRing(size);
+
+  return {
+    topRight: ring[0],
+    right: ring[1],
+    bottomRight: ring[2],
+    bottomLeft: ring[3],
+    left: ring[4],
+    topLeft: ring[5],
+  };
+}
+
+export function getVisibleHexSideForOwnedEdge(edge: OwnedHexEdge): VisibleHexSide {
+  return OWNED_EDGE_TO_VISIBLE_SIDE[edge];
+}
+
+export function getVisibleHexBorderLocalSegments(
+  size: number,
+): Record<VisibleHexSide, HexEdgeSegment> {
+  const points = getHexTopFaceVertexPoints(size);
+
+  return {
+    N: [points.topLeft, points.topRight],
+    NE: [points.topRight, points.right],
+    SE: [points.right, points.bottomRight],
+    S: [points.bottomRight, points.bottomLeft],
+    SW: [points.bottomLeft, points.left],
+    NW: [points.left, points.topLeft],
+  };
+}
+
+export function getVisibleHexBorderWorldSegment(
+  origin: HexCoordinate,
+  side: VisibleHexSide,
+  size: number,
+): HexEdgeSegment {
+  const [centerX, centerZ] = axialToWorld(origin.q, origin.r, size);
+  const [start, end] = getVisibleHexBorderLocalSegments(size)[side];
+
+  return [
+    [centerX + start[0], centerZ + start[1]],
+    [centerX + end[0], centerZ + end[1]],
+  ] as const;
+}
+
+export function getVisibleHexBorderStripLocalPoints(
+  side: VisibleHexSide,
+  size: number,
+  depth: number,
+): HexBorderStripPoints {
+  const [outerStart, outerEnd] = getVisibleHexBorderLocalSegments(size)[side];
+  const midpointX = (outerStart[0] + outerEnd[0]) / 2;
+  const midpointZ = (outerStart[1] + outerEnd[1]) / 2;
+  const inwardLength = Math.hypot(midpointX, midpointZ);
+
+  if (inwardLength === 0) {
+    throw new Error(`Failed to derive inward direction for visible side ${side}.`);
+  }
+
+  const inwardX = (-midpointX / inwardLength) * depth;
+  const inwardZ = (-midpointZ / inwardLength) * depth;
+  const innerStart: HexTopFacePoint = [outerStart[0] + inwardX, outerStart[1] + inwardZ];
+  const innerEnd: HexTopFacePoint = [outerEnd[0] + inwardX, outerEnd[1] + inwardZ];
+
+  return [
+    outerStart,
+    outerEnd,
+    innerEnd,
+    innerStart,
+  ] as const;
+}
+
+export function getVisibleHexBorderStripWorldPoints(
+  origin: HexCoordinate,
+  side: VisibleHexSide,
+  size: number,
+  depth: number,
+): HexBorderStripPoints {
+  const [centerX, centerZ] = axialToWorld(origin.q, origin.r, size);
+  const [outerStart, outerEnd, innerEnd, innerStart] = getVisibleHexBorderStripLocalPoints(side, size, depth);
+
+  return [
+    [centerX + outerStart[0], centerZ + outerStart[1]],
+    [centerX + outerEnd[0], centerZ + outerEnd[1]],
+    [centerX + innerEnd[0], centerZ + innerEnd[1]],
+    [centerX + innerStart[0], centerZ + innerStart[1]],
+  ] as const;
+}
+
+export function resolveVisibleHexBorderOwner(
+  origin: HexCoordinate,
+  side: VisibleHexSide,
+): VisibleHexBorderResolution {
+  const resolution = VISIBLE_SIDE_TO_OWNER_OFFSET[side];
+
+  return {
+    side,
+    edge: resolution.edge,
+    owner: {
+      q: origin.q + resolution.ownerOffset.q,
+      r: origin.r + resolution.ownerOffset.r,
+    },
+  };
+}
+
+/**
+ * Canonical shared-edge segment derivation for the flat-top axial layout.
+ *
+ * The border between two adjacent hexes is the perpendicular bisector between
+ * their centers, with a half-length of `size / 2` because a regular hex's side
+ * length equals its circumradius.
+ */
+export function getSharedHexEdgeWorldSegment(
+  a: HexCoordinate,
+  b: HexCoordinate,
+  size: number,
+): HexEdgeSegment | null {
+  if (!areAdjacentHexCoordinates(a, b)) {
+    return null;
+  }
+
+  const [ax, az] = axialToWorld(a.q, a.r, size);
+  const [bx, bz] = axialToWorld(b.q, b.r, size);
+  const dx = bx - ax;
+  const dz = bz - az;
+  const centerDistance = Math.hypot(dx, dz);
+
+  if (centerDistance === 0) {
+    return null;
+  }
+
+  const midpointX = (ax + bx) / 2;
+  const midpointZ = (az + bz) / 2;
+  const tangentHalfLength = size / 2;
+  const tangentX = (-dz / centerDistance) * tangentHalfLength;
+  const tangentZ = (dx / centerDistance) * tangentHalfLength;
+
+  return [
+    [midpointX - tangentX, midpointZ - tangentZ],
+    [midpointX + tangentX, midpointZ + tangentZ],
+  ] as const;
+}
+
+export function getOwnedHexEdgeWorldSegment(
+  origin: HexCoordinate,
+  edge: OwnedHexEdge,
+  size: number,
+): HexEdgeSegment {
+  return getVisibleHexBorderWorldSegment(origin, getVisibleHexSideForOwnedEdge(edge), size);
+}
+
+export function getOwnedHexEdgeLocalSegments(
+  size: number,
+): Record<OwnedHexEdge, HexEdgeSegment> {
+  const visibleSegments = getVisibleHexBorderLocalSegments(size);
+
+  return {
+    NE: visibleSegments[getVisibleHexSideForOwnedEdge("NE")],
+    E: visibleSegments[getVisibleHexSideForOwnedEdge("E")],
+    SE: visibleSegments[getVisibleHexSideForOwnedEdge("SE")],
+  };
+}
+
 // Inverse of the shared flat-top axial projection above.
 export function worldToAxial(worldX: number, worldZ: number, size: number): [number, number] {
   const q = ((2 / 3) * worldX) / size;
@@ -83,6 +324,10 @@ function resolveHexDirection(from: HexCoordinate, to: HexCoordinate): HexDirecti
   }
 
   return null;
+}
+
+function areAdjacentHexCoordinates(a: HexCoordinate, b: HexCoordinate): boolean {
+  return resolveHexDirection(a, b) !== null;
 }
 
 export function resolveSharedEdge(a: HexCoordinate, b: HexCoordinate): SharedEdgeResolution | null {

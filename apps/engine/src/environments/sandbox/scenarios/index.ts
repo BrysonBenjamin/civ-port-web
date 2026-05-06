@@ -9,6 +9,8 @@ import type {
 import { isWaterTerrain } from '@civ/types';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import { BiomeInspectorScenario } from './terrain/BiomeInspectorScenario';
+import { HexOverlayPreviewScenario } from './terrain/HexOverlayPreviewScenario';
+import { RiverEdgeViewerScenario } from './terrain/RiverEdgeViewerScenario';
 
 const ZERO_YIELDS = {
   matter: 0,
@@ -91,7 +93,7 @@ function clampVisibility(value: number): number {
 }
 
 export interface SandboxScenarioDefinition {
-  id: 'all-desert' | 'large-island' | 'single-tile-explorer' | 'unit-stress-test';
+  id: 'all-desert' | 'hex-overlay-preview' | 'large-island' | 'single-tile-explorer' | 'river-edge-viewer' | 'unit-stress-test';
   label: string;
   description: string;
   performanceNote: string;
@@ -260,6 +262,24 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
     performanceNote:
       'Use this for focused material, feature, and placement-rule inspection without large-scene noise.',
     component: BiomeInspectorScenario,
+  },
+  {
+    id: 'hex-overlay-preview',
+    label: 'Hex Overlay Preview',
+    description:
+      'Static center-hex overlay preview with all six visible border segments already populated for dot-to-dot inspection.',
+    performanceNote:
+      'Use this to verify the full overlay shape without touching inspector controls or changing edge ownership manually.',
+    component: HexOverlayPreviewScenario,
+  },
+  {
+    id: 'river-edge-viewer',
+    label: 'River Edge Viewer',
+    description:
+      'Focused three-hex strip for checking shared-edge river visibility on both sides of a center tile.',
+    performanceNote:
+      'Best for fast iteration on river edge rendering and fog behavior without terrain-clutter noise.',
+    component: RiverEdgeViewerScenario,
   },
   {
     id: 'unit-stress-test',

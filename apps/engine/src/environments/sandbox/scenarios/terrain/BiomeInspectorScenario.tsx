@@ -4,11 +4,16 @@ import { validateTileSnapshot } from '@civ/logic';
 import {
   FEATURE_ID_TO_TYPE,
   FEATURE_TYPE_IDS,
+  encodeEdgeMask,
+  hexKey,
+  resolveVisibleHexBorderOwner,
   TERRAIN_ID_TO_TYPE,
   TERRAIN_TYPE_IDS,
+  TILE_VISIBILITY_FOG_OF_WAR,
   TILE_VISIBILITY_VISIBLE,
+  type VisibleHexSide,
 } from '@civ/math';
-import { createHexEdges } from '@civ/types';
+import { createHexEdges, type OwnedHexEdge } from '@civ/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 import { createTileSnapshot } from '../helpers';
 
@@ -48,9 +53,40 @@ const FEATURE_OPTIONS = {
   'Volcanic Soil (12)': FEATURE_TYPE_IDS.volcanic_soil,
 } as const;
 
+const EDGE_LINE_TYPE_OPTIONS = {
+  Flat: 'flat',
+  River: 'river',
+  Cliff: 'cliff',
+} as const;
+
+type EdgeLineType = (typeof EDGE_LINE_TYPE_OPTIONS)[keyof typeof EDGE_LINE_TYPE_OPTIONS];
+
+const CENTER_HEX_COORD = { q: 1, r: 1 } as const;
+const INSPECTOR_HEX_COORDS = [
+  CENTER_HEX_COORD,
+  { q: 1, r: 0 },
+  { q: 2, r: 0 },
+  { q: 2, r: 1 },
+  { q: 1, r: 2 },
+  { q: 0, r: 2 },
+  { q: 0, r: 1 },
+] as const;
+
+function resolveNeighborTerrain(baseTerrain: keyof typeof TERRAIN_TYPE_IDS) {
+  return baseTerrain === 'ocean' || baseTerrain === 'coast'
+    ? 'plains'
+    : 'ocean';
+}
+
+function resolveNeighborElevation(baseTerrain: keyof typeof TERRAIN_TYPE_IDS) {
+  return baseTerrain === 'ocean' || baseTerrain === 'coast'
+    ? 0.28
+    : 0.02;
+}
+
 const INSPECTOR_CAMERA_PRESET = {
-  cameraPosition: [4.8, 3.2, 4.8] as [number, number, number],
-  cameraTarget: [0, 0.15, 0] as [number, number, number],
+  cameraPosition: [1.5, 8.5, 2.599] as [number, number, number],
+  cameraTarget: [1.5, 0.15, 2.598] as [number, number, number],
 };
 
 const infoCardStyle = {
@@ -105,17 +141,102 @@ export function BiomeInspectorScenario() {
       options: FEATURE_OPTIONS,
       label: 'feature',
     },
+    northLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'north edge',
+    },
+    northEastLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'north-east edge',
+    },
+    southEastLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'south-east edge',
+    },
+    southLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'south edge',
+    },
+    southWestLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'south-west edge',
+    },
+    northWestLine: {
+      value: EDGE_LINE_TYPE_OPTIONS.Flat,
+      options: EDGE_LINE_TYPE_OPTIONS,
+      label: 'north-west edge',
+    },
   });
 
   const relief = controls.relief as keyof typeof RELIEF_ELEVATION;
   const terrainType = controls.terrainType as number;
   const elevation = RELIEF_ELEVATION[relief] ?? RELIEF_ELEVATION.flat;
   const featureType = controls.featureType as number;
+  const northLine = controls.northLine as EdgeLineType;
+  const northEastLine = controls.northEastLine as EdgeLineType;
+  const southEastLine = controls.southEastLine as EdgeLineType;
+  const southLine = controls.southLine as EdgeLineType;
+  const southWestLine = controls.southWestLine as EdgeLineType;
+  const northWestLine = controls.northWestLine as EdgeLineType;
   const baseTerrain = TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland';
+  const neighborTerrain = resolveNeighborTerrain(baseTerrain);
+  const neighborElevation = resolveNeighborElevation(neighborTerrain);
   const feature = FEATURE_ID_TO_TYPE[featureType] ?? 'none';
-  const simulatedEdges = useMemo(
-    () => (feature === 'floodplains' ? createHexEdges({ E: 'river' }) : createHexEdges()),
-    [feature],
+  const selectedVisibleLines = useMemo<Record<VisibleHexSide, EdgeLineType>>(
+    () => ({
+      N: northLine,
+      NE: northEastLine,
+      SE: southEastLine,
+      S: southLine,
+      SW: southWestLine,
+      NW: northWestLine,
+    }),
+    [northEastLine, northLine, northWestLine, southEastLine, southLine, southWestLine],
+  );
+  const visibleBorderOwners = useMemo(
+    () =>
+      Object.fromEntries(
+        (Object.keys(selectedVisibleLines) as VisibleHexSide[]).map((side) => [
+          side,
+          resolveVisibleHexBorderOwner(CENTER_HEX_COORD, side),
+        ]),
+      ) as Record<VisibleHexSide, ReturnType<typeof resolveVisibleHexBorderOwner>>,
+    [selectedVisibleLines],
+  );
+  const edgeAssignmentsByHex = useMemo(() => {
+    const assignments = new Map<string, Partial<Record<OwnedHexEdge, EdgeLineType>>>();
+
+    (Object.entries(selectedVisibleLines) as Array<[VisibleHexSide, EdgeLineType]>).forEach(([side, edgeType]) => {
+      if (edgeType === 'flat') {
+        return;
+      }
+
+      const resolution = visibleBorderOwners[side];
+      const key = hexKey(resolution.owner);
+      const existing = assignments.get(key) ?? {};
+      existing[resolution.edge] = edgeType;
+      assignments.set(key, existing);
+    });
+
+    return assignments;
+  }, [selectedVisibleLines, visibleBorderOwners]);
+  const centerOwnedEdges = useMemo(
+    () => createHexEdges(edgeAssignmentsByHex.get(hexKey(CENTER_HEX_COORD)) ?? {}),
+    [edgeAssignmentsByHex],
+  );
+  const centerHasAdjacentRiver = Object.values(selectedVisibleLines).includes('river');
+  const validationEdges = useMemo(
+    () => (
+      centerHasAdjacentRiver && !Object.values(centerOwnedEdges).includes('river')
+        ? createHexEdges({ ...centerOwnedEdges, E: 'river' })
+        : centerOwnedEdges
+    ),
+    [centerHasAdjacentRiver, centerOwnedEdges],
   );
   const validation = useMemo(
     () =>
@@ -123,27 +244,47 @@ export function BiomeInspectorScenario() {
         baseTerrain,
         feature,
         elevation,
-        edges: simulatedEdges,
+        edges: validationEdges,
       }),
-    [baseTerrain, elevation, feature, simulatedEdges],
+    [baseTerrain, elevation, feature, validationEdges],
   );
 
   const candidateSceneData = useMemo(() => {
+    const mapData = Object.fromEntries(
+      INSPECTOR_HEX_COORDS.map((coord) => {
+        const isCenter = coord.q === CENTER_HEX_COORD.q && coord.r === CENTER_HEX_COORD.r;
+
+        return [
+          hexKey(coord),
+          createTileSnapshot(coord.q, coord.r, {
+            baseTerrain: isCenter ? baseTerrain : neighborTerrain,
+            feature: isCenter ? feature : 'none',
+            visibility: isCenter ? TILE_VISIBILITY_VISIBLE : TILE_VISIBILITY_FOG_OF_WAR,
+            elevation: isCenter ? elevation : neighborElevation,
+            edges: edgeAssignmentsByHex.get(hexKey(coord)),
+          }),
+        ];
+      }),
+    );
+
     return {
-      width: 1,
-      height: 1,
-      mapData: {
-        '0,0': createTileSnapshot(0, 0, {
-          baseTerrain,
-          feature,
-          visibility: TILE_VISIBILITY_VISIBLE,
-          elevation,
-          edges: simulatedEdges,
-        }),
-      },
+      width: 3,
+      height: 3,
+      mapData,
       units: [],
+      edgeOverlay: {
+        focusHexId: hexKey(CENTER_HEX_COORD),
+        showCornerMarkers: true,
+      },
     };
-  }, [baseTerrain, elevation, feature, simulatedEdges]);
+  }, [
+    baseTerrain,
+    edgeAssignmentsByHex,
+    elevation,
+    feature,
+    neighborElevation,
+    neighborTerrain,
+  ]);
 
   const lastValidSceneRef = useRef(candidateSceneData);
   const sceneData = useMemo(() => {
@@ -155,11 +296,11 @@ export function BiomeInspectorScenario() {
     return lastValidSceneRef.current;
   }, [candidateSceneData, validation.isValid]);
 
-  const renderedTile = sceneData.mapData['0,0'];
+  const renderedTile = sceneData.mapData['1,1'];
   const renderedTerrainId = TERRAIN_TYPE_IDS[renderedTile.baseTerrain];
   const renderedFeatureId = FEATURE_TYPE_IDS[renderedTile.feature];
   const renderedEdges = renderedTile.edges;
-  const hasSimulatedRiver = Object.values(renderedEdges).includes('river');
+  const renderedEdgeMask = encodeEdgeMask(renderedEdges);
 
   useLoadSandboxScene(sceneData, { log: false });
   useSandboxViewportPreset(INSPECTOR_CAMERA_PRESET);
@@ -171,18 +312,23 @@ export function BiomeInspectorScenario() {
       ) : null}
       <div style={infoCardStyle}>
         <div style={{ marginBottom: 6, fontWeight: 700 }}>Biome Inspector</div>
-        <div>Hex: (q: 0, r: 0)</div>
+        <div>Center Hex: (q: {CENTER_HEX_COORD.q}, r: {CENTER_HEX_COORD.r})</div>
         <div>
-          Buffer: [0.0, 0.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, 2.0, {hasSimulatedRiver ? 'river' : 'flat'}, 0.0]
+          Buffer: [1.0, 1.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, 2.0, {renderedEdgeMask.toFixed(1)}, 0.0]
         </div>
         <div>Selected Relief: {relief}</div>
         <div>Selected Terrain: {TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland'}</div>
+        <div>Neighbor Terrain: {neighborTerrain}</div>
         <div>Selected Feature: {FEATURE_ID_TO_TYPE[featureType] ?? 'none'}</div>
+        <div>Selected Visible Sides: N={northLine}, NE={northEastLine}, SE={southEastLine}</div>
+        <div>Selected Visible Sides: S={southLine}, SW={southWestLine}, NW={northWestLine}</div>
         <div>Rendered Terrain: {renderedTile.baseTerrain}</div>
         <div>Rendered Feature: {renderedTile.feature}</div>
-        <div>Rendered Edges: NE={renderedEdges.NE}, E={renderedEdges.E}, SE={renderedEdges.SE}</div>
+        <div>Center Owned Edges: NE={renderedEdges.NE}, E={renderedEdges.E}, SE={renderedEdges.SE}</div>
+        <div>Visible Owner Map: N=&gt;SE, NE=&gt;E, SE=&gt;NE</div>
+        <div>Visible Owner Map: S=&gt;NW.SE, SW=&gt;W.E, NW=&gt;SW.NE</div>
         <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
-          Invalid combinations are blocked at the logic layer, and the buffer stays pinned to the last legal tile until the controls come back into bounds. Floodplains preview with a simulated east-side river edge so they can be inspected in isolation.
+          Visible-side controls resolve ownership through shared math, and the strip overlay is rendered directly from the center hex’s canonical border segments. Red dots are optional corner markers only.
         </div>
       </div>
     </>

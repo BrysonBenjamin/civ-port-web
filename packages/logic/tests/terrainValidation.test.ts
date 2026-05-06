@@ -11,6 +11,7 @@ import {
   TILE_BUFFER_STRIDE,
 } from "@civ/math";
 import { createHexEdges } from "@civ/types";
+import { generateHexMap } from "../src/state/initial";
 import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/terrainValidation";
 
 const ZERO_YIELDS = {
@@ -181,5 +182,22 @@ describe("map buffer expansion", () => {
     expect(buffer).toHaveLength(TILE_BUFFER_STRIDE);
     expect(buffer[TILE_BUFFER_OFFSETS.edgeMask]).toBe(encodeEdgeMask(tile.edges));
     expect(buffer[TILE_BUFFER_OFFSETS.resourceId]).toBe(RESOURCE_TYPE_IDS.iron);
+  });
+});
+
+describe("initial edge generation", () => {
+  it("allows boundary hexes to own in-bounds rivers and cliffs", () => {
+    const map = generateHexMap(10, 10);
+
+    expect(map["0,5"]?.edges?.E).toBe("river");
+    expect(map["6,9"]?.edges?.NE).toBe("cliff");
+  });
+
+  it("does not generate owned edges that point off the map", () => {
+    const map = generateHexMap(10, 10);
+
+    expect(map["6,9"]?.edges?.SE).toBe("flat");
+    expect(map["4,0"]?.edges?.NE).toBe("flat");
+    expect(map["9,5"]?.edges?.E).toBe("flat");
   });
 });

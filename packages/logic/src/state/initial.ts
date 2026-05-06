@@ -8,7 +8,14 @@ import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
 import { validateTileSnapshot } from "../utils/terrainValidation";
-import { createHexEdges, hasRiverEdge, type BaseTerrainType, type TerrainFeature, type ResourceType } from "@civ/types";
+import {
+  createHexEdges,
+  hasRiverEdge,
+  type BaseTerrainType,
+  type OwnedHexEdge,
+  type TerrainFeature,
+  type ResourceType,
+} from "@civ/types";
 
 const DEFAULT_MAP_WIDTH = 10;
 const DEFAULT_MAP_HEIGHT = 10;
@@ -31,17 +38,34 @@ function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier
   };
 }
 
+function ownsInBoundsEdge(
+  q: number,
+  r: number,
+  width: number,
+  height: number,
+  edge: OwnedHexEdge,
+): boolean {
+  switch (edge) {
+    case "NE":
+      return q + 1 < width && r - 1 >= 0;
+    case "E":
+      return q + 1 < width;
+    case "SE":
+      return r + 1 < height;
+  }
+}
+
 function resolveGeneratedEdges(q: number, r: number, width: number, height: number) {
   const edges = createHexEdges();
-  const interiorMargin = q > 1 && r > 1 && q < width - 2 && r < height - 2;
-
-  if (!interiorMargin) {
-    return edges;
+  if ((q + r) % 5 === 0 && ownsInBoundsEdge(q, r, width, height, "E")) {
+    edges.E = "river";
   }
-
-  if ((q + r) % 5 === 0) edges.E = "river";
-  if ((q * 2 + r) % 7 === 0) edges.SE = "river";
-  if ((q + r * 3) % 11 === 0) edges.NE = "cliff";
+  if ((q * 2 + r) % 7 === 0 && ownsInBoundsEdge(q, r, width, height, "SE")) {
+    edges.SE = "river";
+  }
+  if ((q + r * 3) % 11 === 0 && ownsInBoundsEdge(q, r, width, height, "NE")) {
+    edges.NE = "cliff";
+  }
 
   return edges;
 }
@@ -148,10 +172,8 @@ export function generateHexMap(width: number, height: number): Record<HexId, Til
 
   for (let q = 0; q < width; q++) {
     for (let r = 0; r < height; r++) {
-      const isEdge =
-        q === 0 || r === 0 || q === width - 1 || r === height - 1;
       const baseTerrain = resolveBaseTerrain(q, r, width, height);
-      const edges = isEdge ? createHexEdges() : resolveGeneratedEdges(q, r, width, height);
+      const edges = resolveGeneratedEdges(q, r, width, height);
       const feature = resolveFeature(baseTerrain, q, r, hasRiverEdge(edges));
       const elevation = resolveGeneratedElevation(baseTerrain, feature);
       const resource = resolveResource(baseTerrain, feature, q, r);
