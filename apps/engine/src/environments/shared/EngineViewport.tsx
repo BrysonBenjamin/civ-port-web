@@ -12,6 +12,7 @@ import {
   type TerrainPalettePreset,
 } from '@civ/assets';
 import TileGrid from '../../TileGrid';
+import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
 import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
@@ -607,23 +608,26 @@ export default function EngineViewport({
         )}
 
         {mapBuffer && sceneData && (
-          <TileGrid
-            mapBuffer={mapBuffer}
-            count={sceneData.width * sceneData.height}
-            terrainPalette={terrainPalette}
-            debugView={tileDebugView}
-            showGrid={showTerrainGrid}
-            terrainTextures={terrainTextures ?? undefined}
-            parchmentTexture={parchmentTexture ?? undefined}
-            cloudMaskTexture={inkCloudMaskTexture ?? undefined}
-            onSplatReady={(uniforms) => {
-              splatUniformsRef.current = uniforms;
-              if (splatThresholds) {
-                splatUniformsRef.current.edge0.value = splatThresholds.edge0;
-                splatUniformsRef.current.edge1.value = splatThresholds.edge1;
-              }
-            }}
-          />
+          <>
+            <TileGrid
+              mapBuffer={mapBuffer}
+              count={sceneData.width * sceneData.height}
+              terrainPalette={terrainPalette}
+              debugView={tileDebugView}
+              showGrid={showTerrainGrid}
+              terrainTextures={terrainTextures ?? undefined}
+              parchmentTexture={parchmentTexture ?? undefined}
+              cloudMaskTexture={inkCloudMaskTexture ?? undefined}
+              onSplatReady={(uniforms) => {
+                splatUniformsRef.current = uniforms;
+                if (splatThresholds) {
+                  splatUniformsRef.current.edge0.value = splatThresholds.edge0;
+                  splatUniformsRef.current.edge1.value = splatThresholds.edge1;
+                }
+              }}
+            />
+            <HexEdgeOverlay mapData={sceneData.mapData} edgeOverlay={sceneData.edgeOverlay} />
+          </>
         )}
 
         {sceneData && (

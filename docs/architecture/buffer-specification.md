@@ -94,6 +94,10 @@ The second vec4 chunk (`featureType`, `visibility`, `edgeMask`, `resourceId`)
 now feeds the engine's fog-of-war shading path while leaving live GPU room for
 river, cliff, and resource-driven rendering.
 
+For rivers and cliffs specifically, `edgeMask` is consumed by the engine's
+canonical top-face strip overlay path. See
+`docs/architecture/hex-edge-overlay.md`.
+
 ## Historical Note
 
 The previous v1 layout was 4 floats per tile:

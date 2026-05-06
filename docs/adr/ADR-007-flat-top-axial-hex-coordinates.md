@@ -73,3 +73,7 @@ definitions, which both packages re-export.
 - Two copies of hex math must be kept behaviourally consistent. Any new
   geometry function should be added to `@civ/math` for rendering use and to
   `utils/hexMath.ts` for logic use if both sides need it.
+
+Renderer-facing border geometry for rivers and cliffs is also defined in
+`@civ/math` through the visible-side helpers consumed by the canonical
+top-face strip overlay. See `docs/architecture/hex-edge-overlay.md`.

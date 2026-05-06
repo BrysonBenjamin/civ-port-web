@@ -26,7 +26,12 @@ import {
   mx_noise_float,
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
-import { HEX_GEOMETRY_THETA_START, HEX_LAYOUT, TILE_BUFFER_STRIDE } from '@civ/math';
+import {
+  HEX_GEOMETRY_RADIAL_SEGMENTS,
+  HEX_GEOMETRY_THETA_START,
+  HEX_LAYOUT,
+  TILE_BUFFER_STRIDE,
+} from '@civ/math';
 import { HexConstants } from './constants';
 import {
   createSplatMaterial,
@@ -120,9 +125,6 @@ export default function TileGrid({
         mul(topCapMask, mul(mul(centerFalloff, centerFalloff), float(0.82))),
       );
       const tileSurfaceLift = add(hillBaseLift, hillPeakLift);
-      // River/cliff edges and resource IDs now ride in the tail metadata chunk.
-      // Keep them in the live shader contract even before their dedicated render
-      // passes land.
       const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
       const finalPosition = add(positionLocal, vec3(px, add(tileSurfaceLift, metadataNoop), pz));
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
@@ -490,7 +492,15 @@ export default function TileGrid({
     >
       {/* Explicit flat-top hex prism to match the shared axial layout math. */}
       <cylinderGeometry
-        args={[HexConstants.SIZE, HexConstants.SIZE, 0.5, 6, 1, false, HEX_GEOMETRY_THETA_START]}
+        args={[
+          HexConstants.SIZE,
+          HexConstants.SIZE,
+          0.5,
+          HEX_GEOMETRY_RADIAL_SEGMENTS,
+          1,
+          false,
+          HEX_GEOMETRY_THETA_START,
+        ]}
         userData={{ hexLayout: HEX_LAYOUT }}
       />
     </instancedMesh>
