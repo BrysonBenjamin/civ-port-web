@@ -12,11 +12,11 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | Domain | In-Progress | Pending | Blocked | Backlog |
 | :----- | :---------- | :------ | :------ | :------ |
-| **Logic** (`packages/logic`) | 1 | 0 | 4 | 0 |
+| **Logic** (`packages/logic`) | 2 | 0 | 2 | 0 |
 | **Portal** (`apps/portal`) | 0 | 1 | 1 | 0 |
-| **Engine** (`apps/engine`, `packages/math`) | 1 | 4 | 6 | 0 |
-| **Cross** (shared / multi-domain) | 0 | 0 | 0 | 0 |
-| **Total** | **2** | **5** | **11** | **0** |
+| **Engine** (`apps/engine`, `packages/math`) | 1 | 0 | 5 | 0 |
+| **Cross** (shared / multi-domain) | 1 | 0 | 0 | 0 |
+| **Total** | **4** | **1** | **8** | **0** |
 
 ---
 
@@ -26,7 +26,8 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | ID | Title | Priority | Claimed By | Blocks | Updated |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| T-L101 | Expand shared terrain, feature, resource, and improvement taxonomy | high | a278/civ-port-web@HEAD | T-L102, T-L103, T-L104, T-L105, T-E102, T-E103, T-E105, T-E106 | 2026-04-30 |
+| T-L107 | Add shared hex-edge ownership for rivers and cliffs | high | b92a/civ-port-web@HEAD | T-L108, T-E035 | 2026-05-05 |
+| T-L108 | Finish expansion-era feature taxonomy and legality rules | high | b92a/civ-port-web@HEAD | T-E102, T-L109, T-X006 | 2026-05-05 |
 
 ### 🟠 Pending
 
@@ -36,10 +37,8 @@ _No pending Logic tasks._
 
 | ID | Title | Priority | Blocked By | Updated |
 | :--- | :--- | :--- | :--- | :--- |
-| T-L102 | Add builder harvest and clear actions for features and resources | high | T-L101 | 2026-04-30 |
-| T-L103 | Unify and harden improvement placement validation | high | T-L101 | 2026-04-30 |
 | T-L104 | Move improvement yield bonuses into a shared derived-yield pipeline | high | T-L101, T-L103 | 2026-04-30 |
-| T-L105 | Extend strategic resource accumulation to the full resource roster | high | T-L101 | 2026-04-30 |
+| T-L109 | Add natural wonder registry and tile override architecture | high | T-L108 | 2026-05-05 |
 
 ### 🟡 Backlog
 
@@ -79,22 +78,16 @@ _No Portal backlog items._
 
 | ID | Title | Priority | Claimed By | Blocks | Updated |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| T-E100 | Architectural spike: hill elevation rendering strategy and elevation-data plumbing | high | a278/civ-port-web@HEAD | T-E101 | 2026-04-30 |
+| T-E035 | Expand the tile buffer to carry edge masks and resource IDs | high | b92a/civ-port-web@HEAD | T-E103 | 2026-05-05 |
 
 ### 🟠 Pending
 
-| ID | Title | Priority | Depends On | Updated |
-| :--- | :--- | :--- | :--- | :--- |
-| T-E031 | Unit selection highlight | normal | `T-E019` | 2026-05-03 |
-| T-E032 | Camera bounds clamping | normal | — | 2026-05-03 |
-| T-E033 | Smooth camera pan to selected unit | low | — | 2026-05-03 |
-| T-E034 | Terrain transition blending | low | — | 2026-05-03 |
+_No pending Engine tasks._
 
 ### 🔴 Blocked
 
 | ID | Title | Priority | Blocked By | Updated |
 | :--- | :--- | :--- | :--- | :--- |
-| T-E101 | Expand terrain surfacing to exhaustive biome splats and hill-aware normals | high | T-E100 | 2026-04-30 |
 | T-E102 | Expand feature instancing to exhaustive overlay coverage | high | T-L101 | 2026-04-30 |
 | T-E103 | Add instanced 3D resource rendering for map resources | high | T-L101 | 2026-04-30 |
 | T-E104 | Add antiquity site and shipwreck visual markers | normal | T-E103, T-L101 | 2026-04-30 |
@@ -111,7 +104,9 @@ _No Engine backlog items._
 
 ### 🟢 In-Progress
 
-_No Cross-domain tasks currently in progress._
+| ID | Title | Priority | Claimed By | Blocks | Updated |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T-X006 | Enforce Civ-style tile legality in the Biome Inspector sandbox | high | b92a/civ-port-web@HEAD | — | 2026-05-05 |
 
 ### 🟠 Pending
 
@@ -128,17 +123,17 @@ _No blocked Cross-domain tasks._
 | ID | Domain | Title | Depends On | Blocks |
 | :--- | :--- | :--- | :--- | :--- |
 | T-L101 | Logic | Expand shared terrain, feature, resource, and improvement taxonomy | — | T-L102, T-L103, T-L104, T-L105, T-E102, T-E103, T-E105, T-E106 |
-| T-L102 | Logic | Add builder harvest and clear actions for features and resources | T-L101 | — |
-| T-L103 | Logic | Unify and harden improvement placement validation | T-L101 | T-E105 |
 | T-L104 | Logic | Move improvement yield bonuses into a shared derived-yield pipeline | T-L101, T-L103 | — |
-| T-L105 | Logic | Extend strategic resource accumulation to the full resource roster | T-L101 | — |
-| T-E100 | Engine | Architectural spike: hill elevation rendering strategy and elevation-data plumbing | — | T-E101 |
-| T-E101 | Engine | Expand terrain surfacing to exhaustive biome splats and hill-aware normals | T-E100 | — |
+| T-L107 | Logic | Add shared hex-edge ownership for rivers and cliffs | — | T-L108, T-E035 |
+| T-L108 | Logic | Finish expansion-era feature taxonomy and legality rules | T-L107 | T-E102, T-L109, T-X006 |
+| T-L109 | Logic | Add natural wonder registry and tile override architecture | T-L108 | — |
 | T-E102 | Engine | Expand feature instancing to exhaustive overlay coverage | T-L101 | — |
-| T-E103 | Engine | Add instanced 3D resource rendering for map resources | T-L101 | — |
+| T-E035 | Engine | Expand the tile buffer to carry edge masks and resource IDs | T-L107 | T-E103 |
+| T-E103 | Engine | Add instanced 3D resource rendering for map resources | T-L101 | T-E104 |
 | T-E104 | Engine | Add antiquity site and shipwreck visual markers | T-E103, T-L101 | — |
 | T-E105 | Engine | Render player-built improvements as tile meshes with suppression rules | T-L101, T-L103 | — |
 | T-E106 | Engine | Add camera-facing yield and resource billboard overlays | T-L101 | — |
+| T-X006 | Cross | Enforce Civ-style tile legality in the Biome Inspector sandbox | T-L108 | — |
 
 ---
 

@@ -13,6 +13,7 @@ export const AssetManifest = {
       WOODS: "/assets/models/features/forest-tree.glb",
       RAINFOREST: "/assets/models/features/palm-tree.glb",
       MOUNTAINS: "/assets/models/features/mountain.glb",
+      POND: "/assets/models/features/pond.glb",
     },
   },
   textures: {

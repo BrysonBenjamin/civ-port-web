@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import { PlaceDistrictAction } from "../src/actions/handlers/placeDistrict";
+import { createHexEdges } from "@civ/types";
 import type {
   GameState,
   City,
@@ -152,6 +153,31 @@ describe("PLACE_DISTRICT — success path", () => {
   it("places an AQUEDUCT adjacent to a mountain hex", () => {
     // "2,0" is adjacent to "2,-1" which has feature "mountains" in our map
     const state = makeBaseState();
+    const cmd: PlaceDistrictCommand = {
+      type: "PLACE_DISTRICT",
+      playerId: "p1",
+      cityId: "city-1",
+      districtType: "AQUEDUCT",
+      targetHex: { q: 2, r: 0 },
+    };
+
+    expect(PlaceDistrictAction.validate(state, cmd).valid).toBe(true);
+  });
+
+  it("places an AQUEDUCT when the target hex touches a river edge", () => {
+    const state = makeBaseState({
+      map: {
+        ...makeBaseState().map,
+        "2,0": {
+          ...makeBaseState().map["2,0"],
+          edges: createHexEdges({ E: "river" }),
+        },
+        "2,-1": {
+          ...makeBaseState().map["2,-1"],
+          feature: "none",
+        },
+      },
+    });
     const cmd: PlaceDistrictCommand = {
       type: "PLACE_DISTRICT",
       playerId: "p1",

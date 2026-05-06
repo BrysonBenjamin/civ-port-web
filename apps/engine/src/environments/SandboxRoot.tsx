@@ -206,10 +206,13 @@ export function SandboxRoot() {
 
   const activeScenario = controls.activeScenario as ScenarioKey;
   const activeScenarioDefinition = getSandboxScenario(activeScenario);
+  const ActiveScenarioComponent = activeScenarioDefinition.component;
 
   useEffect(() => {
     setViewportPreset(null);
-    loadScene(activeScenarioDefinition.build(), { log: false });
+    if (activeScenarioDefinition.build) {
+      loadScene(activeScenarioDefinition.build(), { log: false });
+    }
   }, [activeScenarioDefinition, loadScene]);
 
   const contextValue = useMemo(
@@ -240,6 +243,7 @@ export function SandboxRoot() {
         canvasOverlay={controls.showPerformanceOverlay ? <Stats showPanel={0} /> : null}
       >
         {controls.showEventLog && <SandboxEventLogPanel eventLog={eventLog} />}
+        {ActiveScenarioComponent ? <ActiveScenarioComponent /> : null}
       </EngineViewport>
     </SandboxScenarioContext.Provider>
   );

@@ -6,10 +6,12 @@ import {
 import type { EngineTileSnapshot } from '@civ/protocol';
 import type {
   BaseTerrainType,
+  HexEdgeMap,
   TerrainFeature,
   Unit,
   UnitLayer,
 } from '@civ/types';
+import { createHexEdges } from '@civ/types';
 import type { EngineSceneData } from '../../shared/types';
 
 const ZERO_YIELDS = {
@@ -32,6 +34,7 @@ interface TileSnapshotOptions {
   feature?: TerrainFeature;
   visibility?: number;
   elevation?: number;
+  edges?: Partial<HexEdgeMap> | null;
 }
 
 interface MockUnitOptions {
@@ -69,6 +72,7 @@ export function createTileSnapshot(
     feature = 'none',
     visibility = TILE_VISIBILITY_VISIBLE,
     elevation,
+    edges,
   }: TileSnapshotOptions = {},
 ): EngineTileSnapshot {
   return {
@@ -79,6 +83,8 @@ export function createTileSnapshot(
     yields: ZERO_YIELDS,
     ownerId: null,
     improvement: null,
+    resource: null,
+    edges: createHexEdges(edges),
     unitIds: [],
     cityId: null,
     visibility,

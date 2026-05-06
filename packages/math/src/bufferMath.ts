@@ -1,4 +1,16 @@
-import type { Tile, BaseTerrainType, TerrainFeature } from "@civ/types";
+import {
+  BONUS_RESOURCE_TYPES,
+  createHexEdges,
+  LUXURY_RESOURCE_TYPES,
+  OWNED_HEX_EDGES,
+  STRATEGIC_RESOURCE_TYPES,
+  type BaseTerrainType,
+  type HexEdgeMap,
+  type HexEdgeType,
+  type ResourceType,
+  type TerrainFeature,
+  type Tile,
+} from "@civ/types";
 
 type BufferTile = Tile & {
   readonly visibility?: number;
@@ -9,7 +21,7 @@ export const TILE_VISIBILITY_UNEXPLORED = 0 as const;
 export const TILE_VISIBILITY_FOG_OF_WAR = 1 as const;
 export const TILE_VISIBILITY_VISIBLE = 2 as const;
 
-export const TILE_BUFFER_STRIDE = 6 as const;
+export const TILE_BUFFER_STRIDE = 8 as const;
 
 export const TILE_BUFFER_OFFSETS = {
   q: 0,
@@ -18,6 +30,8 @@ export const TILE_BUFFER_OFFSETS = {
   elevation: 3,
   featureType: 4,
   visibility: 5,
+  edgeMask: 6,
+  resourceId: 7,
 } as const;
 
 export const TERRAIN_TYPE_IDS: Record<BaseTerrainType, number> = {
@@ -42,8 +56,37 @@ export const FEATURE_TYPE_IDS: Record<TerrainFeature, number> = {
   floodplains: 8,
   ice: 9,
   oasis: 10,
-  volcanic_soil: 11,
+  volcano: 11,
+  volcanic_soil: 12,
 };
+
+export const EDGE_TYPE_IDS: Record<HexEdgeType, number> = {
+  flat: 0,
+  river: 1,
+  cliff: 2,
+};
+
+const RESOURCE_TYPE_ORDER = [
+  ...BONUS_RESOURCE_TYPES,
+  ...STRATEGIC_RESOURCE_TYPES,
+  ...LUXURY_RESOURCE_TYPES,
+] as const;
+
+export const RESOURCE_TYPE_IDS = Object.fromEntries(
+  RESOURCE_TYPE_ORDER.map((resource, index) => [resource, index + 1]),
+) as Record<ResourceType, number>;
+
+export const TERRAIN_ID_TO_TYPE = Object.fromEntries(
+  Object.entries(TERRAIN_TYPE_IDS).map(([terrain, id]) => [id, terrain]),
+) as Record<number, BaseTerrainType>;
+
+export const FEATURE_ID_TO_TYPE = Object.fromEntries(
+  Object.entries(FEATURE_TYPE_IDS).map(([feature, id]) => [id, feature]),
+) as Record<number, TerrainFeature>;
+
+export const RESOURCE_ID_TO_TYPE = Object.fromEntries(
+  Object.entries(RESOURCE_TYPE_IDS).map(([resource, id]) => [id, resource]),
+) as Record<number, ResourceType>;
 
 const BASE_ELEVATION_BY_TERRAIN: Record<BaseTerrainType, number> = {
   plains: 0.34,
@@ -67,8 +110,11 @@ const FEATURE_ELEVATION_DELTA: Record<TerrainFeature, number> = {
   floodplains: -0.04,
   ice: 0.01,
   oasis: 0.02,
+  volcano: 0.46,
   volcanic_soil: 0.08,
 };
+
+const EDGE_MASK_RADIX = 4;
 
 function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -80,6 +126,37 @@ export function encodeTerrainType(baseTerrain: BaseTerrainType): number {
 
 export function encodeFeatureType(feature: TerrainFeature): number {
   return FEATURE_TYPE_IDS[feature] ?? FEATURE_TYPE_IDS.none;
+}
+
+export function encodeEdgeType(edge: HexEdgeType): number {
+  return EDGE_TYPE_IDS[edge] ?? EDGE_TYPE_IDS.flat;
+}
+
+export function encodeEdgeMask(edges?: Partial<HexEdgeMap> | null): number {
+  const resolved = createHexEdges(edges);
+
+  return OWNED_HEX_EDGES.reduce((mask, edge, index) => {
+    return mask + (encodeEdgeType(resolved[edge]) * (EDGE_MASK_RADIX ** index));
+  }, 0);
+}
+
+export function decodeEdgeMask(mask: number): HexEdgeMap {
+  const safeMask = Number.isFinite(mask) ? Math.max(0, Math.floor(mask)) : 0;
+  const resolved = createHexEdges();
+
+  OWNED_HEX_EDGES.forEach((edge, index) => {
+    const encoded = Math.floor(safeMask / (EDGE_MASK_RADIX ** index)) % EDGE_MASK_RADIX;
+    resolved[edge] = (
+      Object.entries(EDGE_TYPE_IDS).find(([, value]) => value === encoded)?.[0] ?? "flat"
+    ) as HexEdgeType;
+  });
+
+  return resolved;
+}
+
+export function encodeResourceType(resource?: ResourceType | null): number {
+  if (!resource) return 0;
+  return RESOURCE_TYPE_IDS[resource] ?? 0;
 }
 
 export function resolveTileElevation(
@@ -125,11 +202,15 @@ export function generateMapBuffer(width: number, height: number, mapData: Record
         // Numeric visibility bands map to the logic states:
         //   0 = unexplored, 1 = fog_of_war, 2 = visible.
         buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? TILE_VISIBILITY_VISIBLE;
+        buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask(tile.edges);
+        buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = encodeResourceType(tile.resource);
       } else {
         buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = TERRAIN_TYPE_IDS.ocean;
         buffer[idx + TILE_BUFFER_OFFSETS.elevation] = 0.0;
         buffer[idx + TILE_BUFFER_OFFSETS.featureType] = FEATURE_TYPE_IDS.none;
         buffer[idx + TILE_BUFFER_OFFSETS.visibility] = TILE_VISIBILITY_UNEXPLORED;
+        buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask();
+        buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = 0.0;
       }
 
       i++;

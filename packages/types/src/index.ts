@@ -13,7 +13,32 @@ export type TerrainFeature =
   | "floodplains"
   | "ice"
   | "oasis"
+  | "volcano"
   | "volcanic_soil";
+
+export type HexEdgeType = "flat" | "river" | "cliff";
+export type OwnedHexEdge = "NE" | "E" | "SE";
+export type HexEdgeMap = Record<OwnedHexEdge, HexEdgeType>;
+
+export const OWNED_HEX_EDGES: readonly OwnedHexEdge[] = ["NE", "E", "SE"];
+
+export const FLAT_HEX_EDGES: HexEdgeMap = {
+  NE: "flat",
+  E: "flat",
+  SE: "flat",
+};
+
+export function createHexEdges(overrides?: Partial<HexEdgeMap> | null): HexEdgeMap {
+  return {
+    ...FLAT_HEX_EDGES,
+    ...(overrides ?? {}),
+  };
+}
+
+export function hasRiverEdge(edges?: Partial<HexEdgeMap> | null): boolean {
+  const resolved = createHexEdges(edges);
+  return OWNED_HEX_EDGES.some((edge) => resolved[edge] === "river");
+}
 
 export const LAND_TERRAIN_TYPES: readonly BaseTerrainType[] = [
   "plains",
@@ -237,6 +262,7 @@ export interface Tile {
   readonly feature: TerrainFeature;
   readonly elevation?: number;
   readonly visibility?: number;
+  readonly edges?: Partial<HexEdgeMap>;
   // Optional for backwards-compatibility while the shared tile contract is
   // rolled through protocol, logic, and renderer consumers.
   readonly resource?: ResourceType | null;

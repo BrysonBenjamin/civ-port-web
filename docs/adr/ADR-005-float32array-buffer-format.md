@@ -11,12 +11,13 @@ render paths too expensive and too chatty across the portal/engine boundary.
 The shared contract is a packed `Float32Array` built in `@civ/math` and read in
 the engine through `StorageInstancedBufferAttribute` + TSL `storage()` nodes.
 That contract also needs enough room to carry future GPU-oriented metadata such
-as per-tile visibility, terrain features, and pre-baked elevation.
+as per-tile visibility, terrain features, pre-baked elevation, owned edge data,
+and resource IDs.
 
 ## Decision
 
 `generateMapBuffer(width, height, mapData)` in `packages/math/src/bufferMath.ts`
-produces a `Float32Array` with **6 floats per tile**:
+produces a `Float32Array` with **8 floats per tile**:
 
 ```
 Offset  Field        Type      Notes
@@ -27,6 +28,8 @@ Offset  Field        Type      Notes
 +3      elevation    float32   Pre-baked height in the 0.0–1.0 range
 +4      featureType  float32   TerrainFeature numeric encoding
 +5      visibility   float32   0.0 = unexplored, 1.0 = fog_of_war, 2.0 = visible
++6      edgeMask     float32   Packed NE/E/SE edge ownership (`flat`, `river`, `cliff`)
++7      resourceId   float32   Shared ResourceType numeric encoding (0 = none)
 ```
 
 ### Terrain ID Encoding
@@ -39,6 +42,7 @@ Offset  Field        Type      Notes
 | 4   | `desert` |
 | 5   | `ocean` |
 | 6   | `snow` |
+| 7   | `coast` |
 
 ### Feature ID Encoding
 
@@ -52,6 +56,11 @@ Offset  Field        Type      Notes
 | 5   | `mountains` |
 | 6   | `reef` |
 | 7   | `geothermal_fissure` |
+| 8   | `floodplains` |
+| 9   | `ice` |
+| 10  | `oasis` |
+| 11  | `volcano` |
+| 12  | `volcanic_soil` |
 
 ### Elevation Rules
 
@@ -69,6 +78,8 @@ buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerra
 buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
 buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(tile.feature);
 buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 2.0;
+buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask(tile.edges);
+buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = encodeResourceType(tile.resource);
 ```
 
 ### GPU Pipeline
@@ -76,19 +87,19 @@ buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 2.0;
 ```
 generateMapBuffer()
   → Float32Array (CPU)
-  → StorageInstancedBufferAttribute(buffer, 3)
-  → TileGrid.tsx TSL storage() reads paired vec3 chunks per tile
+  → StorageInstancedBufferAttribute(buffer, 4)
+  → TileGrid.tsx TSL storage() reads paired vec4 chunks per tile
 ```
 
-The current renderer intentionally keeps visuals unchanged: it reads the head
-chunk (`q`, `r`, `terrainType`) for placement and base biome resolution, while
-the tail chunk (`elevation`, `featureType`, `visibility`) now powers
-fog-of-war shading and remains available for future GPU systems.
+The current renderer reads the head chunk (`q`, `r`, `terrainType`,
+`elevation`) for placement and elevation shaping, while the tail chunk
+(`featureType`, `visibility`, `edgeMask`, `resourceId`) powers fog-of-war
+shading and keeps river / cliff / resource metadata on the live GPU contract.
 
 ## Consequences
 
 **Easier:**
-- The engine/math contract now has stable slots for elevation, feature, and visibility metadata.
+- The engine/math contract now has stable slots for elevation, feature, visibility, edge ownership, and resource metadata.
 - `T-L008` is unblocked because visibility now lives in a dedicated buffer slot and reaches the renderer without reshaping IPC payloads.
 - Future GPU features can consume shared encodings without widening the render IPC again.
 

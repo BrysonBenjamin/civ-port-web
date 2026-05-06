@@ -27,6 +27,7 @@ interface MapTile {
   feature: TerrainFeature;
   coord: { q: number; r: number };
   visibility?: number;
+  elevation?: number;
 }
 
 interface FeatureVisibilityBatches {
@@ -38,11 +39,15 @@ interface FeatureBatches {
   readonly woods: FeatureVisibilityBatches;
   readonly rainforest: FeatureVisibilityBatches;
   readonly mountains: FeatureVisibilityBatches;
+  readonly marsh: FeatureVisibilityBatches;
+  readonly oasis: FeatureVisibilityBatches;
 }
 
 const FOREST_TREE_HEIGHT = HexConstants.SIZE * 1.02;
 const RAINFOREST_TREE_HEIGHT = HexConstants.SIZE * 1.28;
 const MOUNTAIN_HEIGHT = HexConstants.SIZE * 1.55;
+const POND_HEIGHT = HexConstants.SIZE * 0.48;
+const MOUNTAIN_ELEVATION_MIN = 0.75;
 const TREE_SWAY: FeatureSwayOptions = {
   amplitude: 0.08,
   speed: 1.15,
@@ -85,6 +90,8 @@ function buildFeatureBatches(
     woods: createFeatureVisibilityBatches(),
     rainforest: createFeatureVisibilityBatches(),
     mountains: createFeatureVisibilityBatches(),
+    marsh: createFeatureVisibilityBatches(),
+    oasis: createFeatureVisibilityBatches(),
   };
 
   const tiles = Object.values(mapData);
@@ -130,10 +137,32 @@ function buildFeatureBatches(
       continue;
     }
 
-    if (tile.feature === 'mountains') {
+    if (
+      tile.feature === 'mountains' ||
+      tile.feature === 'volcano' ||
+      (tile.elevation ?? 0) >= MOUNTAIN_ELEVATION_MIN
+    ) {
       const rotation = seededRand(seedBase * 43) * Math.PI * 2;
       const scale = 0.94 + seededRand(seedBase * 47) * 0.16;
       batches.mountains[visibilityBucket].push(makeFeatureInstance(cx, groundY, cz, rotation, scale));
+      continue;
+    }
+
+    if (tile.feature === 'marsh') {
+      const rotation = seededRand(seedBase * 53) * Math.PI * 2;
+      const scale = 0.92 + seededRand(seedBase * 59) * 0.16;
+      batches.marsh[visibilityBucket].push(
+        makeFeatureInstance(cx, groundY + 0.035, cz, rotation, scale),
+      );
+      continue;
+    }
+
+    if (tile.feature === 'oasis') {
+      const rotation = seededRand(seedBase * 61) * Math.PI * 2;
+      const scale = 1.04 + seededRand(seedBase * 67) * 0.18;
+      batches.oasis[visibilityBucket].push(
+        makeFeatureInstance(cx, groundY + 0.05, cz, rotation, scale),
+      );
     }
   }
 
@@ -192,6 +221,32 @@ export default function ClutterInstanced({ mapData, heightSampler, terrainPalett
     [terrainPalette],
   );
 
+  const marshMaterialRules = useMemo<FeatureMaterialRule[]>(
+    () => [
+      {
+        color: '#56765e',
+        emissive: '#162b20',
+        emissiveIntensity: 0.04,
+        roughness: 0.86,
+        metalness: 0.02,
+      },
+    ],
+    [],
+  );
+
+  const oasisMaterialRules = useMemo<FeatureMaterialRule[]>(
+    () => [
+      {
+        color: '#71c6c8',
+        emissive: '#1a4f4c',
+        emissiveIntensity: 0.12,
+        roughness: 0.34,
+        metalness: 0.08,
+      },
+    ],
+    [],
+  );
+
   const woodsFogMaterialRules = useMemo<FeatureMaterialRule[]>(
     () => [
       {
@@ -240,13 +295,43 @@ export default function ClutterInstanced({ mapData, heightSampler, terrainPalett
     [],
   );
 
+  const marshFogMaterialRules = useMemo<FeatureMaterialRule[]>(
+    () => [
+      {
+        color: '#6f6554',
+        emissive: '#342a20',
+        emissiveIntensity: 0.02,
+        roughness: 0.94,
+        metalness: 0.0,
+      },
+    ],
+    [],
+  );
+
+  const oasisFogMaterialRules = useMemo<FeatureMaterialRule[]>(
+    () => [
+      {
+        color: '#8b7a62',
+        emissive: '#403225',
+        emissiveIntensity: 0.03,
+        roughness: 0.72,
+        metalness: 0.02,
+      },
+    ],
+    [],
+  );
+
   if (
     featureBatches.woods.visible.length === 0 &&
     featureBatches.woods.fog.length === 0 &&
     featureBatches.rainforest.visible.length === 0 &&
     featureBatches.rainforest.fog.length === 0 &&
     featureBatches.mountains.visible.length === 0 &&
-    featureBatches.mountains.fog.length === 0
+    featureBatches.mountains.fog.length === 0 &&
+    featureBatches.marsh.visible.length === 0 &&
+    featureBatches.marsh.fog.length === 0 &&
+    featureBatches.oasis.visible.length === 0 &&
+    featureBatches.oasis.fog.length === 0
   ) {
     return null;
   }
@@ -290,6 +375,34 @@ export default function ClutterInstanced({ mapData, heightSampler, terrainPalett
         instances={featureBatches.mountains.fog}
         targetHeight={MOUNTAIN_HEIGHT}
         materialRules={mountainFogMaterialRules}
+      />
+      <FeatureAssetInstanced
+        assetPath={AssetManifest.models.features.POND}
+        instances={featureBatches.marsh.visible}
+        targetHeight={POND_HEIGHT}
+        materialRules={marshMaterialRules}
+        receiveShadow={false}
+      />
+      <FeatureAssetInstanced
+        assetPath={AssetManifest.models.features.POND}
+        instances={featureBatches.marsh.fog}
+        targetHeight={POND_HEIGHT}
+        materialRules={marshFogMaterialRules}
+        receiveShadow={false}
+      />
+      <FeatureAssetInstanced
+        assetPath={AssetManifest.models.features.POND}
+        instances={featureBatches.oasis.visible}
+        targetHeight={POND_HEIGHT}
+        materialRules={oasisMaterialRules}
+        receiveShadow={false}
+      />
+      <FeatureAssetInstanced
+        assetPath={AssetManifest.models.features.POND}
+        instances={featureBatches.oasis.fog}
+        targetHeight={POND_HEIGHT}
+        materialRules={oasisFogMaterialRules}
+        receiveShadow={false}
       />
     </group>
   );
