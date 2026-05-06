@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type { EngineSceneData } from '../../shared/types';
 import type {
   BaseTerrainType,
@@ -7,6 +8,7 @@ import type {
 } from '@civ/types';
 import { isWaterTerrain } from '@civ/types';
 import type { EngineTileSnapshot } from '@civ/protocol';
+import { BiomeInspectorScenario } from './terrain/BiomeInspectorScenario';
 
 const ZERO_YIELDS = {
   matter: 0,
@@ -89,11 +91,12 @@ function clampVisibility(value: number): number {
 }
 
 export interface SandboxScenarioDefinition {
-  id: 'all-desert' | 'large-island' | 'unit-stress-test';
+  id: 'all-desert' | 'large-island' | 'single-tile-explorer' | 'unit-stress-test';
   label: string;
   description: string;
   performanceNote: string;
-  build: () => EngineSceneData;
+  build?: () => EngineSceneData;
+  component?: ComponentType;
 }
 
 function buildAllDesertScenario(): EngineSceneData {
@@ -248,6 +251,15 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
     performanceNote:
       'Secondary baseline for terrain-only rendering with minimal clutter noise.',
     build: buildAllDesertScenario,
+  },
+  {
+    id: 'single-tile-explorer',
+    label: 'Single Tile Explorer',
+    description:
+      'Interactive one-tile terrain inspector with logic-enforced legality checks for terrain, elevation, and feature combinations.',
+    performanceNote:
+      'Use this for focused material, feature, and placement-rule inspection without large-scene noise.',
+    component: BiomeInspectorScenario,
   },
   {
     id: 'unit-stress-test',

@@ -9,6 +9,7 @@ export { runVisibilitySystem } from "./systems/visibilitySystem";
 export { hexNeighbours, parseHexKey, hexKey, hexPath } from "./utils/hexMath";
 export * from "./utils/economyMath";
 export * from "./utils/prng";
+export { validateTileConfiguration, validateTileSnapshot } from "./utils/terrainValidation";
 // Modifier engine (ADR-011) — also re-exported via types.ts; explicit here
 // for tree-shaking transparency.
 export * from "./modifiers";

@@ -1,49 +1,52 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useControls } from 'leva';
-import { TILE_VISIBILITY_VISIBLE } from '@civ/math';
-import type { BaseTerrainType, TerrainFeature } from '@civ/types';
+import { validateTileSnapshot } from '@civ/logic';
+import {
+  FEATURE_ID_TO_TYPE,
+  FEATURE_TYPE_IDS,
+  TERRAIN_ID_TO_TYPE,
+  TERRAIN_TYPE_IDS,
+  TILE_VISIBILITY_VISIBLE,
+} from '@civ/math';
+import { createHexEdges } from '@civ/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 import { createTileSnapshot } from '../helpers';
 
+const RELIEF_OPTIONS = {
+  Flat: 'flat',
+  Hills: 'hills',
+  Mountains: 'mountains',
+} as const;
+
+const RELIEF_ELEVATION = {
+  flat: 0.32,
+  hills: 0.58,
+  mountains: 0.88,
+} as const;
+
 const TERRAIN_OPTIONS = {
-  'Plains (1)': 1,
-  'Grassland (2)': 2,
-  'Tundra (3)': 3,
-  'Desert (4)': 4,
-  'Ocean (5)': 5,
-  'Snow (6)': 6,
+  'Plains (1)': TERRAIN_TYPE_IDS.plains,
+  'Grassland (2)': TERRAIN_TYPE_IDS.grassland,
+  'Tundra (3)': TERRAIN_TYPE_IDS.tundra,
+  'Desert (4)': TERRAIN_TYPE_IDS.desert,
+  'Ocean (5)': TERRAIN_TYPE_IDS.ocean,
+  'Snow (6)': TERRAIN_TYPE_IDS.snow,
+  'Coast (7)': TERRAIN_TYPE_IDS.coast,
 } as const;
 
 const FEATURE_OPTIONS = {
-  'None (0)': 0,
-  'Woods (1)': 1,
-  'Hills (2)': 2,
-  'Rainforest (3)': 3,
-  'Marsh (4)': 4,
-  'Mountains (5)': 5,
-  'Reef (6)': 6,
-  'Geothermal Fissure (7)': 7,
+  'None (0)': FEATURE_TYPE_IDS.none,
+  'Woods (1)': FEATURE_TYPE_IDS.woods,
+  'Rainforest (3)': FEATURE_TYPE_IDS.rainforest,
+  'Marsh (4)': FEATURE_TYPE_IDS.marsh,
+  'Reef (6)': FEATURE_TYPE_IDS.reef,
+  'Geothermal Fissure (7)': FEATURE_TYPE_IDS.geothermal_fissure,
+  'Floodplains (8)': FEATURE_TYPE_IDS.floodplains,
+  'Ice (9)': FEATURE_TYPE_IDS.ice,
+  'Oasis (10)': FEATURE_TYPE_IDS.oasis,
+  'Volcano (11)': FEATURE_TYPE_IDS.volcano,
+  'Volcanic Soil (12)': FEATURE_TYPE_IDS.volcanic_soil,
 } as const;
-
-const TERRAIN_BY_ID: Record<number, BaseTerrainType> = {
-  1: 'plains',
-  2: 'grassland',
-  3: 'tundra',
-  4: 'desert',
-  5: 'ocean',
-  6: 'snow',
-};
-
-const FEATURE_BY_ID: Record<number, TerrainFeature> = {
-  0: 'none',
-  1: 'woods',
-  2: 'hills',
-  3: 'rainforest',
-  4: 'marsh',
-  5: 'mountains',
-  6: 'reef',
-  7: 'geothermal_fissure',
-};
 
 const INSPECTOR_CAMERA_PRESET = {
   cameraPosition: [4.8, 3.2, 4.8] as [number, number, number],
@@ -68,19 +71,34 @@ const infoCardStyle = {
   pointerEvents: 'none',
 } as const;
 
+const errorCardStyle = {
+  position: 'absolute',
+  top: 16,
+  left: 16,
+  zIndex: 16,
+  maxWidth: 360,
+  padding: '10px 12px',
+  borderRadius: 12,
+  background: 'rgba(90, 18, 18, 0.88)',
+  color: '#ffe2dc',
+  border: '1px solid rgba(255, 226, 220, 0.24)',
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+  fontSize: 12,
+  lineHeight: 1.4,
+  pointerEvents: 'none',
+} as const;
+
 export function BiomeInspectorScenario() {
   const controls = useControls('Scenario Controls', {
+    relief: {
+      value: RELIEF_OPTIONS.Flat,
+      options: RELIEF_OPTIONS,
+      label: 'relief',
+    },
     terrainType: {
       value: TERRAIN_OPTIONS['Grassland (2)'],
       options: TERRAIN_OPTIONS,
       label: 'terrain',
-    },
-    elevation: {
-      value: 0.38,
-      min: 0,
-      max: 1,
-      step: 0.01,
-      label: 'elevation',
     },
     featureType: {
       value: FEATURE_OPTIONS['None (0)'],
@@ -89,14 +107,28 @@ export function BiomeInspectorScenario() {
     },
   });
 
+  const relief = controls.relief as keyof typeof RELIEF_ELEVATION;
   const terrainType = controls.terrainType as number;
-  const elevation = controls.elevation as number;
+  const elevation = RELIEF_ELEVATION[relief] ?? RELIEF_ELEVATION.flat;
   const featureType = controls.featureType as number;
+  const baseTerrain = TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland';
+  const feature = FEATURE_ID_TO_TYPE[featureType] ?? 'none';
+  const simulatedEdges = useMemo(
+    () => (feature === 'floodplains' ? createHexEdges({ E: 'river' }) : createHexEdges()),
+    [feature],
+  );
+  const validation = useMemo(
+    () =>
+      validateTileSnapshot({
+        baseTerrain,
+        feature,
+        elevation,
+        edges: simulatedEdges,
+      }),
+    [baseTerrain, elevation, feature, simulatedEdges],
+  );
 
-  const sceneData = useMemo(() => {
-    const baseTerrain = TERRAIN_BY_ID[terrainType] ?? 'grassland';
-    const feature = FEATURE_BY_ID[featureType] ?? 'none';
-
+  const candidateSceneData = useMemo(() => {
     return {
       width: 1,
       height: 1,
@@ -106,25 +138,53 @@ export function BiomeInspectorScenario() {
           feature,
           visibility: TILE_VISIBILITY_VISIBLE,
           elevation,
+          edges: simulatedEdges,
         }),
       },
       units: [],
     };
-  }, [elevation, featureType, terrainType]);
+  }, [baseTerrain, elevation, feature, simulatedEdges]);
+
+  const lastValidSceneRef = useRef(candidateSceneData);
+  const sceneData = useMemo(() => {
+    if (validation.isValid) {
+      lastValidSceneRef.current = candidateSceneData;
+      return candidateSceneData;
+    }
+
+    return lastValidSceneRef.current;
+  }, [candidateSceneData, validation.isValid]);
+
+  const renderedTile = sceneData.mapData['0,0'];
+  const renderedTerrainId = TERRAIN_TYPE_IDS[renderedTile.baseTerrain];
+  const renderedFeatureId = FEATURE_TYPE_IDS[renderedTile.feature];
+  const renderedEdges = renderedTile.edges;
+  const hasSimulatedRiver = Object.values(renderedEdges).includes('river');
 
   useLoadSandboxScene(sceneData, { log: false });
   useSandboxViewportPreset(INSPECTOR_CAMERA_PRESET);
 
   return (
-    <div style={infoCardStyle}>
-      <div style={{ marginBottom: 6, fontWeight: 700 }}>Biome Inspector</div>
-      <div>Hex: (q: 0, r: 0)</div>
-      <div>Buffer: [0.0, 0.0, {terrainType.toFixed(1)}, {elevation.toFixed(2)}, {featureType.toFixed(1)}, 2.0]</div>
-      <div>Terrain: {TERRAIN_BY_ID[terrainType] ?? 'grassland'}</div>
-      <div>Feature: {FEATURE_BY_ID[featureType] ?? 'none'}</div>
-      <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
-        Camera is locked to a tight orbit so material breakup, shoreline motion, and marsh wetness can be tuned in isolation.
+    <>
+      {!validation.isValid ? (
+        <div style={errorCardStyle}>ERROR: {validation.reason}</div>
+      ) : null}
+      <div style={infoCardStyle}>
+        <div style={{ marginBottom: 6, fontWeight: 700 }}>Biome Inspector</div>
+        <div>Hex: (q: 0, r: 0)</div>
+        <div>
+          Buffer: [0.0, 0.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, 2.0, {hasSimulatedRiver ? 'river' : 'flat'}, 0.0]
+        </div>
+        <div>Selected Relief: {relief}</div>
+        <div>Selected Terrain: {TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland'}</div>
+        <div>Selected Feature: {FEATURE_ID_TO_TYPE[featureType] ?? 'none'}</div>
+        <div>Rendered Terrain: {renderedTile.baseTerrain}</div>
+        <div>Rendered Feature: {renderedTile.feature}</div>
+        <div>Rendered Edges: NE={renderedEdges.NE}, E={renderedEdges.E}, SE={renderedEdges.SE}</div>
+        <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
+          Invalid combinations are blocked at the logic layer, and the buffer stays pinned to the last legal tile until the controls come back into bounds. Floodplains preview with a simulated east-side river edge so they can be inspected in isolation.
+        </div>
       </div>
-    </div>
+    </>
   );
 }

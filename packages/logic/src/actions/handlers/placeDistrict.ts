@@ -14,6 +14,7 @@ import type {
   PlaceDistrictCommand,
   District,
 } from "../../types";
+import { areHexesSeparatedByRiver } from "@civ/math";
 import { getActivePlayer } from "../../types";
 import { HexMath } from "../../utils";
 
@@ -72,14 +73,21 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
 
     if (districtType === "AQUEDUCT") {
       const neighbours = HexMath.hexNeighbours(targetHex);
+      const targetTile = state.map[targetHexId];
       const adjacentToMountain = neighbours.some((hexId) => {
         const tile = state.map[hexId];
         return tile?.feature === "mountains";
       });
-      if (!adjacentToMountain)
+      const adjacentToRiver = targetTile
+        ? neighbours.some((hexId) => {
+          const tile = state.map[hexId];
+          return tile ? areHexesSeparatedByRiver(targetTile, tile) : false;
+        })
+        : false;
+      if (!adjacentToMountain && !adjacentToRiver)
         return {
           valid: false,
-          reason: `Aqueduct must be placed adjacent to a mountain hex.`,
+          reason: `Aqueduct must be placed adjacent to a mountain hex or river edge.`,
         };
     }
 

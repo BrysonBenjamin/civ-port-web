@@ -27,7 +27,7 @@ Environment routing:
 | All shaders use **TSL nodes** from `three/tsl` — no GLSL `ShaderMaterial` or `RawShaderMaterial` | ADR-006 |
 | Terrain materials stay in TSL node graphs; this checkout does not ship a standalone WGSL compute pass | ADR-006 |
 | Hex world projection: `x = 1.5 * q * SIZE`, `z = √3 * (r + q/2) * SIZE` (flat-top axial) | ADR-007 |
-| Buffer stride is **6 floats/tile** `[q, r, terrainType, elevation, featureType, visibility]` | ADR-005 |
+| Buffer stride is **8 floats/tile** `[q, r, terrainType, elevation, featureType, visibility, edgeMask, resourceId]` | ADR-005 |
 | Keep the engine display-only at the behavior level — no command resolution, validation, or state mutation. Pure shared helper imports must stay logic-free. | ADR-003 |
 
 ## Key Files
@@ -58,10 +58,10 @@ Do not put game logic, command resolution, or state mutation in the engine. Pure
 
 ## Buffer Format
 
-`@civ/math`'s `generateMapBuffer()` packs tiles as `Float32Array` with **6 floats per tile**:
+`@civ/math`'s `generateMapBuffer()` packs tiles as `Float32Array` with **8 floats per tile**:
 
 ```
-[q, r, terrainType, elevation, featureType, visibility]
+[q, r, terrainType, elevation, featureType, visibility, edgeMask, resourceId]
 ```
 
 Terrain IDs: 1=plains · 2=grassland · 3=tundra · 4=desert · 5=ocean · 6=snow
@@ -81,4 +81,4 @@ Use these imports for shader nodes — not GLSL:
 import { storage, instanceIndex, color, select, equal, float, smoothstep } from 'three/tsl';
 ```
 
-Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The renderer reads the head `vec3` chunk (`q`, `r`, `terrainType`) per tile and also consumes the tail chunk (`elevation`, `featureType`, `visibility`) for fog-of-war shading, leaving elevation/feature metadata available for future GPU systems.
+Tile positions are computed GPU-side from `q, r` in `StorageInstancedBufferAttribute` via the `storage()` node. The renderer reads the head `vec4` chunk (`q`, `r`, `terrainType`, `elevation`) per tile and the tail `vec4` chunk (`featureType`, `visibility`, `edgeMask`, `resourceId`) for terrain-state shading and future river / resource passes.

@@ -115,7 +115,7 @@ Note: `apps/portal/src/store/gameStore.ts` is a second, older store for a camera
 - Uses **Three.js WebGPU** (`three/webgpu`) with React Three Fiber
 - `TileGrid.tsx` renders the hex map as an `instancedMesh` using **Three.js Shader Language (TSL)** nodes — this is not standard GLSL. Use `three/tsl` imports (`storage`, `instanceIndex`, `color`, `select`, etc.)
 - Terrain materials currently stay entirely in TSL node graphs; this checkout does not ship a standalone WGSL compute pass
-- `@civ/math`'s `generateMapBuffer()` packs map data into a `Float32Array` (6 floats per tile: q, r, terrain type ID, elevation, feature type ID, visibility)
+- `@civ/math`'s `generateMapBuffer()` packs map data into a `Float32Array` (8 floats per tile: q, r, terrain type ID, elevation, feature type ID, visibility, edge mask, resource ID)
 - The engine runs standalone (generates its own mock map) when `window.top === window.self`
 - Debug panels are toggled via URL params: `?lightdebug`, `?terraingrid`, `?splines`
 

@@ -37,6 +37,7 @@ export const FEATURE_YIELD_BONUS: Readonly<Record<TerrainFeature, YieldModifier>
   floodplains: { matter: 1, energy: 0, data: 0, credits: 0 },
   ice: { matter: 0, energy: 0, data: 0, credits: 0 },
   oasis: { matter: 1, energy: 1, data: 0, credits: 0 },
+  volcano: { matter: 0, energy: 1, data: 1, credits: 0 },
   volcanic_soil: { matter: 1, energy: 1, data: 0, credits: 0 },
 };
 

@@ -7,7 +7,7 @@ from the CPU (`@civ/math`) to the engine renderer.
 
 **Source:** `packages/math/src/bufferMath.ts` — `generateMapBuffer()`
 
-**Layout:** 6 floats per tile, total size = `width × height × 6` floats.
+**Layout:** 8 floats per tile, total size = `width × height × 8` floats.
 
 ```
 Float offset (from tile start)  Field         Type      Description
@@ -18,6 +18,8 @@ Float offset (from tile start)  Field         Type      Description
 +3                              elevation     float32   Pre-baked height in the 0.0–1.0 range
 +4                              featureType   float32   Encoded terrain feature ID
 +5                              visibility    float32   0.0 = unexplored, 1.0 = fog_of_war, 2.0 = visible
++6                              edgeMask      float32   Packed NE/E/SE edge ownership (`flat`, `river`, `cliff`)
++7                              resourceId    float32   Encoded shared resource ID (0 = none)
 ```
 
 ### Terrain ID Encoding
@@ -30,6 +32,7 @@ Float offset (from tile start)  Field         Type      Description
 | 4   | `desert` | |
 | 5   | `ocean` | Default for unknown or boundary tiles |
 | 6   | `snow` | |
+| 7   | `coast` | |
 
 ### Feature ID Encoding
 
@@ -43,6 +46,11 @@ Float offset (from tile start)  Field         Type      Description
 | 5   | `mountains` |
 | 6   | `reef` |
 | 7   | `geothermal_fissure` |
+| 8   | `floodplains` |
+| 9   | `ice` |
+| 10  | `oasis` |
+| 11  | `volcano` |
+| 12  | `volcanic_soil` |
 
 ### Elevation Rules
 
@@ -64,6 +72,8 @@ buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerra
 buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
 buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(tile.feature);
 buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? 2.0;
+buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask(tile.edges);
+buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = encodeResourceType(tile.resource);
 ```
 
 ### GPU Pipeline
@@ -73,16 +83,16 @@ generateMapBuffer(width, height, mapData)
   ↓
 Float32Array (CPU side)
   ↓
-new THREE.StorageInstancedBufferAttribute(buffer, 3)
+new THREE.StorageInstancedBufferAttribute(buffer, 4)
   ↓
-storage(bufferAttr, 'vec3', count * 2).element(add(instanceIndex, instanceIndex))
+storage(bufferAttr, 'vec4', count * 2).element(add(instanceIndex, instanceIndex))
   ↓
-TileGrid.tsx reads q/r/terrainType from the head vec3 chunk and elevation/feature/visibility from the tail vec3 chunk
+TileGrid.tsx reads q/r/terrainType/elevation from the head vec4 chunk and feature/visibility/edge/resource metadata from the tail vec4 chunk
 ```
 
-The second vec3 chunk (`elevation`, `featureType`, `visibility`) now feeds the
-engine's fog-of-war shading path while leaving room for future elevation- and
-feature-driven GPU effects.
+The second vec4 chunk (`featureType`, `visibility`, `edgeMask`, `resourceId`)
+now feeds the engine's fog-of-war shading path while leaving live GPU room for
+river, cliff, and resource-driven rendering.
 
 ## Historical Note
 

@@ -2,7 +2,7 @@
 
 ## Current Architecture State
 
-**Game of Civ** is a browser-based 4X strategy game built as a pnpm + Turborepo monorepo. The system is split across three concerns: a pure TypeScript headless state machine (`packages/logic`) with deterministic, immutable, command-driven game logic; a Next.js 16.2.4 portal (`apps/portal`) that serves as the launcher shell and bridges game state to React via Zustand; and a separate Vite + Three.js WebGPU renderer (`apps/engine`) that communicates with the portal exclusively via `window.postMessage` IPC. The engine runs standalone when not embedded (self-bootstraps with a 64×64 mock map). Hex geometry is flat-top axial `(q, r)` throughout; GPU tile data is packed as a `Float32Array` (6 floats per tile) and rendered via TSL (Three Shading Language) node graphs.
+**Game of Civ** is a browser-based 4X strategy game built as a pnpm + Turborepo monorepo. The system is split across three concerns: a pure TypeScript headless state machine (`packages/logic`) with deterministic, immutable, command-driven game logic; a Next.js 16.2.4 portal (`apps/portal`) that serves as the launcher shell and bridges game state to React via Zustand; and a separate Vite + Three.js WebGPU renderer (`apps/engine`) that communicates with the portal exclusively via `window.postMessage` IPC. The engine runs standalone when not embedded (self-bootstraps with a 64×64 mock map). Hex geometry is flat-top axial `(q, r)` throughout; GPU tile data is packed as a `Float32Array` (8 floats per tile) and rendered via TSL (Three Shading Language) node graphs.
 
 **Functional layout** (`packages/logic/src/`): `actions/handlers/`, `systems/`, `state/`, `utils/`, `constants/`, `modifiers/` — migrated 2026-04-27.
 
@@ -50,4 +50,4 @@
 
 ### Buffer Format Expansion
 
-The GPU tile buffer now ships as 6 floats/tile `[q, r, terrainType, elevation, featureType, visibility]` via ADR-005 / **T-E007**. The renderer uses the head chunk for placement + biome colour and the tail chunk for fog-of-war visibility shading, while still preserving elevation/feature metadata for later GPU work. This keeps the engine aligned with **T-L008** (`visibilitySystem.ts`) without widening the IPC contract again.
+The GPU tile buffer now ships as 8 floats/tile `[q, r, terrainType, elevation, featureType, visibility, edgeMask, resourceId]` via ADR-005 plus the ongoing **T-E035** expansion. The renderer uses the head `vec4` chunk for placement + elevation and the tail `vec4` chunk for fog-of-war visibility, edge ownership, and resource metadata without opening a second map-data channel.

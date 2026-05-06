@@ -60,25 +60,29 @@ export default function TileGrid({
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  const hillElevationThreshold = float(0.45);
+  const mountainElevationThreshold = float(0.75);
 
   const bufferAttr = useMemo(() => {
-    return new THREE.StorageInstancedBufferAttribute(mapBuffer, 3);
+    return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
   }, [mapBuffer]);
 
   const materialNode = useMemo(() => {
     try {
-      const tileChunkCount = count * (TILE_BUFFER_STRIDE / 3);
+      const tileChunkCount = count * (TILE_BUFFER_STRIDE / 4);
       const tileChunkIndex = add(instanceIndex, instanceIndex);
-      const tileData = storage(bufferAttr, 'vec3', tileChunkCount).element(tileChunkIndex);
-      const tileMetadata = storage(bufferAttr, 'vec3', tileChunkCount).element(
+      const tileData = storage(bufferAttr, 'vec4', tileChunkCount).element(tileChunkIndex);
+      const tileMetadata = storage(bufferAttr, 'vec4', tileChunkCount).element(
         add(tileChunkIndex, float(1.0)),
       );
       const qNode = tileData.x;
       const rNode = tileData.y;
       const typeIdNode = tileData.z;
-      const elevationNode = tileMetadata.x;
-      const featureTypeNode = tileMetadata.y;
-      const visibilityNode = tileMetadata.z;
+      const elevationNode = tileData.w;
+      const featureTypeNode = tileMetadata.x;
+      const visibilityNode = tileMetadata.y;
+      const edgeMaskNode = tileMetadata.z;
+      const resourceIdNode = tileMetadata.w;
 
       const radius = float(HexConstants.SIZE);
       const sqrt3 = float(Math.sqrt(3));
@@ -88,11 +92,21 @@ export default function TileGrid({
 
       const isHillFeature = equal(featureTypeNode, float(2.0));
       const isMountainFeature = equal(featureTypeNode, float(5.0));
-      const hillScalar = select(
-        isMountainFeature,
-        mul(elevationNode, float(1.18)),
-        select(isHillFeature, elevationNode, float(0.0)),
+      const isVolcanoFeature = equal(featureTypeNode, float(11.0));
+      const hillFeatureMask = select(isHillFeature, float(1.0), float(0.0));
+      const mountainFeatureMask = select(isMountainFeature, float(1.0), float(0.0));
+      const volcanoFeatureMask = select(isVolcanoFeature, float(1.0), float(0.0));
+      const hillReliefMask = smoothstep(hillElevationThreshold, add(hillElevationThreshold, float(0.01)), elevationNode);
+      const mountainReliefMask = smoothstep(
+        mountainElevationThreshold,
+        add(mountainElevationThreshold, float(0.01)),
+        elevationNode,
       );
+      const mountainMask = max(max(mountainFeatureMask, volcanoFeatureMask), mountainReliefMask);
+      const hillMask = max(hillFeatureMask, hillReliefMask);
+      const mountainScalar = mul(mul(elevationNode, float(1.18)), mountainMask);
+      const hillOnlyScalar = mul(elevationNode, mul(hillMask, sub(float(1.0), mountainMask)));
+      const hillScalar = add(mountainScalar, hillOnlyScalar);
       const topWallMask = smoothstep(float(-0.05), float(0.24), positionLocal.y);
       const topCapMask = smoothstep(float(0.02), float(0.25), positionLocal.y);
       const radialRatio = div(
@@ -106,7 +120,11 @@ export default function TileGrid({
         mul(topCapMask, mul(mul(centerFalloff, centerFalloff), float(0.82))),
       );
       const tileSurfaceLift = add(hillBaseLift, hillPeakLift);
-      const finalPosition = add(positionLocal, vec3(px, tileSurfaceLift, pz));
+      // River/cliff edges and resource IDs now ride in the tail metadata chunk.
+      // Keep them in the live shader contract even before their dedicated render
+      // passes land.
+      const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
+      const finalPosition = add(positionLocal, vec3(px, add(tileSurfaceLift, metadataNoop), pz));
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
       const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
       const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
@@ -126,6 +144,8 @@ export default function TileGrid({
       const dirtPatchTint = vec3(float(0.64), float(0.54), float(0.29));
       const marshTint = vec3(float(0.37), float(0.4), float(0.25));
       const duneTint = vec3(float(0.71), float(0.55), float(0.28));
+      const floodplainSiltTint = vec3(float(0.71), float(0.62), float(0.38));
+      const floodplainWetTint = vec3(float(0.47), float(0.45), float(0.26));
 
       const parchmentUV = div(positionWorld.xz, float(20.0));
       const cloudUV = div(positionWorld.xz, float(14.0));
@@ -166,6 +186,16 @@ export default function TileGrid({
         add(float(4.22), mul(elevationNode, float(0.92))),
         div(positionWorld.z, float(3.1)),
       );
+      const floodplainCoord = vec3(
+        div(positionWorld.x, float(4.7)),
+        add(float(3.18), mul(elevationNode, float(0.44))),
+        div(positionWorld.z, float(2.6)),
+      );
+      const floodplainRibbonCoord = vec3(
+        div(positionWorld.x, float(1.9)),
+        add(float(1.36), mul(elevationNode, float(0.28))),
+        div(positionWorld.z, float(5.6)),
+      );
       const staticWaterCoord = vec3(
         div(positionWorld.x, float(5.2)),
         add(float(0.41), mul(elevationNode, float(0.18))),
@@ -191,6 +221,8 @@ export default function TileGrid({
       const detailNoise = mx_fractal_noise_float(biomeDetailCoord, 5, 2.4, 0.5, 1.0);
       const duneNoise = mx_fractal_noise_float(duneCoord, 4, 2.2, 0.5, 1.0);
       const marshNoise = mx_fractal_noise_float(marshCoord, 4, 2.1, 0.56, 1.0);
+      const floodplainNoise = mx_fractal_noise_float(floodplainCoord, 5, 2.25, 0.52, 1.0);
+      const floodplainRibbonNoise = mx_noise_float(floodplainRibbonCoord, float(1.0), float(0.0));
       const staticWaterNoise = mx_fractal_noise_float(staticWaterCoord, 4, 2.0, 0.55, 1.0);
       const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
       const staticWaterRipple = mx_noise_float(staticWaterRippleCoord, float(1.0), float(0.0));
@@ -219,6 +251,7 @@ export default function TileGrid({
         const isSnowNode = equal(terrainTypeNode as any, float(6.0)) as any;
         const isCoastNode = equal(terrainTypeNode as any, float(7.0)) as any;
         const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
+        const isFloodplainsNode = equal(surfaceFeatureTypeNode as any, float(8.0)) as any;
 
         const plainsBase = mul(vec3(plainsColor as any), brightnessMask);
         const grasslandBase = mul(vec3(grasslandColor as any), brightnessMask);
@@ -255,6 +288,11 @@ export default function TileGrid({
           marshTint,
           smoothstep(float(0.24), float(0.72), marshNoise),
         );
+        const floodplainSurfaceColor = mix(
+          mix(landSurfaceColor, floodplainSiltTint, float(0.42)),
+          mix(floodplainWetTint, floodplainSiltTint, smoothstep(float(0.28), float(0.82), floodplainRibbonNoise)),
+          smoothstep(float(0.22), float(0.74), floodplainNoise),
+        );
 
         const staticWaterSurfaceColor = mix(
           mul(vec3(oceanColor as any), mix(float(0.82), float(1.05), staticWaterNoise)),
@@ -269,7 +307,11 @@ export default function TileGrid({
 
         const styledLandColor = mix(
           baseColorVec,
-          select(isMarshNode, marshSurfaceColor, landSurfaceColor),
+          select(
+            isMarshNode,
+            marshSurfaceColor,
+            select(isFloodplainsNode, floodplainSurfaceColor, landSurfaceColor),
+          ),
           topSurfaceBlend,
         );
 
@@ -319,10 +361,15 @@ export default function TileGrid({
         select(isGrassland, float(0.82),
         select(isPlains, float(0.86), float(0.88))))));
       const marshRoughnessNode = mix(float(0.34), float(0.52), marshNoise);
+      const floodplainRoughnessNode = mix(float(0.48), float(0.66), floodplainNoise);
       const roughnessNode = select(
         isOcean,
         waterRoughnessNode,
-        select(isMarsh, marshRoughnessNode, landRoughnessNode),
+        select(
+          isMarsh,
+          marshRoughnessNode,
+          select(equal(featureTypeNode, float(8.0)), floodplainRoughnessNode, landRoughnessNode),
+        ),
       ) as any;
 
       const visibleWaterMetalness = mix(float(0.68), float(0.84), animatedWaterNoise);
@@ -331,7 +378,11 @@ export default function TileGrid({
       const metalnessNode = select(
         isOcean,
         waterMetalnessNode,
-        select(isMarsh, float(0.08), float(0.02)),
+        select(
+          isMarsh,
+          float(0.08),
+          select(equal(featureTypeNode, float(8.0)), float(0.04), float(0.02)),
+        ),
       ) as any;
 
       // ── Splat path: biome-aware textures blended with cartographic visibility ─

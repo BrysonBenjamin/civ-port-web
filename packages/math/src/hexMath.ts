@@ -1,8 +1,30 @@
-import type { HexCoordinate, HexId } from "@civ/types";
+import {
+  createHexEdges,
+  type HexCoordinate,
+  type HexEdgeType,
+  type HexId,
+  type OwnedHexEdge,
+  type Tile,
+} from "@civ/types";
 
 const SQRT3 = Math.sqrt(3);
 export const HEX_LAYOUT = "flat-top" as const;
 export const HEX_GEOMETRY_THETA_START = Math.PI / 6;
+export const HEX_DIRECTIONS = {
+  E: { q: +1, r: 0 },
+  W: { q: -1, r: 0 },
+  SE: { q: 0, r: +1 },
+  NW: { q: 0, r: -1 },
+  NE: { q: +1, r: -1 },
+  SW: { q: -1, r: +1 },
+} as const;
+
+export type HexDirection = keyof typeof HEX_DIRECTIONS;
+
+interface SharedEdgeResolution {
+  readonly edge: OwnedHexEdge;
+  readonly owner: HexCoordinate;
+}
 
 export function hexKey(coord: HexCoordinate): HexId {
   return `${coord.q},${coord.r}`;
@@ -48,4 +70,68 @@ export function worldToAxial(worldX: number, worldZ: number, size: number): [num
   const r = (((SQRT3 / 3) * worldZ) - (worldX / 3)) / size;
   const rounded = axialRound(q, r);
   return [rounded.q, rounded.r];
+}
+
+function resolveHexDirection(from: HexCoordinate, to: HexCoordinate): HexDirection | null {
+  const dq = to.q - from.q;
+  const dr = to.r - from.r;
+
+  for (const [direction, delta] of Object.entries(HEX_DIRECTIONS) as Array<[HexDirection, HexCoordinate]>) {
+    if (delta.q === dq && delta.r === dr) {
+      return direction;
+    }
+  }
+
+  return null;
+}
+
+export function resolveSharedEdge(a: HexCoordinate, b: HexCoordinate): SharedEdgeResolution | null {
+  const direction = resolveHexDirection(a, b);
+  if (!direction) return null;
+
+  switch (direction) {
+    case "NE":
+      return { owner: a, edge: "NE" };
+    case "E":
+      return { owner: a, edge: "E" };
+    case "SE":
+      return { owner: a, edge: "SE" };
+    case "SW":
+      return { owner: b, edge: "NE" };
+    case "W":
+      return { owner: b, edge: "E" };
+    case "NW":
+      return { owner: b, edge: "SE" };
+  }
+}
+
+export function getSharedEdgeType(
+  hexA: Pick<Tile, "coord" | "edges">,
+  hexB: Pick<Tile, "coord" | "edges">,
+): HexEdgeType | null {
+  const sharedEdge = resolveSharedEdge(hexA.coord, hexB.coord);
+  if (!sharedEdge) return null;
+
+  const ownerEdges = (
+    sharedEdge.owner.q === hexA.coord.q &&
+    sharedEdge.owner.r === hexA.coord.r
+  )
+    ? createHexEdges(hexA.edges)
+    : createHexEdges(hexB.edges);
+
+  return ownerEdges[sharedEdge.edge];
+}
+
+export function areHexesSeparatedByRiver(
+  hexA: Pick<Tile, "coord" | "edges">,
+  hexB: Pick<Tile, "coord" | "edges">,
+): boolean {
+  return getSharedEdgeType(hexA, hexB) === "river";
+}
+
+export function areHexesSeparatedByCliff(
+  hexA: Pick<Tile, "coord" | "edges">,
+  hexB: Pick<Tile, "coord" | "edges">,
+): boolean {
+  return getSharedEdgeType(hexA, hexB) === "cliff";
 }

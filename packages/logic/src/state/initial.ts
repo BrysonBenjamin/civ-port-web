@@ -7,26 +7,19 @@ import type { GameState, HexId, Player, Tile, Unit, UnitSlots, YieldModifier } f
 import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
+import { validateTileSnapshot } from "../utils/terrainValidation";
+import { createHexEdges, hasRiverEdge, type BaseTerrainType, type TerrainFeature, type ResourceType } from "@civ/types";
 
 const DEFAULT_MAP_WIDTH = 10;
 const DEFAULT_MAP_HEIGHT = 10;
 const DEFAULT_RANDOM_SEED = 42;
 
-const NON_EDGE_BASE_TERRAINS = [
+const INTERIOR_BASE_TERRAINS = [
   "plains",
   "grassland",
   "desert",
   "tundra",
   "snow",
-] as const;
-
-const NON_OCEAN_FEATURES = [
-  "none",
-  "woods",
-  "hills",
-  "none",
-  "rainforest",
-  "none",
 ] as const;
 
 function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
@@ -38,6 +31,118 @@ function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier
   };
 }
 
+function resolveGeneratedEdges(q: number, r: number, width: number, height: number) {
+  const edges = createHexEdges();
+  const interiorMargin = q > 1 && r > 1 && q < width - 2 && r < height - 2;
+
+  if (!interiorMargin) {
+    return edges;
+  }
+
+  if ((q + r) % 5 === 0) edges.E = "river";
+  if ((q * 2 + r) % 7 === 0) edges.SE = "river";
+  if ((q + r * 3) % 11 === 0) edges.NE = "cliff";
+
+  return edges;
+}
+
+function resolveBaseTerrain(q: number, r: number, width: number, height: number): BaseTerrainType {
+  const isBoundary = q === 0 || r === 0 || q === width - 1 || r === height - 1;
+  if (isBoundary) return "ocean";
+
+  const isCoast = q === 1 || r === 1 || q === width - 2 || r === height - 2;
+  if (isCoast) return "coast";
+
+  const baseSeed = (q * 7 + r * 13) % INTERIOR_BASE_TERRAINS.length;
+  return INTERIOR_BASE_TERRAINS[baseSeed];
+}
+
+function resolveFeature(baseTerrain: BaseTerrainType, q: number, r: number, hasRiver: boolean): TerrainFeature {
+  if (baseTerrain === "ocean") {
+    return (q + r) % 9 === 0 ? "ice" : "none";
+  }
+
+  if (baseTerrain === "coast") {
+    return (q + r) % 4 === 0 ? "reef" : "none";
+  }
+
+  if (hasRiver && ["desert", "plains", "grassland"].includes(baseTerrain) && (q + r) % 3 === 0) {
+    return "floodplains";
+  }
+
+  if (baseTerrain === "desert" && (q * 3 + r) % 8 === 0) {
+    return "oasis";
+  }
+
+  if ((q * 5 + r) % 17 === 0) {
+    return "volcano";
+  }
+
+  if ((q + r) % 10 === 0) {
+    return "mountains";
+  }
+
+  if ((q * 2 + r) % 9 === 0) {
+    return "geothermal_fissure";
+  }
+
+  if (baseTerrain === "grassland" && (q + r * 2) % 8 === 0) {
+    return "marsh";
+  }
+
+  if (baseTerrain !== "desert" && baseTerrain !== "snow" && (q + r) % 6 === 0) {
+    return "rainforest";
+  }
+
+  if (baseTerrain !== "desert" && baseTerrain !== "snow" && (q * 3 + r) % 5 === 0) {
+    return "woods";
+  }
+
+  if ((q + r) % 7 === 0) {
+    return "hills";
+  }
+
+  return "none";
+}
+
+function resolveResource(
+  baseTerrain: BaseTerrainType,
+  feature: TerrainFeature,
+  q: number,
+  r: number,
+): ResourceType | null {
+  if (baseTerrain === "coast" && feature === "none" && (q + r) % 6 === 0) return "fish";
+  if (baseTerrain === "coast" && feature === "none" && (q * 2 + r) % 11 === 0) return "crabs";
+  if ((feature === "hills" || feature === "mountains") && (q + r) % 8 === 0) return "iron";
+  if (baseTerrain === "desert" && feature === "oasis") return "maize";
+  if ((baseTerrain === "plains" || baseTerrain === "grassland") && feature === "none" && (q * 5 + r) % 9 === 0) {
+    return "wheat";
+  }
+  return null;
+}
+
+function resolveGeneratedElevation(baseTerrain: BaseTerrainType, feature: TerrainFeature): number {
+  if (baseTerrain === "ocean") return 0.02;
+  if (baseTerrain === "coast") return 0.08;
+
+  switch (feature) {
+    case "hills":
+      return 0.58;
+    case "mountains":
+    case "volcano":
+      return 0.88;
+    case "geothermal_fissure":
+      return 0.63;
+    case "floodplains":
+    case "marsh":
+    case "oasis":
+    case "volcanic_soil":
+      return 0.32;
+    default:
+      return baseTerrain === "snow" ? 0.44 : 0.36;
+  }
+}
+
 export function generateHexMap(width: number, height: number): Record<HexId, Tile> {
   const map: Record<HexId, Tile> = {};
 
@@ -45,23 +150,36 @@ export function generateHexMap(width: number, height: number): Record<HexId, Til
     for (let r = 0; r < height; r++) {
       const isEdge =
         q === 0 || r === 0 || q === width - 1 || r === height - 1;
-
-      const baseSeed = (q * 7 + r * 13) % NON_EDGE_BASE_TERRAINS.length;
-      const featureSeed = (q * 11 + r * 3) % NON_OCEAN_FEATURES.length;
-
-      const baseTerrain = isEdge ? "ocean" : NON_EDGE_BASE_TERRAINS[baseSeed];
-      const feature = isEdge ? "none" : NON_OCEAN_FEATURES[featureSeed];
+      const baseTerrain = resolveBaseTerrain(q, r, width, height);
+      const edges = isEdge ? createHexEdges() : resolveGeneratedEdges(q, r, width, height);
+      const feature = resolveFeature(baseTerrain, q, r, hasRiverEdge(edges));
+      const elevation = resolveGeneratedElevation(baseTerrain, feature);
+      const resource = resolveResource(baseTerrain, feature, q, r);
       const hexId = hexKey({ q, r });
+
+      const validation = validateTileSnapshot({
+        baseTerrain,
+        elevation,
+        feature,
+        edges,
+      });
+
+      const resolvedFeature = validation.isValid ? feature : "none";
+      const resolvedElevation = validation.isValid
+        ? elevation
+        : resolveGeneratedElevation(baseTerrain, "none");
 
       map[hexId] = {
         hex_id: hexId,
         coord: { q, r },
         baseTerrain,
-        feature,
-        resource: null,
+        feature: resolvedFeature,
+        elevation: resolvedElevation,
+        edges,
+        resource,
         yields: combineYields(
           BASE_YIELDS[baseTerrain],
-          FEATURE_YIELD_BONUS[feature],
+          FEATURE_YIELD_BONUS[resolvedFeature],
         ),
         ownerId: null,
         improvement: null,
