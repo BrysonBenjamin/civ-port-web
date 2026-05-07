@@ -218,6 +218,30 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 ### [2026-05-04] T-L014 / T-L015 / T-L016 — Logic Scaffold Sweep
 **Decision:** Added `Religion` and `GameState.religions`, promoted `GameState.era` to a first-class field synced from science progression, and introduced the shared `hexPath()` helper with focused tests.
 **Reasoning:** Grouping the new type-layer scaffolds with the path utility kept the logic package internally consistent: future systems now have canonical state seams for religion and era gating, while movement/path consumers can share one deterministic hex utility instead of ad hoc traversal code.
+
+### [2026-05-06] T-L110 — Seeded Terrain Generation Foundation
+**Decision:** Replaced the placeholder modulo-based map generator with a seeded worldgen pipeline that combines shared noise sampling, landmass shaping, climate, relief, and downhill river carving while keeping the default initialization surface deterministic.
+**Reasoning:** ADR-001 and ADR-007 require deterministic replayable world state, and the earlier placeholder generator was too rigid to support credible terrain, biome, and river behavior. Building the seed-based foundation in shared math plus logic now creates one extensible source for future tuning, debug tooling, and player-facing map settings.
+**Debt introduced (if any):** None.
+
+### [2026-05-06] T-L107 / T-L108 / T-E035 / T-X006 — Edge, Feature, Buffer, and Inspector Closeout
+**Decision:** Closed the shared edge-ownership, expansion feature legality, widened buffer, and logic-enforced biome inspector tasks as completed work and normalized their task records into `/tasks/completed`.
+**Reasoning:** The codebase already carries the shared `edges` contract, 8-float tile buffer, public terrain validator, and biome-inspector rollback flow. Leaving those tasks open would misrepresent the real dependency graph and obscure the truly unfinished worldgen follow-up work.
+**Debt introduced (if any):** None.
+
+### [2026-05-06] T-L111 — Worldgen Toolchain Verification
+**Decision:** Restored the worktree dependencies and ran the real `@civ/math` and `@civ/logic` toolchain checks before treating the seeded worldgen foundation as verified.
+**Reasoning:** The earlier smoke checks were useful but not enough to close the verification task. Running the actual `pnpm` typecheck and Vitest suite turns the new generator from “plausibly correct” into “checked against the package surfaces that downstream work depends on.”
+**Debt introduced (if any):** None.
+
+### [2026-05-06] T-X007 — Worldgen Settings Plumbing
+**Decision:** Promoted worldgen settings into a shared cross-boundary contract by adding typed `seed` / `mapType` settings to logic initialization, the portal store, play-page URL parsing, and optional `INIT_MAP` metadata.
+**Reasoning:** Seeded generation only becomes truly reusable once callers can choose settings without editing logic internals. Pushing the setting seam through the portal and IPC layer now keeps ADR-001 determinism aligned with ADR-003's integration boundary instead of treating worldgen as hidden implementation detail.
+**Debt introduced (if any):** None.
+### [2026-05-06] T-L112 / T-L113 / T-E107 — Worldgen Finish Pass
+**Decision:** Finished the remaining worldgen work by turning the generator into an inspectable `generateWorldSnapshot()` pipeline, adding biome-aware resource placement plus scored spawn selection, and wiring a dedicated engine-side seed playground with layer views and tile inspection.
+**Reasoning:** The seeded foundation was usable but still awkward to tune because balancing, validation, and visual inspection all lived in different places. Consolidating snapshot/debug output in logic let the tests, portal, and engine sandbox all speak the same worldgen language, while replacing spawn patches and minimalist resource heuristics closed the biggest “fake data” gaps left after the first seed-generation pass.
+**Debt introduced (if any):** None.
 ### [2026-05-05] T-E031/T-E032/T-E033/T-E034 — Engine Selection, Camera, and Terrain Polish
 **Decision:** Added engine-side selected-unit highlighting, world-bounds camera clamping, eased `FOCUS_UNIT` camera pans, and half-weight neighbor blending inside the existing tile-buffer TSL graph.
 **Reasoning:** Keeping all four behaviors on top of the current IPC snapshot flow and 6-float tile buffer preserves ADR-003's display-only engine split, ADR-005's stable buffer contract, ADR-006's TSL-only material path, and ADR-007's shared axial world-space math without introducing a second camera or shader pipeline.

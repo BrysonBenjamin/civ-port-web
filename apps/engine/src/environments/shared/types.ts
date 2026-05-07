@@ -1,5 +1,5 @@
 import type { EngineTileSnapshot } from '@civ/protocol';
-import type { Unit } from '@civ/types';
+import type { Unit, WorldgenSettings } from '@civ/types';
 
 export type TileGridDebugView = 'terrain' | 'normalWorld' | 'positionWorld';
 
@@ -23,5 +23,6 @@ export interface EngineSceneData {
   height: number;
   mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
+  worldgen?: Required<WorldgenSettings>;
   edgeOverlay?: EngineEdgeOverlayConfig;
 }

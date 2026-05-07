@@ -1,0 +1,329 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useControls } from 'leva';
+import { generateWorldSnapshot } from '@civ/logic';
+import { axialToWorld } from '@civ/math';
+import type { EngineToPortalMessage } from '@civ/protocol';
+import type {
+  BaseTerrainType,
+  MapGenerationType,
+  TerrainFeature,
+  Tile,
+} from '@civ/types';
+import { computeWorldBoundsFromMapData } from '../../../../constants';
+import { isEngineToPortalMessage } from '../../../shared/portalMessages';
+import type { EngineSceneData } from '../../../shared/types';
+import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
+
+type PlaygroundLayer =
+  | 'terrain'
+  | 'elevation'
+  | 'moisture'
+  | 'temperature'
+  | 'tectonic'
+  | 'ownership';
+
+const MAP_TYPE_OPTIONS: Record<string, MapGenerationType> = {
+  Pangaea: 'pangaea',
+  Continents: 'continents',
+};
+
+const LAYER_OPTIONS: Record<string, PlaygroundLayer> = {
+  Terrain: 'terrain',
+  Elevation: 'elevation',
+  Moisture: 'moisture',
+  Temperature: 'temperature',
+  Tectonic: 'tectonic',
+  Ownership: 'ownership',
+};
+
+const panelStyle = {
+  position: 'absolute',
+  zIndex: 16,
+  padding: 12,
+  borderRadius: 12,
+  background: 'rgba(9, 12, 15, 0.84)',
+  color: '#f2efe3',
+  border: '1px solid rgba(242, 239, 227, 0.12)',
+  boxShadow: '0 18px 36px rgba(0, 0, 0, 0.24)',
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+  fontSize: 12,
+  lineHeight: 1.45,
+  pointerEvents: 'none',
+} as const;
+
+function formatRatio(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatFloat(value: number): string {
+  return value.toFixed(2);
+}
+
+function resolveBandTerrain(value: number): BaseTerrainType {
+  if (value < 0.2) return 'snow';
+  if (value < 0.38) return 'tundra';
+  if (value < 0.56) return 'plains';
+  if (value < 0.74) return 'grassland';
+  return 'desert';
+}
+
+function transformTileForLayer(
+  tile: Tile,
+  layer: PlaygroundLayer,
+  debug: ReturnType<typeof generateWorldSnapshot>['debug'][string],
+): Tile {
+  if (layer === 'terrain') {
+    return tile;
+  }
+
+  if (layer === 'ownership') {
+    return {
+      ...tile,
+      baseTerrain: tile.baseTerrain === 'ocean' ? 'ocean' : tile.baseTerrain === 'coast' ? 'coast' : 'plains',
+      feature: tile.feature === 'mountains' || tile.feature === 'volcano' ? tile.feature : 'none',
+    };
+  }
+
+  if (layer === 'elevation') {
+    if (debug.heightValue < 0.36) {
+      return { ...tile, baseTerrain: 'ocean', feature: 'none' };
+    }
+    if (debug.heightValue < 0.43) {
+      return { ...tile, baseTerrain: 'coast', feature: 'none' };
+    }
+    if (debug.elevation > 0.84) {
+      return { ...tile, baseTerrain: 'snow', feature: tile.feature === 'volcano' ? 'volcano' : 'mountains' };
+    }
+    if (debug.elevation > 0.56) {
+      return { ...tile, baseTerrain: 'tundra', feature: 'hills' };
+    }
+    return { ...tile, baseTerrain: resolveBandTerrain(debug.heightValue), feature: 'none' };
+  }
+
+  if (layer === 'moisture') {
+    const feature: TerrainFeature =
+      debug.moisture > 0.82
+        ? 'rainforest'
+        : debug.moisture > 0.68
+          ? 'woods'
+          : debug.moisture > 0.54
+            ? 'marsh'
+            : 'none';
+
+    return {
+      ...tile,
+      baseTerrain:
+        debug.moisture < 0.24
+          ? 'desert'
+          : debug.moisture < 0.44
+            ? 'plains'
+            : debug.moisture < 0.64
+              ? 'grassland'
+              : debug.moisture < 0.82
+                ? 'tundra'
+                : 'grassland',
+      feature,
+    };
+  }
+
+  if (layer === 'temperature') {
+    return {
+      ...tile,
+      baseTerrain: resolveBandTerrain(debug.temperature),
+      feature:
+        debug.temperature > 0.76
+          ? 'none'
+          : debug.temperature > 0.56
+            ? 'woods'
+            : debug.temperature < 0.2
+              ? 'ice'
+              : 'none',
+    };
+  }
+
+  return {
+    ...tile,
+    baseTerrain:
+      debug.tectonicPressure < 0.18
+        ? 'snow'
+        : debug.tectonicPressure < 0.34
+          ? 'tundra'
+          : debug.tectonicPressure < 0.52
+            ? 'plains'
+            : debug.tectonicPressure < 0.7
+              ? 'grassland'
+              : 'desert',
+    feature:
+      debug.tectonicPressure > 0.82
+        ? tile.feature === 'volcano' ? 'volcano' : 'mountains'
+        : debug.tectonicPressure > 0.6
+          ? 'hills'
+          : 'none',
+  };
+}
+
+function buildViewportPreset(sceneData: EngineSceneData) {
+  const bounds = computeWorldBoundsFromMapData(sceneData.mapData);
+  if (!bounds) return null;
+
+  const radius = Math.max(bounds.worldWidth, bounds.worldHeight);
+  return {
+    cameraPosition: [
+      bounds.centerX,
+      Math.max(24, radius * 0.72),
+      bounds.centerZ + Math.max(20, radius * 0.66),
+    ] as [number, number, number],
+    cameraTarget: [bounds.centerX, 0.15, bounds.centerZ] as [number, number, number],
+  };
+}
+
+function summarizeOwnedEdges(tile: Tile | null): string {
+  if (!tile) return 'none';
+
+  return (Object.entries(tile.edges ?? {})
+    .filter(([, edgeType]) => edgeType !== 'flat')
+    .map(([edge, edgeType]) => `${edge}:${edgeType}`)
+    .join(', ')) || 'none';
+}
+
+export function WorldgenSeedPlaygroundScenario() {
+  const controls = useControls('Worldgen Playground', {
+    mapType: {
+      value: MAP_TYPE_OPTIONS.Pangaea,
+      options: MAP_TYPE_OPTIONS,
+      label: 'map type',
+    },
+    seed: {
+      value: 42,
+      step: 1,
+      min: 1,
+      max: 999999,
+      label: 'seed',
+    },
+    mapSize: {
+      value: 28,
+      step: 4,
+      min: 16,
+      max: 48,
+      label: 'map size',
+    },
+    layer: {
+      value: LAYER_OPTIONS.Terrain,
+      options: LAYER_OPTIONS,
+      label: 'layer',
+    },
+    showCornerMarkers: {
+      value: true,
+      label: 'corners',
+    },
+  });
+
+  const mapType = controls.mapType as MapGenerationType;
+  const seed = controls.seed as number;
+  const mapSize = controls.mapSize as number;
+  const layer = controls.layer as PlaygroundLayer;
+  const showCornerMarkers = controls.showCornerMarkers as boolean;
+  const snapshot = useMemo(
+    () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed }),
+    [mapSize, mapType, seed],
+  );
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedHexId(snapshot.spawnRecommendations[0]?.hexId ?? null);
+  }, [snapshot]);
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent<unknown>) => {
+      if (!isEngineToPortalMessage(event.data)) return;
+      const message = event.data as EngineToPortalMessage;
+      if (message.type !== 'HEX_CLICKED') return;
+      setSelectedHexId(`${message.coord.q},${message.coord.r}`);
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  const focusHexId = selectedHexId ?? snapshot.spawnRecommendations[0]?.hexId ?? null;
+  const sceneData = useMemo<EngineSceneData>(() => {
+    const mapData = Object.fromEntries(
+      Object.values(snapshot.map).map((tile) => {
+        const debugTile = snapshot.debug[tile.hex_id]!;
+        return [tile.hex_id, transformTileForLayer(tile, layer, debugTile)];
+      }),
+    );
+
+    return {
+      width: snapshot.width,
+      height: snapshot.height,
+      mapData,
+      units: [],
+      worldgen: snapshot.worldgen,
+      edgeOverlay: focusHexId
+        ? {
+          focusHexId,
+          showCornerMarkers,
+        }
+        : undefined,
+    };
+  }, [focusHexId, layer, showCornerMarkers, snapshot]);
+  const viewportPreset = useMemo(() => buildViewportPreset(sceneData), [sceneData]);
+  const focusedTile = focusHexId ? snapshot.map[focusHexId] ?? null : null;
+  const focusedDebug = focusHexId ? snapshot.debug[focusHexId] ?? null : null;
+  const focusedWorld = focusHexId && focusedTile
+    ? axialToWorld(focusedTile.coord.q, focusedTile.coord.r, 1)
+    : null;
+
+  useLoadSandboxScene(sceneData, { log: false });
+  useSandboxViewportPreset(viewportPreset);
+
+  return (
+    <>
+      <div style={{ ...panelStyle, top: 16, left: 16, width: 340 }}>
+        <div style={{ marginBottom: 8, fontWeight: 700 }}>Seed Playground</div>
+        <div>{snapshot.worldgen.mapType} · seed {snapshot.worldgen.seed} · {snapshot.width}x{snapshot.height}</div>
+        <div>layer: {layer}</div>
+        <div>land {formatRatio(snapshot.summary.landRatio)} · clusters {snapshot.summary.landClusters}</div>
+        <div>center land {formatRatio(snapshot.summary.centerLandRatio)} · edge water {formatRatio(snapshot.summary.edgeWaterRatio)}</div>
+        <div>rivers {snapshot.summary.riverEdges} · cliffs {snapshot.summary.cliffEdges}</div>
+        <div>avg temp {formatFloat(snapshot.summary.averageTemperature)} · avg moisture {formatFloat(snapshot.summary.averageMoisture)}</div>
+        <div style={{ marginTop: 8, opacity: 0.8 }}>
+          Click a tile to inspect its worldgen values and owned river/cliff edges.
+        </div>
+        <div style={{ marginTop: 8 }}>
+          spawn picks: {snapshot.spawnRecommendations.slice(0, 4).map((candidate) => candidate.hexId).join(' · ')}
+        </div>
+      </div>
+
+      <div style={{ ...panelStyle, right: 16, top: 16, width: 340 }}>
+        <div style={{ marginBottom: 8, fontWeight: 700 }}>Layer Legend</div>
+        {layer === 'terrain' && <div>Natural terrain, features, rivers, cliffs, and placed resources.</div>}
+        {layer === 'elevation' && <div>Water bands show basin depth; tundra and snow indicate rising relief and peaks.</div>}
+        {layer === 'moisture' && <div>Desert is dry, plains are semi-dry, grassland is wet, and forested tiles are saturated.</div>}
+        {layer === 'temperature' && <div>Snow is coldest, tundra is cool, plains/grassland are temperate, and desert is hottest.</div>}
+        {layer === 'tectonic' && <div>Cool tones are stable crust; warm tones and hills/mountains mark plate pressure and uplift.</div>}
+        {layer === 'ownership' && <div>Neutral terrain view for reading shared-edge rivers and cliffs with minimal color noise.</div>}
+      </div>
+
+      <div style={{ ...panelStyle, left: 16, bottom: 16, width: 360 }}>
+        <div style={{ marginBottom: 8, fontWeight: 700 }}>Tile Inspector</div>
+        {(!focusedTile || !focusedDebug) && <div>Select a tile to inspect.</div>}
+        {focusedTile && focusedDebug && (
+          <>
+            <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · {focusedTile.feature}</div>
+            <div>resource: {focusedTile.resource ?? 'none'} · elevation {formatFloat(focusedDebug.elevation)}</div>
+            <div>temperature {formatFloat(focusedDebug.temperature)} · moisture {formatFloat(focusedDebug.moisture)}</div>
+            <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
+            <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
+            <div>spawn score: {focusedDebug.spawnScore === null ? 'blocked' : formatFloat(focusedDebug.spawnScore)}</div>
+            <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
+            <div>
+              world: {focusedWorld ? `${formatFloat(focusedWorld[0])}, ${formatFloat(focusedWorld[1])}` : 'n/a'}
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

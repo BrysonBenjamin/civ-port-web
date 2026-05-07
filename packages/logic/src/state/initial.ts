@@ -7,27 +7,164 @@ import type { GameState, HexId, Player, Tile, Unit, UnitSlots, YieldModifier } f
 import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
+import { hexDistance, hexNeighbours, parseHexKey } from "../utils/hexMath";
 import { validateTileSnapshot } from "../utils/terrainValidation";
 import {
+  clampUnit,
+  createMulberry32,
+  createPerlinNoise2D,
+  falloff,
+  fractalNoise2D,
+  resolveSharedEdge,
+} from "@civ/math";
+import {
   createHexEdges,
+  getResourceCategory,
   hasRiverEdge,
+  isWaterTerrain,
   type BaseTerrainType,
-  type OwnedHexEdge,
+  type HexCoordinate,
+  type HexEdgeMap,
+  type MapGenerationType,
+  type ResourceCategory,
   type TerrainFeature,
   type ResourceType,
+  type WorldgenSettings,
 } from "@civ/types";
 
 const DEFAULT_MAP_WIDTH = 10;
 const DEFAULT_MAP_HEIGHT = 10;
 const DEFAULT_RANDOM_SEED = 42;
+const OCEAN_HEIGHT_THRESHOLD = 0.36;
+const COAST_HEIGHT_THRESHOLD = 0.43;
+const HILLS_SIGNAL_THRESHOLD = 0.65;
+const MOUNTAIN_SIGNAL_THRESHOLD = 0.85;
 
-const INTERIOR_BASE_TERRAINS = [
-  "plains",
-  "grassland",
-  "desert",
-  "tundra",
-  "snow",
-] as const;
+export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
+  mapType: "pangaea",
+  seed: DEFAULT_RANDOM_SEED,
+};
+
+const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
+  plains: 1,
+  grassland: 1.12,
+  tundra: 0.62,
+  desert: 0.52,
+  coast: -1,
+  ocean: -1,
+  snow: 0.18,
+};
+
+const RESOURCE_TARGET_DENSITY: Record<ResourceCategory, number> = {
+  bonus: 0.12,
+  luxury: 0.06,
+  strategic: 0.05,
+};
+
+interface Plate {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly lift: number;
+}
+
+interface GeneratedTileSample {
+  readonly hexId: HexId;
+  readonly coord: HexCoordinate;
+  readonly heightValue: number;
+  readonly mountainSignal: number;
+  readonly tectonicPressure: number;
+  readonly volcanicSignal: number;
+  readonly temperature: number;
+  readonly moisture: number;
+  readonly baseTerrain: BaseTerrainType;
+  readonly provisionalFeature: TerrainFeature;
+}
+
+interface ResolvedTileData {
+  readonly sample: GeneratedTileSample;
+  readonly feature: TerrainFeature;
+  readonly elevation: number;
+  readonly edges: HexEdgeMap;
+}
+
+interface ResourcePlacementCandidate {
+  readonly hexId: HexId;
+  readonly coord: HexCoordinate;
+  readonly resource: ResourceType;
+  readonly category: ResourceCategory;
+  readonly score: number;
+  readonly minSpacing: number;
+}
+
+interface SpawnCandidate {
+  readonly hexId: HexId;
+  readonly coord: HexCoordinate;
+  readonly score: number;
+}
+
+interface SpawnAssignment {
+  readonly primary: SpawnCandidate;
+  readonly escort: SpawnCandidate;
+}
+
+export interface WorldgenDebugTile {
+  readonly hexId: HexId;
+  readonly coord: HexCoordinate;
+  readonly baseTerrain: BaseTerrainType;
+  readonly feature: TerrainFeature;
+  readonly elevation: number;
+  readonly resource: ResourceType | null;
+  readonly heightValue: number;
+  readonly mountainSignal: number;
+  readonly tectonicPressure: number;
+  readonly volcanicSignal: number;
+  readonly temperature: number;
+  readonly moisture: number;
+  readonly hasRiver: boolean;
+  readonly hasCliff: boolean;
+  readonly spawnScore: number | null;
+}
+
+export interface WorldgenSpawnRecommendation {
+  readonly hexId: HexId;
+  readonly coord: HexCoordinate;
+  readonly score: number;
+}
+
+export interface WorldgenSummary {
+  readonly tileCount: number;
+  readonly landTiles: number;
+  readonly waterTiles: number;
+  readonly landRatio: number;
+  readonly coastTiles: number;
+  readonly oceanTiles: number;
+  readonly riverEdges: number;
+  readonly cliffEdges: number;
+  readonly landClusters: number;
+  readonly centerLandRatio: number;
+  readonly edgeWaterRatio: number;
+  readonly warmLandTiles: number;
+  readonly coldLandTiles: number;
+  readonly dryLandTiles: number;
+  readonly wetLandTiles: number;
+  readonly averageTemperature: number;
+  readonly averageMoisture: number;
+  readonly averageTectonicPressure: number;
+  readonly terrainCounts: Record<BaseTerrainType, number>;
+  readonly featureCounts: Partial<Record<TerrainFeature, number>>;
+  readonly resourceCounts: Partial<Record<ResourceType, number>>;
+}
+
+export interface GeneratedWorldSnapshot {
+  readonly width: number;
+  readonly height: number;
+  readonly worldgen: Required<WorldgenSettings>;
+  readonly map: Record<HexId, Tile>;
+  readonly debug: Record<HexId, WorldgenDebugTile>;
+  readonly summary: WorldgenSummary;
+  readonly spawnRecommendations: readonly WorldgenSpawnRecommendation[];
+}
 
 function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
   return {
@@ -38,184 +175,1234 @@ function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier
   };
 }
 
-function ownsInBoundsEdge(
+function resolveWorldgenSettings(
+  settings: WorldgenSettings = {},
+): Required<WorldgenSettings> {
+  return {
+    mapType: settings.mapType ?? DEFAULT_WORLDGEN_SETTINGS.mapType,
+    seed: settings.seed ?? DEFAULT_WORLDGEN_SETTINGS.seed,
+  };
+}
+
+function normalizeAxis(value: number, max: number): number {
+  if (max <= 1) return 0;
+  return ((value / (max - 1)) * 2) - 1;
+}
+
+function isInBounds(coord: HexCoordinate, width: number, height: number): boolean {
+  return coord.q >= 0 && coord.q < width && coord.r >= 0 && coord.r < height;
+}
+
+function getInBoundsNeighbours(coord: HexCoordinate, width: number, height: number): HexCoordinate[] {
+  return hexNeighbours(coord)
+    .map(parseHexKey)
+    .filter((neighbor) => isInBounds(neighbor, width, height));
+}
+
+function clampCount(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
+  return Object.values(edges).reduce(
+    (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
+    0,
+  );
+}
+
+function isSpawnableTile(tile: Tile): boolean {
+  return (
+    !isWaterTerrain(tile.baseTerrain)
+    && tile.feature !== "mountains"
+    && tile.feature !== "volcano"
+  );
+}
+
+function getNeighborTiles(
+  map: Record<HexId, Tile>,
+  coord: HexCoordinate,
+  width: number,
+  height: number,
+): Tile[] {
+  return getInBoundsNeighbours(coord, width, height)
+    .map((neighbor) => map[hexKey(neighbor)])
+    .filter((neighbor): neighbor is Tile => Boolean(neighbor));
+}
+
+function hasPlacedResourceWithinRadius(
+  placed: readonly { coord: HexCoordinate; resource: ResourceType }[],
+  coord: HexCoordinate,
+  radius: number,
+  resource: ResourceType | null = null,
+): boolean {
+  return placed.some((entry) => (
+    hexDistance(entry.coord, coord) <= radius
+    && (resource === null || entry.resource === resource)
+  ));
+}
+
+function buildContinentalPlates(seed: number): Plate[] {
+  const rand = createMulberry32(seed ^ 0x45d9f3b);
+  const plateCount = 3 + Math.floor(rand() * 2);
+  const anchors: Plate[] = [
+    { x: -0.58, y: -0.56, radius: 0.38, lift: 0.96 },
+    { x: 0.46, y: -0.08, radius: 0.36, lift: 0.92 },
+    { x: -0.24, y: 0.14, radius: 0.4, lift: 0.9 },
+    { x: 0.42, y: 0.62, radius: 0.36, lift: 0.94 },
+  ];
+  const shuffledAnchors = anchors
+    .slice()
+    .sort(() => rand() - 0.5)
+    .slice(0, plateCount);
+
+  return shuffledAnchors.map((anchor) => ({
+    x: anchor.x + ((rand() - 0.5) * 0.16),
+    y: anchor.y + ((rand() - 0.5) * 0.18),
+    radius: anchor.radius + ((rand() - 0.5) * 0.08),
+    lift: anchor.lift + ((rand() - 0.5) * 0.08),
+  }));
+}
+
+function samplePlateField(x: number, y: number, plates: readonly Plate[]) {
+  let nearest = Number.POSITIVE_INFINITY;
+  let secondNearest = Number.POSITIVE_INFINITY;
+  let closestPlate: Plate | null = null;
+
+  for (const plate of plates) {
+    const dx = (x - plate.x) / plate.radius;
+    const dy = (y - plate.y) / (plate.radius * 0.9);
+    const distance = Math.hypot(dx, dy);
+
+    if (distance < nearest) {
+      secondNearest = nearest;
+      nearest = distance;
+      closestPlate = plate;
+    } else if (distance < secondNearest) {
+      secondNearest = distance;
+    }
+  }
+
+  const lift = closestPlate
+    ? clampUnit((1 - Math.min(nearest, 1.35)) * closestPlate.lift)
+    : 0;
+  const boundaryGap = Math.abs(secondNearest - nearest);
+  const collisionBand = clampUnit(1 - Math.min(boundaryGap * 3.2, 1));
+  const pressure = clampUnit(collisionBand * clampUnit(1.1 - nearest));
+
+  return {
+    lift,
+    pressure,
+  };
+}
+
+function sampleLandmassField(
   q: number,
   r: number,
   width: number,
   height: number,
-  edge: OwnedHexEdge,
-): boolean {
-  switch (edge) {
-    case "NE":
-      return q + 1 < width && r - 1 >= 0;
-    case "E":
-      return q + 1 < width;
-    case "SE":
-      return r + 1 < height;
+  mapType: MapGenerationType,
+  macroNoise: ReturnType<typeof createPerlinNoise2D>,
+  plates: readonly Plate[],
+): { heightValue: number; tectonicPressure: number } {
+  const x = normalizeAxis(q, width);
+  const y = normalizeAxis(r, height);
+  const macro = fractalNoise2D(macroNoise, q + 11.7, r - 8.9, {
+    octaves: 4,
+    frequency: 0.065,
+    lacunarity: 2.1,
+    gain: 0.56,
+  });
+
+  if (mapType === "pangaea") {
+    const radialMask = falloff(Math.hypot(x, y) / 1.28);
+    return {
+      heightValue: clampUnit((radialMask * 0.82) + (macro * 0.42) - 0.08),
+      tectonicPressure: clampUnit((macro - 0.45) * 1.25),
+    };
   }
+
+  const plateField = samplePlateField(x, y, plates);
+  const clusteredLift = clampUnit(
+    plates.reduce((sum, plate) => {
+      const dx = (x - plate.x) / (plate.radius * 1.05);
+      const dy = (y - plate.y) / (plate.radius * 0.92);
+      const distance = Math.hypot(dx, dy);
+      return sum + (clampUnit(1 - distance) * plate.lift);
+    }, 0) / 1.45,
+  );
+
+  return {
+    heightValue: clampUnit((clusteredLift * 1.72) + (macro * 0.28) - 0.02),
+    tectonicPressure: plateField.pressure,
+  };
 }
 
-function resolveGeneratedEdges(q: number, r: number, width: number, height: number) {
-  const edges = createHexEdges();
-  if ((q + r) % 5 === 0 && ownsInBoundsEdge(q, r, width, height, "E")) {
-    edges.E = "river";
-  }
-  if ((q * 2 + r) % 7 === 0 && ownsInBoundsEdge(q, r, width, height, "SE")) {
-    edges.SE = "river";
-  }
-  if ((q + r * 3) % 11 === 0 && ownsInBoundsEdge(q, r, width, height, "NE")) {
-    edges.NE = "cliff";
-  }
+function resolveBaseTerrain(heightValue: number, temperature: number, moisture: number): BaseTerrainType {
+  if (heightValue < OCEAN_HEIGHT_THRESHOLD) return "ocean";
+  if (heightValue < COAST_HEIGHT_THRESHOLD) return "coast";
 
-  return edges;
+  if (temperature < 0.12) return "snow";
+  if (temperature < 0.28) return "tundra";
+  if (temperature > 0.58 && moisture < 0.22) return "desert";
+  if (moisture > 0.5) return "grassland";
+  return "plains";
 }
 
-function resolveBaseTerrain(q: number, r: number, width: number, height: number): BaseTerrainType {
-  const isBoundary = q === 0 || r === 0 || q === width - 1 || r === height - 1;
-  if (isBoundary) return "ocean";
-
-  const isCoast = q === 1 || r === 1 || q === width - 2 || r === height - 2;
-  if (isCoast) return "coast";
-
-  const baseSeed = (q * 7 + r * 13) % INTERIOR_BASE_TERRAINS.length;
-  return INTERIOR_BASE_TERRAINS[baseSeed];
-}
-
-function resolveFeature(baseTerrain: BaseTerrainType, q: number, r: number, hasRiver: boolean): TerrainFeature {
+function resolveProvisionalFeature(
+  baseTerrain: BaseTerrainType,
+  mountainSignal: number,
+  tectonicPressure: number,
+  volcanicSignal: number,
+  temperature: number,
+  moisture: number,
+): TerrainFeature {
   if (baseTerrain === "ocean") {
-    return (q + r) % 9 === 0 ? "ice" : "none";
+    return temperature < 0.12 ? "ice" : "none";
   }
 
   if (baseTerrain === "coast") {
-    return (q + r) % 4 === 0 ? "reef" : "none";
+    if (temperature < 0.14) return "ice";
+    return (temperature > 0.58 && moisture > 0.62) ? "reef" : "none";
   }
 
-  if (hasRiver && ["desert", "plains", "grassland"].includes(baseTerrain) && (q + r) % 3 === 0) {
-    return "floodplains";
+  if (mountainSignal > MOUNTAIN_SIGNAL_THRESHOLD) {
+    return volcanicSignal > 0.93 ? "volcano" : "mountains";
   }
 
-  if (baseTerrain === "desert" && (q * 3 + r) % 8 === 0) {
-    return "oasis";
+  if (mountainSignal > HILLS_SIGNAL_THRESHOLD) {
+    return "hills";
   }
 
-  if ((q * 5 + r) % 17 === 0) {
-    return "volcano";
-  }
-
-  if ((q + r) % 10 === 0) {
-    return "mountains";
-  }
-
-  if ((q * 2 + r) % 9 === 0) {
+  if (tectonicPressure > 0.74 && volcanicSignal > 0.72) {
     return "geothermal_fissure";
   }
 
-  if (baseTerrain === "grassland" && (q + r * 2) % 8 === 0) {
+  if (baseTerrain === "grassland" && moisture > 0.82) {
     return "marsh";
   }
 
-  if (baseTerrain !== "desert" && baseTerrain !== "snow" && (q + r) % 6 === 0) {
+  if (temperature > 0.58 && moisture > 0.7) {
     return "rainforest";
   }
 
-  if (baseTerrain !== "desert" && baseTerrain !== "snow" && (q * 3 + r) % 5 === 0) {
+  if (baseTerrain !== "desert" && baseTerrain !== "snow" && moisture > 0.46) {
     return "woods";
-  }
-
-  if ((q + r) % 7 === 0) {
-    return "hills";
   }
 
   return "none";
 }
 
-function resolveResource(
-  baseTerrain: BaseTerrainType,
-  feature: TerrainFeature,
-  q: number,
-  r: number,
-): ResourceType | null {
-  if (baseTerrain === "coast" && feature === "none" && (q + r) % 6 === 0) return "fish";
-  if (baseTerrain === "coast" && feature === "none" && (q * 2 + r) % 11 === 0) return "crabs";
-  if ((feature === "hills" || feature === "mountains") && (q + r) % 8 === 0) return "iron";
-  if (baseTerrain === "desert" && feature === "oasis") return "maize";
-  if ((baseTerrain === "plains" || baseTerrain === "grassland") && feature === "none" && (q * 5 + r) % 9 === 0) {
-    return "wheat";
-  }
-  return null;
+function pushResourceCandidate(
+  candidates: ResourcePlacementCandidate[],
+  coord: HexCoordinate,
+  resource: ResourceType,
+  score: number,
+  minSpacing = 1,
+): void {
+  candidates.push({
+    hexId: hexKey(coord),
+    coord,
+    resource,
+    category: getResourceCategory(resource),
+    score,
+    minSpacing,
+  });
 }
 
-function resolveGeneratedElevation(baseTerrain: BaseTerrainType, feature: TerrainFeature): number {
-  if (baseTerrain === "ocean") return 0.02;
-  if (baseTerrain === "coast") return 0.08;
+function buildResourcePlacementCandidates(
+  tile: Tile,
+  detail: ResolvedTileData,
+): ResourcePlacementCandidate[] {
+  const { sample, feature } = detail;
+  const candidates: ResourcePlacementCandidate[] = [];
+
+  if (tile.baseTerrain === "coast") {
+    pushResourceCandidate(candidates, tile.coord, "fish", 0.62 + (sample.moisture * 0.28));
+
+    if (feature === "reef") {
+      pushResourceCandidate(candidates, tile.coord, "crabs", 0.94 + (sample.moisture * 0.18));
+      pushResourceCandidate(candidates, tile.coord, "pearls", 0.8 + (sample.temperature * 0.12), 2);
+      if (sample.temperature > 0.5) {
+        pushResourceCandidate(candidates, tile.coord, "turtles", 0.78 + (sample.temperature * 0.12), 2);
+      }
+    } else if (sample.temperature < 0.42) {
+      pushResourceCandidate(candidates, tile.coord, "whales", 0.68 + ((0.42 - sample.temperature) * 0.28), 2);
+    }
+
+    return candidates;
+  }
+
+  if (feature === "mountains" || feature === "volcano") {
+    return candidates;
+  }
+
+  if (feature === "hills") {
+    pushResourceCandidate(candidates, tile.coord, "stone", 0.7 + (sample.mountainSignal * 0.12));
+    pushResourceCandidate(candidates, tile.coord, "copper", 0.72 + ((1 - sample.moisture) * 0.14));
+    pushResourceCandidate(candidates, tile.coord, "iron", 0.78 + (sample.tectonicPressure * 0.18), 2);
+
+    if (sample.temperature < 0.36) {
+      pushResourceCandidate(candidates, tile.coord, "silver", 0.74 + ((0.36 - sample.temperature) * 0.2), 2);
+    }
+
+    if (sample.moisture < 0.34) {
+      pushResourceCandidate(candidates, tile.coord, "salt", 0.74 + ((0.34 - sample.moisture) * 0.18), 2);
+      pushResourceCandidate(candidates, tile.coord, "niter", 0.76 + ((0.34 - sample.moisture) * 0.18), 2);
+    } else if (sample.moisture > 0.58) {
+      pushResourceCandidate(candidates, tile.coord, "coal", 0.74 + ((sample.moisture - 0.58) * 0.16), 2);
+    }
+  }
+
+  if (feature === "woods") {
+    pushResourceCandidate(candidates, tile.coord, "deer", 0.8 + ((1 - sample.temperature) * 0.12));
+
+    if (sample.temperature < 0.36) {
+      pushResourceCandidate(candidates, tile.coord, "furs", 0.86 + ((0.36 - sample.temperature) * 0.18), 2);
+    } else {
+      pushResourceCandidate(candidates, tile.coord, "truffles", 0.8 + (sample.moisture * 0.12), 2);
+    }
+
+    if (tile.baseTerrain === "grassland" && sample.moisture > 0.58) {
+      pushResourceCandidate(candidates, tile.coord, "silk", 0.76 + (sample.moisture * 0.1), 2);
+    }
+  }
+
+  if (feature === "rainforest") {
+    pushResourceCandidate(candidates, tile.coord, "bananas", 0.96 + (sample.moisture * 0.16));
+    pushResourceCandidate(candidates, tile.coord, "cocoa", 0.86 + (sample.temperature * 0.1), 2);
+    pushResourceCandidate(candidates, tile.coord, "spices", 0.84 + (sample.temperature * 0.1), 2);
+  }
+
+  if (feature === "floodplains") {
+    pushResourceCandidate(candidates, tile.coord, "rice", 0.94 + (sample.moisture * 0.16));
+    pushResourceCandidate(candidates, tile.coord, "sugar", 0.8 + (sample.temperature * 0.12), 2);
+    pushResourceCandidate(candidates, tile.coord, "cotton", 0.76 + (sample.temperature * 0.12), 2);
+  }
+
+  if (feature === "marsh") {
+    pushResourceCandidate(candidates, tile.coord, "rice", 0.92 + (sample.moisture * 0.14));
+    pushResourceCandidate(candidates, tile.coord, "sugar", 0.82 + (sample.temperature * 0.1), 2);
+  }
+
+  if (feature === "oasis") {
+    pushResourceCandidate(candidates, tile.coord, "maize", 1.02);
+    pushResourceCandidate(candidates, tile.coord, "incense", 0.88, 2);
+    pushResourceCandidate(candidates, tile.coord, "citrus", 0.8, 2);
+  }
+
+  if (tile.baseTerrain === "desert") {
+    pushResourceCandidate(candidates, tile.coord, "gypsum", 0.72 + ((1 - sample.moisture) * 0.14), 2);
+    pushResourceCandidate(candidates, tile.coord, "salt", 0.76 + ((1 - sample.moisture) * 0.16), 2);
+    pushResourceCandidate(candidates, tile.coord, "oil", 0.74 + ((1 - sample.moisture) * 0.18), 2);
+  }
+
+  if (tile.baseTerrain === "plains" || tile.baseTerrain === "grassland") {
+    pushResourceCandidate(candidates, tile.coord, "wheat", 0.82 + (sample.moisture * 0.16));
+    pushResourceCandidate(candidates, tile.coord, "cattle", 0.78 + ((1 - sample.moisture) * 0.1));
+    pushResourceCandidate(candidates, tile.coord, "horses", 0.8 + ((1 - sample.moisture) * 0.12), 2);
+
+    if (sample.moisture > 0.62) {
+      pushResourceCandidate(candidates, tile.coord, "rice", 0.78 + (sample.moisture * 0.12));
+      pushResourceCandidate(candidates, tile.coord, "tea", 0.76 + (sample.moisture * 0.1), 2);
+    }
+
+    if (sample.temperature > 0.56 && sample.moisture > 0.54) {
+      pushResourceCandidate(candidates, tile.coord, "coffee", 0.76 + (sample.temperature * 0.1), 2);
+      pushResourceCandidate(candidates, tile.coord, "tobacco", 0.74 + (sample.temperature * 0.08), 2);
+    }
+
+    if (sample.temperature > 0.54 && sample.moisture > 0.64 && feature === "none") {
+      pushResourceCandidate(candidates, tile.coord, "cotton", 0.74 + (sample.moisture * 0.08), 2);
+    }
+  }
+
+  if (tile.baseTerrain === "tundra" || tile.baseTerrain === "snow") {
+    pushResourceCandidate(candidates, tile.coord, "deer", 0.8 + ((1 - sample.temperature) * 0.18));
+    pushResourceCandidate(candidates, tile.coord, "furs", 0.88 + ((1 - sample.temperature) * 0.2), 2);
+    pushResourceCandidate(candidates, tile.coord, "silver", 0.74 + ((1 - sample.temperature) * 0.14), 2);
+  }
+
+  return candidates;
+}
+
+function resolveGeneratedElevation(sample: GeneratedTileSample, feature: TerrainFeature): number {
+  if (sample.baseTerrain === "ocean") {
+    return 0.02 + (sample.heightValue / OCEAN_HEIGHT_THRESHOLD) * 0.05;
+  }
+
+  if (sample.baseTerrain === "coast") {
+    const coastDepth = clampUnit(
+      (sample.heightValue - OCEAN_HEIGHT_THRESHOLD)
+      / (COAST_HEIGHT_THRESHOLD - OCEAN_HEIGHT_THRESHOLD),
+    );
+    return 0.08 + (coastDepth * 0.08);
+  }
 
   switch (feature) {
     case "hills":
-      return 0.58;
+      return 0.52 + (clampUnit((sample.mountainSignal - HILLS_SIGNAL_THRESHOLD) / 0.2) * 0.16);
     case "mountains":
+      return 0.82 + (clampUnit((sample.mountainSignal - MOUNTAIN_SIGNAL_THRESHOLD) / 0.15) * 0.12);
     case "volcano":
-      return 0.88;
+      return 0.86 + (sample.volcanicSignal * 0.08);
     case "geothermal_fissure":
-      return 0.63;
+      return 0.56 + (sample.tectonicPressure * 0.12);
     case "floodplains":
     case "marsh":
     case "oasis":
     case "volcanic_soil":
-      return 0.32;
+      return 0.3 + (sample.heightValue * 0.08);
     default:
-      return baseTerrain === "snow" ? 0.44 : 0.36;
+      return sample.baseTerrain === "snow"
+        ? 0.36 + (sample.heightValue * 0.08)
+        : 0.32 + (sample.heightValue * 0.12);
   }
 }
 
-export function generateHexMap(width: number, height: number): Record<HexId, Tile> {
-  const map: Record<HexId, Tile> = {};
+function placeGeneratedResources(
+  map: Record<HexId, Tile>,
+  detailsByHex: Record<HexId, ResolvedTileData>,
+  width: number,
+  height: number,
+  seed: number,
+): Record<HexId, Tile> {
+  const placedMap = Object.fromEntries(
+    Object.entries(map).map(([hexId, tile]) => [hexId, { ...tile }]),
+  ) as Record<HexId, Tile>;
+  const jitter = createMulberry32(seed ^ 0x7f4a7c15);
+  const candidatesByCategory: Record<ResourceCategory, ResourcePlacementCandidate[]> = {
+    bonus: [],
+    luxury: [],
+    strategic: [],
+  };
+
+  for (const tile of Object.values(placedMap)) {
+    const detail = detailsByHex[tile.hex_id];
+    if (!detail) continue;
+
+    for (const candidate of buildResourcePlacementCandidates(tile, detail)) {
+      candidatesByCategory[candidate.category].push({
+        ...candidate,
+        score: candidate.score + ((jitter() - 0.5) * 0.1),
+      });
+    }
+  }
+
+  const coastTiles = Object.values(placedMap).filter((tile) => tile.baseTerrain === "coast").length;
+  const landTiles = Object.values(placedMap).filter((tile) => !isWaterTerrain(tile.baseTerrain)).length;
+  const resourceTargets: Record<ResourceCategory, number> = {
+    strategic: clampCount(
+      Math.round(landTiles * RESOURCE_TARGET_DENSITY.strategic),
+      2,
+      Math.max(2, Math.floor(landTiles / 8)),
+    ),
+    luxury: clampCount(
+      Math.round((landTiles * RESOURCE_TARGET_DENSITY.luxury) + (coastTiles * 0.04)),
+      3,
+      Math.max(3, Math.floor((landTiles + coastTiles) / 7)),
+    ),
+    bonus: clampCount(
+      Math.round((landTiles * RESOURCE_TARGET_DENSITY.bonus) + (coastTiles * 0.12)),
+      6,
+      Math.max(6, Math.floor((landTiles + coastTiles) / 4)),
+    ),
+  };
+  const placedResources: { coord: HexCoordinate; resource: ResourceType }[] = [];
+
+  for (const category of ["strategic", "luxury", "bonus"] as const) {
+    let placedCount = 0;
+    const sortedCandidates = candidatesByCategory[category]
+      .slice()
+      .sort((a, b) => (
+        b.score - a.score
+        || a.hexId.localeCompare(b.hexId)
+      ));
+
+    for (const candidate of sortedCandidates) {
+      if (placedCount >= resourceTargets[category]) break;
+
+      const tile = placedMap[candidate.hexId];
+      if (!tile || tile.resource) continue;
+
+      const spacing = candidate.minSpacing + (category === "strategic" ? 1 : 0);
+      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing)) continue;
+      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing + 1, candidate.resource)) continue;
+
+      const nearbyWaterCount = getNeighborTiles(placedMap, candidate.coord, width, height)
+        .filter((neighbor) => isWaterTerrain(neighbor.baseTerrain))
+        .length;
+      if (category !== "bonus" && nearbyWaterCount >= 5 && candidate.resource !== "whales") continue;
+
+      placedMap[candidate.hexId] = {
+        ...tile,
+        resource: candidate.resource,
+      };
+      placedResources.push({
+        coord: candidate.coord,
+        resource: candidate.resource,
+      });
+      placedCount += 1;
+    }
+  }
+
+  return placedMap;
+}
+
+function scoreSpawnTile(
+  tile: Tile,
+  sample: Pick<WorldgenDebugTile, "temperature" | "moisture">,
+  map: Record<HexId, Tile>,
+  width: number,
+  height: number,
+): number {
+  if (!isSpawnableTile(tile)) {
+    return Number.NEGATIVE_INFINITY;
+  }
+
+  const neighbors = getNeighborTiles(map, tile.coord, width, height);
+  const visibleLandNeighbors = neighbors.filter((neighbor) => !isWaterTerrain(neighbor.baseTerrain));
+  const nearbyResources = neighbors.filter((neighbor) => neighbor.resource !== null).length;
+  const nearbyImpassable = neighbors.filter((neighbor) => (
+    neighbor.feature === "mountains" || neighbor.feature === "volcano"
+  )).length;
+  const nearbyWater = neighbors.length - visibleLandNeighbors.length;
+  const riverBonus = countEdgeType(createHexEdges(tile.edges), "river") * 0.35;
+  const fertilityBand = clampUnit(1 - (Math.abs(sample.temperature - 0.54) * 1.7));
+  const moistureBand = clampUnit(1 - (Math.abs(sample.moisture - 0.54) * 1.5));
+
+  let score = BASE_TERRAIN_SPAWN_SCORE[tile.baseTerrain];
+  score += visibleLandNeighbors.length * 0.14;
+  score -= nearbyWater * 0.12;
+  score -= nearbyImpassable * 0.14;
+  score += nearbyResources * 0.12;
+  score += riverBonus;
+  score += fertilityBand * 0.38;
+  score += moistureBand * 0.28;
+
+  if (tile.resource) score += 0.55;
+  if (tile.feature === "floodplains") score += 0.24;
+  if (tile.feature === "woods" || tile.feature === "rainforest") score += 0.12;
+  if (tile.feature === "marsh") score -= 0.08;
+  if (tile.feature === "hills") score += 0.08;
+
+  return score;
+}
+
+function buildSpawnCandidates(
+  map: Record<HexId, Tile>,
+  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
+  width: number,
+  height: number,
+): SpawnCandidate[] {
+  return Object.values(map)
+    .map((tile) => {
+      const sample = debug[tile.hex_id];
+      const score = sample
+        ? scoreSpawnTile(tile, sample, map, width, height)
+        : Number.NEGATIVE_INFINITY;
+
+      return {
+        hexId: tile.hex_id,
+        coord: tile.coord,
+        score,
+      };
+    })
+    .filter((candidate) => Number.isFinite(candidate.score))
+    .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
+}
+
+function selectSpawnAssignments(
+  map: Record<HexId, Tile>,
+  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
+  width: number,
+  height: number,
+): readonly [SpawnAssignment, SpawnAssignment] {
+  const candidates = buildSpawnCandidates(map, debug, width, height);
+  const minPlayerDistance = Math.max(4, Math.floor(Math.min(width, height) * 0.45));
+  const anchors = [
+    { q: Math.max(1, Math.floor(width * 0.28)), r: Math.max(1, Math.floor(height * 0.3)) },
+    { q: Math.max(1, Math.floor(width * 0.72)), r: Math.max(1, Math.floor(height * 0.7)) },
+  ] as const;
+
+  const choosePrimary = (
+    anchor: HexCoordinate,
+    blockedHexes: ReadonlySet<HexId>,
+    otherPrimary: SpawnCandidate | null,
+  ): SpawnCandidate => {
+    const preferred = candidates
+      .filter((candidate) => (
+        !blockedHexes.has(candidate.hexId)
+        && (!otherPrimary || hexDistance(candidate.coord, otherPrimary.coord) >= minPlayerDistance)
+      ))
+      .sort((a, b) => (
+        (b.score - (hexDistance(b.coord, anchor) * 0.14))
+        - (a.score - (hexDistance(a.coord, anchor) * 0.14))
+        || a.hexId.localeCompare(b.hexId)
+      ));
+
+    if (preferred[0]) {
+      return preferred[0];
+    }
+
+    const fallback = candidates
+      .filter((candidate) => !blockedHexes.has(candidate.hexId))
+      .sort((a, b) => (
+        (hexDistance(b.coord, otherPrimary?.coord ?? anchor) + (b.score * 0.08))
+        - (hexDistance(a.coord, otherPrimary?.coord ?? anchor) + (a.score * 0.08))
+        || a.hexId.localeCompare(b.hexId)
+      ));
+
+    return fallback[0] ?? candidates[0]!;
+  };
+
+  const chooseEscort = (
+    primary: SpawnCandidate,
+    blockedHexes: ReadonlySet<HexId>,
+  ): SpawnCandidate => {
+    const nearbyEscort = candidates
+      .filter((candidate) => (
+        candidate.hexId !== primary.hexId
+        && !blockedHexes.has(candidate.hexId)
+        && hexDistance(candidate.coord, primary.coord) <= 2
+      ))
+      .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
+
+    return nearbyEscort[0] ?? primary;
+  };
+
+  const firstPrimary = choosePrimary(anchors[0], new Set<HexId>(), null);
+  const secondPrimary = choosePrimary(
+    anchors[1],
+    new Set<HexId>([firstPrimary.hexId]),
+    firstPrimary,
+  );
+  const firstEscort = chooseEscort(
+    firstPrimary,
+    new Set<HexId>([firstPrimary.hexId, secondPrimary.hexId]),
+  );
+  const secondEscort = chooseEscort(
+    secondPrimary,
+    new Set<HexId>([firstPrimary.hexId, firstEscort.hexId, secondPrimary.hexId]),
+  );
+
+  return [
+    { primary: firstPrimary, escort: firstEscort },
+    { primary: secondPrimary, escort: secondEscort },
+  ];
+}
+
+function countLandClusters(
+  map: Record<HexId, Tile>,
+  width: number,
+  height: number,
+): number {
+  const unvisited = new Set(
+    Object.values(map)
+      .filter((tile) => !isWaterTerrain(tile.baseTerrain))
+      .map((tile) => tile.hex_id),
+  );
+  let clusters = 0;
+
+  while (unvisited.size > 0) {
+    const [startHexId] = unvisited;
+    const startTile = map[startHexId];
+    if (!startTile) {
+      unvisited.delete(startHexId);
+      continue;
+    }
+
+    const queue: HexCoordinate[] = [startTile.coord];
+    unvisited.delete(startHexId);
+    clusters += 1;
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const neighbor of getInBoundsNeighbours(current, width, height)) {
+        const neighborHexId = hexKey(neighbor);
+        if (!unvisited.has(neighborHexId)) continue;
+
+        const neighborTile = map[neighborHexId];
+        if (!neighborTile || isWaterTerrain(neighborTile.baseTerrain)) continue;
+        unvisited.delete(neighborHexId);
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  return clusters;
+}
+
+function buildWorldgenSummary(
+  map: Record<HexId, Tile>,
+  debug: Record<HexId, WorldgenDebugTile>,
+  width: number,
+  height: number,
+): WorldgenSummary {
+  const terrainCounts: Record<BaseTerrainType, number> = {
+    plains: 0,
+    grassland: 0,
+    tundra: 0,
+    desert: 0,
+    coast: 0,
+    ocean: 0,
+    snow: 0,
+  };
+  const featureCounts: Partial<Record<TerrainFeature, number>> = {};
+  const resourceCounts: Partial<Record<ResourceType, number>> = {};
+  const tileCount = Object.keys(map).length;
+  let landTiles = 0;
+  let coastTiles = 0;
+  let oceanTiles = 0;
+  let riverEdges = 0;
+  let cliffEdges = 0;
+  let centerTiles = 0;
+  let centerLandTiles = 0;
+  let edgeTiles = 0;
+  let edgeWaterTiles = 0;
+  let warmLandTiles = 0;
+  let coldLandTiles = 0;
+  let dryLandTiles = 0;
+  let wetLandTiles = 0;
+  let temperatureTotal = 0;
+  let moistureTotal = 0;
+  let tectonicTotal = 0;
+
+  for (const tile of Object.values(map)) {
+    const tileDebug = debug[tile.hex_id];
+    terrainCounts[tile.baseTerrain] += 1;
+    featureCounts[tile.feature] = (featureCounts[tile.feature] ?? 0) + 1;
+    riverEdges += countEdgeType(createHexEdges(tile.edges), "river");
+    cliffEdges += countEdgeType(createHexEdges(tile.edges), "cliff");
+
+    if (tile.resource) {
+      resourceCounts[tile.resource] = (resourceCounts[tile.resource] ?? 0) + 1;
+    }
+
+    const isEdgeTile = (
+      tile.coord.q <= 1
+      || tile.coord.q >= width - 2
+      || tile.coord.r <= 1
+      || tile.coord.r >= height - 2
+    );
+    if (isEdgeTile) {
+      edgeTiles += 1;
+      if (isWaterTerrain(tile.baseTerrain)) edgeWaterTiles += 1;
+    }
+
+    const isCenterTile = (
+      tile.coord.q >= Math.floor(width * 0.25)
+      && tile.coord.q <= Math.ceil(width * 0.75)
+      && tile.coord.r >= Math.floor(height * 0.25)
+      && tile.coord.r <= Math.ceil(height * 0.75)
+    );
+    if (isCenterTile) {
+      centerTiles += 1;
+      if (!isWaterTerrain(tile.baseTerrain)) centerLandTiles += 1;
+    }
+
+    if (tile.baseTerrain === "coast") {
+      coastTiles += 1;
+      continue;
+    }
+
+    if (tile.baseTerrain === "ocean") {
+      oceanTiles += 1;
+      continue;
+    }
+
+    landTiles += 1;
+    if (tileDebug.temperature > 0.64) warmLandTiles += 1;
+    if (tileDebug.temperature < 0.28) coldLandTiles += 1;
+    if (tileDebug.moisture < 0.42) dryLandTiles += 1;
+    if (tileDebug.moisture > 0.62) wetLandTiles += 1;
+    temperatureTotal += tileDebug.temperature;
+    moistureTotal += tileDebug.moisture;
+    tectonicTotal += tileDebug.tectonicPressure;
+  }
+
+  const waterTiles = coastTiles + oceanTiles;
+  const landDenominator = Math.max(landTiles, 1);
+
+  return {
+    tileCount,
+    landTiles,
+    waterTiles,
+    landRatio: landTiles / Math.max(tileCount, 1),
+    coastTiles,
+    oceanTiles,
+    riverEdges,
+    cliffEdges,
+    landClusters: countLandClusters(map, width, height),
+    centerLandRatio: centerLandTiles / Math.max(centerTiles, 1),
+    edgeWaterRatio: edgeWaterTiles / Math.max(edgeTiles, 1),
+    warmLandTiles,
+    coldLandTiles,
+    dryLandTiles,
+    wetLandTiles,
+    averageTemperature: temperatureTotal / landDenominator,
+    averageMoisture: moistureTotal / landDenominator,
+    averageTectonicPressure: tectonicTotal / landDenominator,
+    terrainCounts,
+    featureCounts,
+    resourceCounts,
+  };
+}
+
+function setSharedEdgeType(
+  edgesByHex: Record<HexId, HexEdgeMap>,
+  from: HexCoordinate,
+  to: HexCoordinate,
+  edgeType: "river" | "cliff",
+): void {
+  const sharedEdge = resolveSharedEdge(from, to);
+  if (!sharedEdge) return;
+
+  const ownerHexId = hexKey(sharedEdge.owner);
+  const ownerEdges = edgesByHex[ownerHexId] ?? createHexEdges();
+  edgesByHex[ownerHexId] = {
+    ...ownerEdges,
+    [sharedEdge.edge]: edgeType,
+  };
+}
+
+function generateTileSamples(
+  width: number,
+  height: number,
+  options: Required<WorldgenSettings>,
+): Record<HexId, GeneratedTileSample> {
+  const samples: Record<HexId, GeneratedTileSample> = {};
+  const macroNoise = createPerlinNoise2D(options.seed ^ 0x1b873593);
+  const reliefNoise = createPerlinNoise2D(options.seed ^ 0x85ebca6b);
+  const moistureNoise = createPerlinNoise2D(options.seed ^ 0xc2b2ae35);
+  const temperatureNoise = createPerlinNoise2D(options.seed ^ 0x27d4eb2f);
+  const volcanicNoise = createPerlinNoise2D(options.seed ^ 0x165667b1);
+  const plates = options.mapType === "continents"
+    ? buildContinentalPlates(options.seed)
+    : [];
 
   for (let q = 0; q < width; q++) {
     for (let r = 0; r < height; r++) {
-      const baseTerrain = resolveBaseTerrain(q, r, width, height);
-      const edges = resolveGeneratedEdges(q, r, width, height);
-      const feature = resolveFeature(baseTerrain, q, r, hasRiverEdge(edges));
-      const elevation = resolveGeneratedElevation(baseTerrain, feature);
-      const resource = resolveResource(baseTerrain, feature, q, r);
-      const hexId = hexKey({ q, r });
-
-      const validation = validateTileSnapshot({
-        baseTerrain,
-        elevation,
-        feature,
-        edges,
+      const coord = { q, r };
+      const hexId = hexKey(coord);
+      const landmass = sampleLandmassField(
+        q,
+        r,
+        width,
+        height,
+        options.mapType,
+        macroNoise,
+        plates,
+      );
+      const relief = fractalNoise2D(reliefNoise, q - 17.2, r + 9.8, {
+        octaves: 4,
+        frequency: 0.12,
+        lacunarity: 2.15,
+        gain: 0.56,
       });
+      const mountainSignal = clampUnit(
+        (relief * (1 + (landmass.tectonicPressure * 1.8)))
+        + (landmass.tectonicPressure * 0.24),
+      );
 
-      const resolvedFeature = validation.isValid ? feature : "none";
-      const resolvedElevation = validation.isValid
-        ? elevation
-        : resolveGeneratedElevation(baseTerrain, "none");
-
-      map[hexId] = {
-        hex_id: hexId,
-        coord: { q, r },
+      const latitude = Math.abs(((r / Math.max(height - 1, 1)) - 0.5) * 2);
+      const temperatureNoiseValue = fractalNoise2D(temperatureNoise, q + 2.4, r - 4.2, {
+        octaves: 2,
+        frequency: 0.11,
+        lacunarity: 2,
+        gain: 0.55,
+      });
+      const temperature = clampUnit(
+        1 - latitude - (Math.max(0, mountainSignal - HILLS_SIGNAL_THRESHOLD) * 0.18)
+        + ((temperatureNoiseValue - 0.5) * 0.18),
+      );
+      const moisture = fractalNoise2D(moistureNoise, q - 6.7, r + 15.1, {
+        octaves: 4,
+        frequency: 0.1,
+        lacunarity: 2.05,
+        gain: 0.58,
+      });
+      const volcanicSignal = fractalNoise2D(volcanicNoise, q + 18.2, r + 21.6, {
+        octaves: 3,
+        frequency: 0.16,
+        lacunarity: 2.2,
+        gain: 0.52,
+      });
+      const baseTerrain = resolveBaseTerrain(landmass.heightValue, temperature, moisture);
+      const provisionalFeature = resolveProvisionalFeature(
         baseTerrain,
-        feature: resolvedFeature,
-        elevation: resolvedElevation,
-        edges,
-        resource,
-        yields: combineYields(
-          BASE_YIELDS[baseTerrain],
-          FEATURE_YIELD_BONUS[resolvedFeature],
-        ),
-        ownerId: null,
-        improvement: null,
-        unitIds: [],
-        cityId: null,
+        mountainSignal,
+        landmass.tectonicPressure,
+        volcanicSignal,
+        temperature,
+        moisture,
+      );
+
+      samples[hexId] = {
+        hexId,
+        coord,
+        heightValue: landmass.heightValue,
+        mountainSignal,
+        tectonicPressure: landmass.tectonicPressure,
+        volcanicSignal,
+        temperature,
+        moisture,
+        baseTerrain,
+        provisionalFeature,
       };
     }
   }
 
-  return map;
+  return samples;
 }
 
-export function createInitialState(): GameState {
-  const map = generateHexMap(DEFAULT_MAP_WIDTH, DEFAULT_MAP_HEIGHT);
+function applyCoastalMoisture(
+  samples: Record<HexId, GeneratedTileSample>,
+  width: number,
+  height: number,
+): Record<HexId, GeneratedTileSample> {
+  const adjusted: Record<HexId, GeneratedTileSample> = {};
+
+  for (const sample of Object.values(samples)) {
+    if (isWaterTerrain(sample.baseTerrain)) {
+      adjusted[sample.hexId] = sample;
+      continue;
+    }
+
+    const waterNeighbours = getInBoundsNeighbours(sample.coord, width, height)
+      .reduce((count, neighbor) => {
+        const neighborTile = samples[hexKey(neighbor)];
+        return count + (neighborTile && isWaterTerrain(neighborTile.baseTerrain) ? 1 : 0);
+      }, 0);
+    const moisture = clampUnit(sample.moisture + (waterNeighbours * 0.08));
+    const baseTerrain = resolveBaseTerrain(sample.heightValue, sample.temperature, moisture);
+    const provisionalFeature = resolveProvisionalFeature(
+      baseTerrain,
+      sample.mountainSignal,
+      sample.tectonicPressure,
+      sample.volcanicSignal,
+      sample.temperature,
+      moisture,
+    );
+
+    adjusted[sample.hexId] = {
+      ...sample,
+      moisture,
+      baseTerrain,
+      provisionalFeature,
+    };
+  }
+
+  return adjusted;
+}
+
+function generateRiverEdges(
+  samples: Record<HexId, GeneratedTileSample>,
+  width: number,
+  height: number,
+  seed: number,
+): Record<HexId, HexEdgeMap> {
+  const edgesByHex: Record<HexId, HexEdgeMap> = {};
+  const rand = createMulberry32(seed ^ 0x9e3779b9);
+  const riverNetwork = new Set<HexId>();
+  const sourceCoords: HexCoordinate[] = [];
+  const candidates = Object.values(samples)
+    .filter((sample) => (
+      !isWaterTerrain(sample.baseTerrain)
+      && (
+        sample.provisionalFeature === "mountains"
+        || sample.provisionalFeature === "hills"
+        || sample.mountainSignal > 0.58
+        || sample.tectonicPressure > 0.52
+      )
+      && sample.heightValue >= COAST_HEIGHT_THRESHOLD
+    ))
+    .sort((a, b) => (
+      (b.mountainSignal + b.tectonicPressure + (b.heightValue * 0.25))
+      - (a.mountainSignal + a.tectonicPressure + (a.heightValue * 0.25))
+    ));
+  const maxSources = Math.max(2, Math.floor((width * height) / 28));
+
+  for (const candidate of candidates) {
+    if (sourceCoords.length >= maxSources) break;
+    if (sourceCoords.some((source) => hexDistance(source, candidate.coord) < 3)) continue;
+
+    const path: HexCoordinate[] = [candidate.coord];
+    const visited = new Set<HexId>([candidate.hexId]);
+    let cursor = candidate;
+    let reachedWater = false;
+
+    for (let step = 0; step < width * height; step++) {
+      if (isWaterTerrain(cursor.baseTerrain)) {
+        reachedWater = true;
+        break;
+      }
+
+      const nextOptions = getInBoundsNeighbours(cursor.coord, width, height)
+        .map((neighbor) => samples[hexKey(neighbor)])
+        .filter((neighbor): neighbor is GeneratedTileSample => Boolean(neighbor))
+        .map((neighbor) => {
+          const elevationDelta = neighbor.heightValue - cursor.heightValue;
+          const waterBonus = isWaterTerrain(neighbor.baseTerrain) ? -1.5 : 0;
+          const revisitPenalty = visited.has(neighbor.hexId) ? 2.25 : 0;
+          const riverBonus = riverNetwork.has(neighbor.hexId) ? -0.25 : 0;
+          const downhillPenalty = elevationDelta > 0
+            ? elevationDelta * 4
+            : elevationDelta * 0.75;
+          const wanderBias = (rand() - 0.5) * 0.08;
+
+          return {
+            neighbor,
+            score: downhillPenalty + waterBonus + revisitPenalty + riverBonus + wanderBias,
+          };
+        })
+        .sort((a, b) => a.score - b.score);
+
+      const next = nextOptions[0]?.neighbor;
+      if (!next) break;
+
+      if (!visited.has(next.hexId) || isWaterTerrain(next.baseTerrain)) {
+        path.push(next.coord);
+      }
+
+      if (isWaterTerrain(next.baseTerrain)) {
+        reachedWater = true;
+        break;
+      }
+
+      if (visited.has(next.hexId)) {
+        break;
+      }
+
+      visited.add(next.hexId);
+      cursor = next;
+    }
+
+    if (!reachedWater || path.length < 2) continue;
+
+    for (let index = 0; index < path.length - 1; index++) {
+      setSharedEdgeType(edgesByHex, path[index], path[index + 1], "river");
+      riverNetwork.add(hexKey(path[index]));
+      riverNetwork.add(hexKey(path[index + 1]));
+    }
+
+    sourceCoords.push(candidate.coord);
+  }
+
+  return edgesByHex;
+}
+
+function applyCliffEdges(
+  samples: Record<HexId, GeneratedTileSample>,
+  edgesByHex: Record<HexId, HexEdgeMap>,
+  width: number,
+  height: number,
+): void {
+  for (const sample of Object.values(samples)) {
+    for (const neighbor of getInBoundsNeighbours(sample.coord, width, height)) {
+      if (neighbor.q < sample.coord.q || neighbor.r < sample.coord.r - 1) continue;
+
+      const neighborTile = samples[hexKey(neighbor)];
+      if (!neighborTile) continue;
+      if (isWaterTerrain(sample.baseTerrain) || isWaterTerrain(neighborTile.baseTerrain)) continue;
+
+      const elevationDelta = Math.abs(sample.heightValue - neighborTile.heightValue);
+      const reliefGap = Math.abs(sample.mountainSignal - neighborTile.mountainSignal);
+      if (elevationDelta < 0.18 && reliefGap < 0.22) continue;
+
+      const sharedEdge = resolveSharedEdge(sample.coord, neighbor);
+      if (!sharedEdge) continue;
+
+      const ownerHexId = hexKey(sharedEdge.owner);
+      const existing = edgesByHex[ownerHexId]?.[sharedEdge.edge];
+      if (existing === "river") continue;
+
+      setSharedEdgeType(edgesByHex, sample.coord, neighbor, "cliff");
+    }
+  }
+}
+
+function resolveFinalFeature(sample: GeneratedTileSample, edges: HexEdgeMap): TerrainFeature {
+  if (sample.baseTerrain === "ocean") {
+    return sample.temperature < 0.12 ? "ice" : "none";
+  }
+
+  if (sample.baseTerrain === "coast") {
+    if (sample.temperature < 0.14) return "ice";
+    return (sample.temperature > 0.58 && sample.moisture > 0.62) ? "reef" : "none";
+  }
+
+  if (sample.provisionalFeature === "mountains" || sample.provisionalFeature === "volcano") {
+    return sample.provisionalFeature;
+  }
+
+  if (sample.provisionalFeature === "hills") {
+    return "hills";
+  }
+
+  const hasRiver = hasRiverEdge(edges);
+  if (
+    hasRiver
+    && ["desert", "plains", "grassland"].includes(sample.baseTerrain)
+    && sample.heightValue < 0.58
+  ) {
+    return "floodplains";
+  }
+
+  if (sample.baseTerrain === "desert" && sample.moisture > 0.55 && !hasRiver) {
+    return "oasis";
+  }
+
+  if (sample.provisionalFeature === "geothermal_fissure") {
+    return "geothermal_fissure";
+  }
+
+  if (sample.baseTerrain === "grassland" && sample.moisture > 0.82) {
+    return "marsh";
+  }
+
+  if (sample.temperature > 0.58 && sample.moisture > 0.7) {
+    return "rainforest";
+  }
+
+  if (sample.baseTerrain !== "desert" && sample.baseTerrain !== "snow" && sample.moisture > 0.46) {
+    return "woods";
+  }
+
+  return "none";
+}
+
+export function generateWorldSnapshot(
+  width: number,
+  height: number,
+  options: WorldgenSettings = {},
+): GeneratedWorldSnapshot {
+  const resolvedOptions = resolveWorldgenSettings(options);
+  const sampledMap = applyCoastalMoisture(
+    generateTileSamples(width, height, resolvedOptions),
+    width,
+    height,
+  );
+  const riverEdges = generateRiverEdges(sampledMap, width, height, resolvedOptions.seed);
+  applyCliffEdges(sampledMap, riverEdges, width, height);
+
+  const resolvedDetailsByHex: Record<HexId, ResolvedTileData> = {};
+  const provisionalMap = Object.values(sampledMap).reduce<Record<HexId, Tile>>((map, sample) => {
+    const edges = riverEdges[sample.hexId] ?? createHexEdges();
+    const feature = resolveFinalFeature(sample, edges);
+    const elevation = resolveGeneratedElevation(sample, feature);
+    const validation = validateTileSnapshot({
+      baseTerrain: sample.baseTerrain,
+      elevation,
+      feature,
+      edges,
+    });
+    const resolvedFeature = validation.isValid ? feature : "none";
+    const resolvedElevation = validation.isValid
+      ? elevation
+      : resolveGeneratedElevation(sample, "none");
+
+    resolvedDetailsByHex[sample.hexId] = {
+      sample,
+      feature: resolvedFeature,
+      elevation: resolvedElevation,
+      edges,
+    };
+    map[sample.hexId] = {
+      hex_id: sample.hexId,
+      coord: sample.coord,
+      baseTerrain: sample.baseTerrain,
+      feature: resolvedFeature,
+      elevation: resolvedElevation,
+      edges,
+      resource: null,
+      yields: combineYields(
+        BASE_YIELDS[sample.baseTerrain],
+        FEATURE_YIELD_BONUS[resolvedFeature],
+      ),
+      ownerId: null,
+      improvement: null,
+      unitIds: [],
+      cityId: null,
+    };
+
+    return map;
+  }, {});
+
+  const map = placeGeneratedResources(
+    provisionalMap,
+    resolvedDetailsByHex,
+    width,
+    height,
+    resolvedOptions.seed,
+  );
+  const debug = Object.values(map).reduce<Record<HexId, WorldgenDebugTile>>((debugMap, tile) => {
+    const detail = resolvedDetailsByHex[tile.hex_id]!;
+    debugMap[tile.hex_id] = {
+      hexId: tile.hex_id,
+      coord: tile.coord,
+      baseTerrain: tile.baseTerrain,
+      feature: tile.feature,
+      elevation: tile.elevation ?? detail.elevation,
+      resource: tile.resource ?? null,
+      heightValue: detail.sample.heightValue,
+      mountainSignal: detail.sample.mountainSignal,
+      tectonicPressure: detail.sample.tectonicPressure,
+      volcanicSignal: detail.sample.volcanicSignal,
+      temperature: detail.sample.temperature,
+      moisture: detail.sample.moisture,
+      hasRiver: hasRiverEdge(tile.edges),
+      hasCliff: countEdgeType(createHexEdges(tile.edges), "cliff") > 0,
+      spawnScore: isSpawnableTile(tile)
+        ? scoreSpawnTile(tile, detail.sample, map, width, height)
+        : null,
+    };
+    return debugMap;
+  }, {});
+  const spawnRecommendations = buildSpawnCandidates(map, debug, width, height)
+    .slice(0, 6)
+    .map((candidate) => ({
+      hexId: candidate.hexId,
+      coord: candidate.coord,
+      score: candidate.score,
+    }));
+
+  return {
+    width,
+    height,
+    worldgen: resolvedOptions,
+    map,
+    debug,
+    summary: buildWorldgenSummary(map, debug, width, height),
+    spawnRecommendations,
+  };
+}
+
+export function generateHexMap(
+  width: number,
+  height: number,
+  options: WorldgenSettings = {},
+): Record<HexId, Tile> {
+  return generateWorldSnapshot(width, height, options).map;
+}
+
+export function createInitialState(
+  settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
+): GameState {
+  const resolvedWorldgen = resolveWorldgenSettings(settings);
+  const snapshot = generateWorldSnapshot(
+    DEFAULT_MAP_WIDTH,
+    DEFAULT_MAP_HEIGHT,
+    resolvedWorldgen,
+  );
+  const map = Object.fromEntries(
+    Object.entries(snapshot.map).map(([hexId, tile]) => [hexId, { ...tile, unitIds: [...tile.unitIds] }]),
+  ) as Record<HexId, Tile>;
+  const [playerOneSpawn, playerTwoSpawn] = selectSpawnAssignments(
+    snapshot.map,
+    snapshot.debug,
+    DEFAULT_MAP_WIDTH,
+    DEFAULT_MAP_HEIGHT,
+  );
 
   const players: Player[] = [
     {
@@ -261,7 +1448,7 @@ export function createInitialState(): GameState {
       type_id: "SETTLER",
       unit_layer: settlerTemplate.unit_layer,
       owner_id: "p1",
-      position: hexKey({ q: 3, r: 3 }),
+      position: playerOneSpawn.primary.hexId,
       movement_remaining: settlerTemplate.max_movement,
       max_movement: settlerTemplate.max_movement,
       facing_direction: 0,
@@ -276,7 +1463,7 @@ export function createInitialState(): GameState {
       type_id: "WARRIOR",
       unit_layer: warriorTemplate.unit_layer,
       owner_id: "p1",
-      position: hexKey({ q: 4, r: 3 }),
+      position: playerOneSpawn.escort.hexId,
       movement_remaining: warriorTemplate.max_movement,
       max_movement: warriorTemplate.max_movement,
       facing_direction: 0,
@@ -291,7 +1478,7 @@ export function createInitialState(): GameState {
       type_id: "WARRIOR",
       unit_layer: warriorTemplate.unit_layer,
       owner_id: "p2",
-      position: hexKey({ q: 7, r: 7 }),
+      position: playerTwoSpawn.escort.hexId,
       movement_remaining: warriorTemplate.max_movement,
       max_movement: warriorTemplate.max_movement,
       facing_direction: 0,
@@ -306,7 +1493,7 @@ export function createInitialState(): GameState {
       type_id: "SETTLER",
       unit_layer: settlerTemplate.unit_layer,
       owner_id: "p2",
-      position: hexKey({ q: 6, r: 7 }),
+      position: playerTwoSpawn.primary.hexId,
       movement_remaining: settlerTemplate.max_movement,
       max_movement: settlerTemplate.max_movement,
       facing_direction: 0,
@@ -351,7 +1538,7 @@ export function createInitialState(): GameState {
     globalModifiers: {},
     activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
-    randomSeed: DEFAULT_RANDOM_SEED,
+    randomSeed: resolvedWorldgen.seed,
   };
 
   return runVisibilitySystem(initialState);

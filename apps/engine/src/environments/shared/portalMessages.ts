@@ -23,7 +23,15 @@ export function isInitMapEvent(value: unknown): value is InitMapEvent {
     typeof value.width === 'number' &&
     typeof value.height === 'number' &&
     isRecord(value.mapData) &&
-    Array.isArray(value.units)
+    Array.isArray(value.units) &&
+    (
+      value.worldgen === undefined ||
+      (
+        isRecord(value.worldgen) &&
+        (value.worldgen.mapType === 'pangaea' || value.worldgen.mapType === 'continents') &&
+        typeof value.worldgen.seed === 'number'
+      )
+    )
   );
 }
 
@@ -79,6 +87,7 @@ export function sceneDataFromInitMapEvent(message: InitMapEvent): EngineSceneDat
     height: message.height,
     mapData: message.mapData,
     units: message.units,
+    worldgen: message.worldgen,
   };
 }
 
@@ -112,6 +121,7 @@ export function validateInitMapEventForRender(value: unknown): InitMapValidation
     height: value.height,
     mapData: value.mapData as InitMapEvent['mapData'],
     units: value.units as InitMapEvent['units'],
+    worldgen: value.worldgen as InitMapEvent['worldgen'],
   };
 
   try {
@@ -133,6 +143,7 @@ export function buildInitMapEvent(sceneData: EngineSceneData): InitMapEvent {
     height: sceneData.height,
     mapData: sceneData.mapData,
     units: sceneData.units,
+    worldgen: sceneData.worldgen,
   };
 }
 
@@ -181,7 +192,7 @@ export function summarizeEngineMessage(message: EngineToPortalMessage): string {
 export function summarizePortalMessage(message: PortalToEngineMessage): string {
   switch (message.type) {
     case 'INIT_MAP':
-      return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)`;
+      return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed}]` : ''}`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'UNIT_MOVE':

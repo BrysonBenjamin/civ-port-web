@@ -6,9 +6,15 @@ import type {
   TerrainFeature,
   GameState,
   ValidationResult,
+  WorldgenSettings,
 } from "@civ/logic";
 import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
-import { createInitialState, getAction, produceNextState } from "@civ/logic";
+import {
+  createInitialState,
+  DEFAULT_WORLDGEN_SETTINGS,
+  getAction,
+  produceNextState,
+} from "@civ/logic";
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 
@@ -28,6 +34,7 @@ export const FEATURE_TINT: Record<TerrainFeature, string | null> = {
   floodplains: "#b59b68",
   ice: "#d9f1ff",
   oasis: "#2d8f78",
+  volcano: "#8a3d22",
   volcanic_soil: "#8b4d2f",
 };
 
@@ -41,13 +48,14 @@ export function tileColor(tile: Tile): string {
 
 interface GameStore {
   state: GameState;
+  worldgen: Required<WorldgenSettings>;
   selectedUnitId: string | null;
   selectedHexId: string | null;
   dispatch: (command: Command) => void;
   canDispatch: (command: Command) => ValidationResult;
   selectHex: (hexId: string | null) => void;
   selectUnit: (unitId: string | null) => void;
-  resetGame: () => void;
+  resetGame: (settings?: WorldgenSettings) => void;
 }
 
 function syncSelection(
@@ -68,7 +76,8 @@ function syncSelection(
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
-  state: createInitialState(),
+  state: createInitialState(DEFAULT_WORLDGEN_SETTINGS),
+  worldgen: DEFAULT_WORLDGEN_SETTINGS,
   selectedUnitId: null,
   selectedHexId: null,
 
@@ -115,9 +124,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  resetGame: () => {
+  resetGame: (settings) => {
+    const worldgen = {
+      ...DEFAULT_WORLDGEN_SETTINGS,
+      ...(settings ?? {}),
+    } as Required<WorldgenSettings>;
+
     set({
-      state: createInitialState(),
+      state: createInitialState(worldgen),
+      worldgen,
       selectedUnitId: null,
       selectedHexId: null,
     });

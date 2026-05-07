@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   areHexesSeparatedByRiver,
+  createPerlinNoise2D,
   decodeEdgeMask,
   encodeEdgeMask,
   FEATURE_TYPE_IDS,
+  fractalNoise2D,
   generateMapBuffer,
   RESOURCE_TYPE_IDS,
   TERRAIN_TYPE_IDS,
   TILE_BUFFER_OFFSETS,
   TILE_BUFFER_STRIDE,
 } from "@civ/math";
-import { createHexEdges } from "@civ/types";
-import { generateHexMap } from "../src/state/initial";
+import { createHexEdges, isWaterTerrain, type Tile } from "@civ/types";
+import { generateHexMap, generateWorldSnapshot } from "../src/state/initial";
+import { validateImprovementPlacement } from "../src/utils/improvementValidation";
 import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/terrainValidation";
 
 const ZERO_YIELDS = {
@@ -20,6 +23,41 @@ const ZERO_YIELDS = {
   data: 0,
   credits: 0,
 } as const;
+
+const OWNED_EDGE_OFFSETS = {
+  NE: { q: 1, r: -1 },
+  E: { q: 1, r: 0 },
+  SE: { q: 0, r: 1 },
+} as const;
+
+function buildTerrainSignature(map: Record<string, Tile>): string {
+  return Object.values(map)
+    .sort((a, b) => a.hex_id.localeCompare(b.hex_id))
+    .map((tile) => {
+      const edges = tile.edges ?? createHexEdges();
+      return [
+        tile.hex_id,
+        tile.baseTerrain,
+        tile.feature,
+        edges.NE,
+        edges.E,
+        edges.SE,
+      ].join(":");
+    })
+    .join("|");
+}
+
+const IMPROVEMENT_TYPES_TO_PROBE = [
+  "farm",
+  "mine",
+  "quarry",
+  "camp",
+  "pasture",
+  "fishing_boats",
+  "plantation",
+  "lumber_mill",
+  "oil_well",
+] as const;
 
 describe("hex edge ownership", () => {
   it("resolves rivers across all six adjacent directions", () => {
@@ -186,18 +224,168 @@ describe("map buffer expansion", () => {
 });
 
 describe("initial edge generation", () => {
-  it("allows boundary hexes to own in-bounds rivers and cliffs", () => {
-    const map = generateHexMap(10, 10);
+  it("produces deterministic seeded noise samples", () => {
+    const sampleA = fractalNoise2D(createPerlinNoise2D(42), 1.25, 2.5);
+    const sampleB = fractalNoise2D(createPerlinNoise2D(42), 1.25, 2.5);
+    const sampleC = fractalNoise2D(createPerlinNoise2D(43), 1.25, 2.5);
 
-    expect(map["0,5"]?.edges?.E).toBe("river");
-    expect(map["6,9"]?.edges?.NE).toBe("cliff");
+    expect(sampleA).toBe(sampleB);
+    expect(sampleA).not.toBe(sampleC);
+  });
+
+  it("repeats the same terrain layout for the same seed and map type", () => {
+    const first = generateHexMap(10, 10, { mapType: "pangaea", seed: 42 });
+    const second = generateHexMap(10, 10, { mapType: "pangaea", seed: 42 });
+    const third = generateHexMap(10, 10, { mapType: "continents", seed: 42 });
+
+    expect(buildTerrainSignature(first)).toBe(buildTerrainSignature(second));
+    expect(buildTerrainSignature(first)).not.toBe(buildTerrainSignature(third));
+  });
+
+  it("keeps pangaea cores land-heavy and map edges ocean-biased", () => {
+    const snapshot = generateWorldSnapshot(20, 20, { mapType: "pangaea", seed: 42 });
+
+    expect(snapshot.summary.centerLandRatio).toBeGreaterThan(0.6);
+    expect(snapshot.summary.edgeWaterRatio).toBeGreaterThan(0.55);
+  });
+
+  it("generates rivers that start in highlands and terminate at water", () => {
+    const snapshot = generateWorldSnapshot(10, 10, { mapType: "pangaea", seed: 42 });
+    const map = snapshot.map;
+    let riverEdgeCount = 0;
+    let highlandRiverTileCount = 0;
+    let coastlineRiverEdgeCount = 0;
+
+    for (const tile of Object.values(snapshot.debug)) {
+      if (tile.hasRiver && (tile.elevation > 0.45 || tile.mountainSignal > 0.58)) {
+        highlandRiverTileCount += 1;
+      }
+    }
+
+    for (const tile of Object.values(map)) {
+      const edges = tile.edges ?? createHexEdges();
+
+      for (const [edge, offset] of Object.entries(OWNED_EDGE_OFFSETS) as Array<[
+        keyof typeof OWNED_EDGE_OFFSETS,
+        { readonly q: number; readonly r: number },
+      ]>) {
+        if (edges[edge] !== "river") continue;
+
+        riverEdgeCount += 1;
+        const neighbor = map[`${tile.coord.q + offset.q},${tile.coord.r + offset.r}`];
+        if (!neighbor) continue;
+
+        if (
+          tile.feature === "mountains"
+          || tile.feature === "hills"
+          || neighbor.feature === "mountains"
+          || neighbor.feature === "hills"
+        ) {
+          highlandRiverTileCount += 1;
+        }
+
+        if (isWaterTerrain(tile.baseTerrain) || isWaterTerrain(neighbor.baseTerrain)) {
+          coastlineRiverEdgeCount += 1;
+        }
+      }
+    }
+
+    expect(riverEdgeCount).toBeGreaterThan(0);
+    expect(highlandRiverTileCount).toBeGreaterThan(0);
+    expect(coastlineRiverEdgeCount).toBeGreaterThan(0);
   });
 
   it("does not generate owned edges that point off the map", () => {
-    const map = generateHexMap(10, 10);
+    const width = 10;
+    const height = 10;
+    const map = generateHexMap(width, height, { mapType: "pangaea", seed: 42 });
 
-    expect(map["6,9"]?.edges?.SE).toBe("flat");
-    expect(map["4,0"]?.edges?.NE).toBe("flat");
-    expect(map["9,5"]?.edges?.E).toBe("flat");
+    for (const tile of Object.values(map)) {
+      if (tile.coord.q === width - 1) {
+        expect(tile.edges?.E).toBe("flat");
+        expect(tile.edges?.NE).toBe("flat");
+      }
+
+      if (tile.coord.r === 0) {
+        expect(tile.edges?.NE).toBe("flat");
+      }
+
+      if (tile.coord.r === height - 1) {
+        expect(tile.edges?.SE).toBe("flat");
+      }
+    }
+  });
+
+  it("keeps pangaea and continents within healthy land ratios across sampled seeds", () => {
+    const settings = [
+      { mapType: "pangaea" as const, seed: 7 },
+      { mapType: "pangaea" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 7 },
+      { mapType: "continents" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 1337 },
+    ];
+
+    for (const worldgen of settings) {
+      const snapshot = generateWorldSnapshot(24, 24, worldgen);
+
+      if (worldgen.mapType === "pangaea") {
+        expect(snapshot.summary.landRatio).toBeGreaterThan(0.35);
+        expect(snapshot.summary.centerLandRatio).toBeGreaterThan(0.58);
+      } else {
+        expect(snapshot.summary.landRatio).toBeGreaterThan(0.12);
+        expect(snapshot.summary.landRatio).toBeLessThan(0.4);
+        expect(snapshot.summary.landClusters).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  it("preserves climate spread and non-degenerate rivers in generated worlds", () => {
+    const settings = [
+      { mapType: "pangaea" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 99 },
+    ];
+
+    const summaries = settings.map((worldgen) => generateWorldSnapshot(24, 24, worldgen).summary);
+
+    expect(summaries.some((summary) => summary.warmLandTiles > 0)).toBe(true);
+    expect(summaries.some((summary) => summary.coldLandTiles > 0)).toBe(true);
+    expect(summaries.some((summary) => summary.dryLandTiles > 0)).toBe(true);
+    expect(summaries.some((summary) => summary.wetLandTiles > 0)).toBe(true);
+    expect(summaries.some((summary) => summary.riverEdges > 2)).toBe(true);
+
+    for (const summary of summaries) {
+      expect(summary.riverEdges).toBeLessThan(summary.tileCount / 2);
+    }
+  });
+
+  it("keeps worldgen summaries deterministic for the same seed and type", () => {
+    const first = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 17 });
+    const second = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 17 });
+    const third = generateWorldSnapshot(18, 18, { mapType: "pangaea", seed: 17 });
+
+    expect(first.summary).toEqual(second.summary);
+    expect(first.spawnRecommendations).toEqual(second.spawnRecommendations);
+    expect(buildTerrainSignature(first.map)).not.toBe(buildTerrainSignature(third.map));
+  });
+
+  it("places generated resources only on improvable tiles and spans multiple categories", () => {
+    const snapshot = generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42 });
+    const generatedResources = Object.values(snapshot.map).filter((tile) => tile.resource !== null);
+
+    expect(generatedResources.length).toBeGreaterThan(8);
+
+    for (const tile of generatedResources) {
+      const canImprove = IMPROVEMENT_TYPES_TO_PROBE.some(
+        (improvementType) => validateImprovementPlacement(tile, improvementType) === null,
+      );
+
+      expect(canImprove).toBe(true);
+    }
+
+    expect(Object.keys(snapshot.summary.resourceCounts).length).toBeGreaterThan(4);
+    expect(
+      Object.keys(snapshot.summary.resourceCounts).some((resource) => ["iron", "horses", "niter", "coal", "oil"].includes(resource)),
+    ).toBe(true);
   });
 });
