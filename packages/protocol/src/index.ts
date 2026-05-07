@@ -1,4 +1,4 @@
-import type { HexCoordinate, Tile, Unit } from "@civ/types";
+import type { HexCoordinate, Tile, Unit, WorldgenSettings } from "@civ/types";
 
 export type EngineTileSnapshot = Tile & {
   readonly visibility?: number;
@@ -28,6 +28,7 @@ export type InitMapEvent = {
   height: number;
   mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
+  worldgen?: Required<WorldgenSettings>;
 };
 
 export type InputClickEvent = {

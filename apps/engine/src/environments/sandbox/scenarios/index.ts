@@ -11,6 +11,7 @@ import type { EngineTileSnapshot } from '@civ/protocol';
 import { BiomeInspectorScenario } from './terrain/BiomeInspectorScenario';
 import { HexOverlayPreviewScenario } from './terrain/HexOverlayPreviewScenario';
 import { RiverEdgeViewerScenario } from './terrain/RiverEdgeViewerScenario';
+import { WorldgenSeedPlaygroundScenario } from './terrain/WorldgenSeedPlaygroundScenario';
 
 const ZERO_YIELDS = {
   matter: 0,
@@ -93,7 +94,7 @@ function clampVisibility(value: number): number {
 }
 
 export interface SandboxScenarioDefinition {
-  id: 'all-desert' | 'hex-overlay-preview' | 'large-island' | 'single-tile-explorer' | 'river-edge-viewer' | 'unit-stress-test';
+  id: 'all-desert' | 'hex-overlay-preview' | 'large-island' | 'single-tile-explorer' | 'river-edge-viewer' | 'unit-stress-test' | 'worldgen-seed-playground';
   label: string;
   description: string;
   performanceNote: string;
@@ -233,7 +234,7 @@ function buildUnitStressTestScenario(): EngineSceneData {
   };
 }
 
-export const DEFAULT_SANDBOX_SCENARIO_ID = 'large-island' as const;
+export const DEFAULT_SANDBOX_SCENARIO_ID = 'worldgen-seed-playground' as const;
 
 export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
   {
@@ -280,6 +281,15 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
     performanceNote:
       'Best for fast iteration on river edge rendering and fog behavior without terrain-clutter noise.',
     component: RiverEdgeViewerScenario,
+  },
+  {
+    id: 'worldgen-seed-playground',
+    label: 'Worldgen Seed Playground',
+    description:
+      'Interactive generated-world sandbox with live seed, map-type, and layer controls for tuning terrain, climate, and edge ownership.',
+    performanceNote:
+      'Primary inspection surface for seeded worldgen balancing, resource distribution, and shared-edge validation.',
+    component: WorldgenSeedPlaygroundScenario,
   },
   {
     id: 'unit-stress-test',

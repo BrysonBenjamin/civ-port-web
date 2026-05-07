@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { isWaterTerrain } from "@civ/types";
 import { createInitialState } from "../src/state/initial";
 import { runVisibilitySystem } from "../src/systems/visibilitySystem";
+import { hexDistance, parseHexKey } from "../src/utils/hexMath";
 import type { GameState, Player, Tile, Unit } from "../src/types";
 
 function makePlayer(id: string, visibility: Player["visibility"] = {}): Player {
@@ -141,10 +143,51 @@ describe("createInitialState", () => {
     const state = createInitialState();
     const p1 = state.players.find((player) => player.player_id === "p1")!;
     const p2 = state.players.find((player) => player.player_id === "p2")!;
+    const p1UnitPositions = state.units
+      .filter((unit) => unit.owner_id === "p1")
+      .map((unit) => unit.position);
+    const p2SettlerPosition = state.units.find(
+      (unit) => unit.owner_id === "p2" && unit.type_id === "SETTLER",
+    )!.position;
 
-    expect(p1.visibility["3,3"]).toBe("visible");
-    expect(p1.visibility["4,3"]).toBe("visible");
-    expect(p2.visibility["7,7"]).toBe("visible");
-    expect(p2.visibility["3,3"]).not.toBe("visible");
+    expect(p1UnitPositions.every((position) => p1.visibility[position] === "visible")).toBe(true);
+    expect(p2.visibility[p2SettlerPosition]).toBe("visible");
+    expect(p1.visibility[p2SettlerPosition]).not.toBe("visible");
+  });
+
+  it("keeps generated starter unit positions on passable land across map types", () => {
+    const settings = [
+      { mapType: "pangaea" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 7 },
+      { mapType: "continents" as const, seed: 99 },
+    ];
+
+    for (const worldgen of settings) {
+      const state = createInitialState(worldgen);
+      const settlerPositions = state.units
+        .filter((unit) => unit.type_id === "SETTLER")
+        .map((unit) => parseHexKey(unit.position));
+
+      for (const unit of state.units) {
+        const tile = state.map[unit.position]!;
+        expect(isWaterTerrain(tile.baseTerrain)).toBe(false);
+        expect(tile.feature).not.toBe("mountains");
+        expect(tile.feature).not.toBe("volcano");
+      }
+
+      expect(hexDistance(settlerPositions[0]!, settlerPositions[1]!)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("accepts explicit worldgen settings and preserves deterministic seeds", () => {
+    const first = createInitialState({ mapType: "continents", seed: 7 });
+    const second = createInitialState({ mapType: "continents", seed: 7 });
+    const third = createInitialState({ mapType: "pangaea", seed: 7 });
+
+    expect(first.randomSeed).toBe(7);
+    expect(second.randomSeed).toBe(7);
+    expect(Object.keys(first.map)).toEqual(Object.keys(second.map));
+    expect(JSON.stringify(first.map)).toBe(JSON.stringify(second.map));
+    expect(JSON.stringify(first.map)).not.toBe(JSON.stringify(third.map));
   });
 });

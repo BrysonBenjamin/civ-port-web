@@ -1,6 +1,11 @@
 export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
 export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "snow";
+export type MapGenerationType = "pangaea" | "continents";
+export interface WorldgenSettings {
+  readonly mapType?: MapGenerationType;
+  readonly seed?: number;
+}
 export type TerrainFeature =
   | "none"
   | "woods"

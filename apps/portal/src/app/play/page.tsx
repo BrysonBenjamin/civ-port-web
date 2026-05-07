@@ -3,6 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import type { WorldgenSettings } from "@civ/logic";
 import type { EngineToPortalMessage, EngineTileSnapshot, InitMapEvent } from "@civ/protocol";
 import { CityDetailPanel } from "@/components/CityDetailPanel";
 import { HUD } from "@/components/HUD";
@@ -61,12 +62,38 @@ function buildEngineMapData(state: GameSnapshot): InitMapEvent["mapData"] {
 }
 
 function buildInitMapEvent(state: GameSnapshot): InitMapEvent {
+  const worldgen = useGameStore.getState().worldgen;
+
   return {
     type: "INIT_MAP",
     width: state.mapSize.width,
     height: state.mapSize.height,
     mapData: buildEngineMapData(state),
     units: state.units,
+    worldgen,
+  };
+}
+
+function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | null {
+  const params = new URLSearchParams(search);
+  const seedParam = params.get("seed");
+  const mapTypeParam = params.get("mapType");
+  const seed = seedParam === null ? undefined : Number(seedParam);
+  const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents"
+    ? mapTypeParam
+    : undefined;
+
+  if (seedParam !== null && (!Number.isInteger(seed) || !Number.isFinite(seed))) {
+    return mapType ? { mapType } : null;
+  }
+
+  if (seed === undefined && mapType === undefined) {
+    return null;
+  }
+
+  return {
+    ...(mapType ? { mapType } : {}),
+    ...(seed !== undefined ? { seed } : {}),
   };
 }
 
@@ -85,11 +112,27 @@ function isHexClickedMessage(message: unknown): message is Extract<EngineToPorta
 export default function PlayPage() {
   const state = useGameStore((store) => store.state);
   const selectedUnitId = useGameStore((store) => store.selectedUnitId);
+  const worldgen = useGameStore((store) => store.worldgen);
   const selectHex = useGameStore((store) => store.selectHex);
   const selectUnit = useGameStore((store) => store.selectUnit);
+  const resetGame = useGameStore((store) => store.resetGame);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [engineConnected, setEngineConnected] = useState(false);
   const [showDebugInspector, setShowDebugInspector] = useState(false);
+
+  useEffect(() => {
+    const nextWorldgen = parseWorldgenSettingsFromSearch(window.location.search);
+    if (!nextWorldgen) return;
+
+    const shouldReset = (
+      (nextWorldgen.mapType !== undefined && nextWorldgen.mapType !== worldgen.mapType)
+      || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
+    );
+
+    if (shouldReset) {
+      resetGame(nextWorldgen);
+    }
+  }, [resetGame, worldgen.mapType, worldgen.seed]);
 
   useEffect(() => {
     if (!engineConnected || !iframeRef.current?.contentWindow) return;

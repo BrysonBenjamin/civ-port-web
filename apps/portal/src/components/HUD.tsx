@@ -14,6 +14,7 @@ export interface HUDProps {
 
 export function HUD({ engineConnected }: HUDProps) {
   const state = useGameStore((store) => store.state);
+  const worldgen = useGameStore((store) => store.worldgen);
   const selectedUnitId = useGameStore((store) => store.selectedUnitId);
   const selectedHexId = useGameStore((store) => store.selectedHexId);
   const dispatch = useGameStore((store) => store.dispatch);
@@ -53,6 +54,9 @@ export function HUD({ engineConnected }: HUDProps) {
               </h1>
               <p className="mt-1 text-sm text-slate-300">
                 {activePlayer.name} is leading the current round.
+              </p>
+              <p className="mt-2 text-xs uppercase tracking-[0.24em] text-slate-400">
+                {worldgen.mapType} · seed {worldgen.seed}
               </p>
             </div>
 
