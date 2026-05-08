@@ -1,11 +1,12 @@
 export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
-export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "snow";
+export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "lake" | "snow";
 export type MapGenerationType = "pangaea" | "continents";
 export interface WorldgenSettings {
   readonly mapType?: MapGenerationType;
   readonly seed?: number;
   readonly isWrapped?: boolean;
+  readonly riverDensity?: number;
 }
 export type TerrainFeature =
   | "none"
@@ -57,10 +58,11 @@ export const LAND_TERRAIN_TYPES: readonly BaseTerrainType[] = [
 export const WATER_TERRAIN_TYPES: readonly BaseTerrainType[] = [
   "coast",
   "ocean",
+  "lake",
 ];
 
 export function isWaterTerrain(baseTerrain: BaseTerrainType): boolean {
-  return baseTerrain === "coast" || baseTerrain === "ocean";
+  return baseTerrain === "coast" || baseTerrain === "ocean" || baseTerrain === "lake";
 }
 
 export function isLandTerrain(baseTerrain: BaseTerrainType): boolean {

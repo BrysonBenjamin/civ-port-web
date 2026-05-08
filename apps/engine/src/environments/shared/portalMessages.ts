@@ -30,7 +30,8 @@ export function isInitMapEvent(value: unknown): value is InitMapEvent {
         isRecord(value.worldgen) &&
         (value.worldgen.mapType === 'pangaea' || value.worldgen.mapType === 'continents') &&
         typeof value.worldgen.seed === 'number' &&
-        typeof value.worldgen.isWrapped === 'boolean'
+        typeof value.worldgen.isWrapped === 'boolean' &&
+        typeof value.worldgen.riverDensity === 'number'
       )
     )
   );
@@ -193,7 +194,7 @@ export function summarizeEngineMessage(message: EngineToPortalMessage): string {
 export function summarizePortalMessage(message: PortalToEngineMessage): string {
   switch (message.type) {
     case 'INIT_MAP':
-      return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
+      return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'UNIT_MOVE':

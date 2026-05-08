@@ -33,6 +33,7 @@ Float offset (from tile start)  Field         Type      Description
 | 5   | `ocean` | Default for unknown or boundary tiles |
 | 6   | `snow` | |
 | 7   | `coast` | |
+| 8   | `lake` | Inland water created during world seeding |
 
 ### Feature ID Encoding
 

@@ -15,11 +15,18 @@ import {
 } from "../utils/hexMath";
 import { validateTileSnapshot } from "../utils/terrainValidation";
 import {
+  buildNearestCoastDistanceField,
   clampUnit,
   createMulberry32,
   createPerlinNoise2D,
+  findNearestCoast,
   falloff,
   fractalNoise2D,
+  getEdgesFromVertex,
+  getHexVertices,
+  getOppositeVertexOnEdge,
+  type HexVertex,
+  type VertexEdgeReference,
   resolveSharedEdge,
 } from "@civ/math";
 import {
@@ -40,6 +47,7 @@ import {
 const DEFAULT_MAP_WIDTH = 10;
 const DEFAULT_MAP_HEIGHT = 10;
 const DEFAULT_RANDOM_SEED = 42;
+const DEFAULT_RIVER_DENSITY = 1;
 const OCEAN_HEIGHT_THRESHOLD = 0.36;
 const COAST_HEIGHT_THRESHOLD = 0.43;
 const HILLS_SIGNAL_THRESHOLD = 0.65;
@@ -49,6 +57,7 @@ export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
   mapType: "pangaea",
   seed: DEFAULT_RANDOM_SEED,
   isWrapped: false,
+  riverDensity: DEFAULT_RIVER_DENSITY,
 };
 
 const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
@@ -58,6 +67,7 @@ const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
   desert: 0.52,
   coast: -1,
   ocean: -1,
+  lake: -0.9,
   snow: 0.18,
 };
 
@@ -115,6 +125,19 @@ interface SpawnAssignment {
   readonly escort: SpawnCandidate;
 }
 
+interface RiverCandidate {
+  readonly edge: VertexEdgeReference;
+  readonly destination: HexVertex;
+  readonly edgeElevation: number;
+  readonly currentWaterDistance: number;
+  readonly destinationWaterDistance: number;
+  readonly uphillDelta: number;
+  readonly revisitPenalty: number;
+  readonly confluenceBonus: number;
+  readonly outletBonus: number;
+  readonly score: number;
+}
+
 export interface WorldgenDebugTile {
   readonly hexId: HexId;
   readonly coord: HexCoordinate;
@@ -146,6 +169,7 @@ export interface WorldgenSummary {
   readonly landRatio: number;
   readonly coastTiles: number;
   readonly oceanTiles: number;
+  readonly lakeTiles: number;
   readonly riverEdges: number;
   readonly cliffEdges: number;
   readonly landClusters: number;
@@ -189,6 +213,7 @@ function resolveWorldgenSettings(
     mapType: settings.mapType ?? DEFAULT_WORLDGEN_SETTINGS.mapType,
     seed: settings.seed ?? DEFAULT_WORLDGEN_SETTINGS.seed,
     isWrapped: settings.isWrapped ?? DEFAULT_WORLDGEN_SETTINGS.isWrapped,
+    riverDensity: settings.riverDensity ?? DEFAULT_WORLDGEN_SETTINGS.riverDensity,
   };
 }
 
@@ -488,6 +513,10 @@ function buildResourcePlacementCandidates(
     return candidates;
   }
 
+  if (isWaterTerrain(tile.baseTerrain)) {
+    return candidates;
+  }
+
   if (feature === "mountains" || feature === "volcano") {
     return candidates;
   }
@@ -586,12 +615,12 @@ function resolveGeneratedElevation(sample: GeneratedTileSample, feature: Terrain
     return 0.02 + (sample.heightValue / OCEAN_HEIGHT_THRESHOLD) * 0.05;
   }
 
-  if (sample.baseTerrain === "coast") {
+  if (sample.baseTerrain === "coast" || sample.baseTerrain === "lake") {
     const coastDepth = clampUnit(
       (sample.heightValue - OCEAN_HEIGHT_THRESHOLD)
       / (COAST_HEIGHT_THRESHOLD - OCEAN_HEIGHT_THRESHOLD),
     );
-    return 0.08 + (coastDepth * 0.08);
+    return 0.08 + (coastDepth * 0.06);
   }
 
   switch (feature) {
@@ -908,6 +937,7 @@ function buildWorldgenSummary(
     desert: 0,
     coast: 0,
     ocean: 0,
+    lake: 0,
     snow: 0,
   };
   const featureCounts: Partial<Record<TerrainFeature, number>> = {};
@@ -916,6 +946,7 @@ function buildWorldgenSummary(
   let landTiles = 0;
   let coastTiles = 0;
   let oceanTiles = 0;
+  let lakeTiles = 0;
   let riverEdges = 0;
   let cliffEdges = 0;
   let centerTiles = 0;
@@ -974,6 +1005,11 @@ function buildWorldgenSummary(
       continue;
     }
 
+    if (tile.baseTerrain === "lake") {
+      lakeTiles += 1;
+      continue;
+    }
+
     landTiles += 1;
     if (tileDebug.temperature > 0.64) warmLandTiles += 1;
     if (tileDebug.temperature < 0.28) coldLandTiles += 1;
@@ -984,7 +1020,7 @@ function buildWorldgenSummary(
     tectonicTotal += tileDebug.tectonicPressure;
   }
 
-  const waterTiles = coastTiles + oceanTiles;
+  const waterTiles = coastTiles + oceanTiles + lakeTiles;
   const landDenominator = Math.max(landTiles, 1);
 
   return {
@@ -994,6 +1030,7 @@ function buildWorldgenSummary(
     landRatio: landTiles / Math.max(tileCount, 1),
     coastTiles,
     oceanTiles,
+    lakeTiles,
     riverEdges,
     cliffEdges,
     landClusters: countLandClusters(map, width, height, isWrapped),
@@ -1160,99 +1197,308 @@ function applyCoastalMoisture(
   return adjusted;
 }
 
-function generateRiverEdges(
+function getEdgeKey(edge: Pick<VertexEdgeReference, "ownerHexId" | "edge">): string {
+  return `${edge.ownerHexId}:${edge.edge}`;
+}
+
+function getTouchingSamples(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+): GeneratedTileSample[] {
+  const touching = new Map<HexId, GeneratedTileSample>();
+
+  for (const edge of getEdgesFromVertex(vertex)) {
+    for (const hexId of edge.adjacentHexIds) {
+      const sample = samples[hexId];
+      if (!sample) continue;
+      touching.set(hexId, sample);
+    }
+  }
+
+  return [...touching.values()];
+}
+
+function getVertexWaterDistance(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+  waterDistances: Record<HexId, number>,
+): number {
+  const touching = getTouchingSamples(vertex, samples);
+  if (touching.length < 3) return 0;
+
+  return touching.reduce((minDistance, sample) => (
+    Math.min(minDistance, findNearestCoast(sample.coord, waterDistances))
+  ), Number.POSITIVE_INFINITY);
+}
+
+function getVertexAverageHeight(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+): number {
+  const touching = getTouchingSamples(vertex, samples);
+  if (touching.length === 0) return Number.POSITIVE_INFINITY;
+
+  const total = touching.reduce((sum, sample) => sum + sample.heightValue, 0);
+  return total / touching.length;
+}
+
+function getEdgeAverageHeight(
+  edge: VertexEdgeReference,
+  samples: Record<HexId, GeneratedTileSample>,
+): number {
+  const touching = edge.adjacentHexIds
+    .map((hexId) => samples[hexId])
+    .filter((sample): sample is GeneratedTileSample => Boolean(sample));
+
+  if (touching.length === 0) return 0;
+  return touching.reduce((sum, sample) => sum + sample.heightValue, 0) / touching.length;
+}
+
+function vertexTouchesWater(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+): boolean {
+  return getTouchingSamples(vertex, samples).some((sample) => isWaterTerrain(sample.baseTerrain));
+}
+
+function vertexIsOutlet(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+): boolean {
+  return getTouchingSamples(vertex, samples).length < 3;
+}
+
+function vertexTouchesExistingRiver(
+  vertex: HexVertex,
+  edgesByHex: Record<HexId, HexEdgeMap>,
+  localPathEdges: ReadonlySet<string>,
+): boolean {
+  return getEdgesFromVertex(vertex).some((edge) => {
+    const edgeKey = getEdgeKey(edge);
+    if (localPathEdges.has(edgeKey)) return false;
+    return edgesByHex[edge.ownerHexId]?.[edge.edge] === "river";
+  });
+}
+
+function isFlatlandSample(sample: GeneratedTileSample): boolean {
+  return (
+    !isWaterTerrain(sample.baseTerrain)
+    && sample.provisionalFeature !== "hills"
+    && sample.provisionalFeature !== "mountains"
+    && sample.provisionalFeature !== "volcano"
+    && resolveGeneratedElevation(sample, "none") <= 0.45
+  );
+}
+
+function convertBasinTrapToLake(
+  vertex: HexVertex,
+  samples: Record<HexId, GeneratedTileSample>,
+): boolean {
+  const candidate = getTouchingSamples(vertex, samples)
+    .filter(isFlatlandSample)
+    .sort((a, b) => (
+      a.heightValue - b.heightValue
+      || a.hexId.localeCompare(b.hexId)
+    ))[0];
+
+  if (!candidate) return false;
+
+  samples[candidate.hexId] = {
+    ...candidate,
+    baseTerrain: "lake",
+    provisionalFeature: "none",
+  };
+
+  return true;
+}
+
+function buildRiverSourceVertices(
   samples: Record<HexId, GeneratedTileSample>,
   width: number,
   height: number,
-  seed: number,
   isWrapped: boolean,
-): Record<HexId, HexEdgeMap> {
-  const edgesByHex: Record<HexId, HexEdgeMap> = {};
-  const rand = createMulberry32(seed ^ 0x9e3779b9);
-  const riverNetwork = new Set<HexId>();
-  const sourceCoords: HexCoordinate[] = [];
-  const candidates = Object.values(samples)
-    .filter((sample) => (
-      !isWaterTerrain(sample.baseTerrain)
-      && (
+  riverDensity: number,
+): HexVertex[] {
+  const uniqueVertices = new Map<string, HexVertex>();
+
+  for (let column = 0; column < width; column++) {
+    for (let r = 0; r < height; r++) {
+      const vertices = Object.values(getHexVertices(buildMapCoordinate(column, r)));
+      for (const vertex of vertices) {
+        uniqueVertices.set(vertex.id, vertex);
+      }
+    }
+  }
+
+  const candidates = [...uniqueVertices.values()]
+    .map((vertex) => {
+      const touching = getTouchingSamples(vertex, samples);
+      if (touching.length < 2) return null;
+      if (touching.some((sample) => isWaterTerrain(sample.baseTerrain))) return null;
+      if (!touching.some((sample) => (
         sample.provisionalFeature === "mountains"
         || sample.provisionalFeature === "hills"
         || sample.mountainSignal > 0.58
         || sample.tectonicPressure > 0.52
-      )
-      && sample.heightValue >= COAST_HEIGHT_THRESHOLD
-    ))
-    .sort((a, b) => (
-      (b.mountainSignal + b.tectonicPressure + (b.heightValue * 0.25))
-      - (a.mountainSignal + a.tectonicPressure + (a.heightValue * 0.25))
-    ));
-  const maxSources = Math.max(2, Math.floor((width * height) / 28));
+        || sample.heightValue > 0.62
+      ))) {
+        return null;
+      }
+
+      const sourceScore = touching.reduce((best, sample) => Math.max(
+        best,
+        sample.heightValue + sample.mountainSignal + (sample.tectonicPressure * 0.35),
+      ), Number.NEGATIVE_INFINITY);
+
+      return {
+        vertex,
+        anchor: touching.sort((a, b) => b.heightValue - a.heightValue || a.hexId.localeCompare(b.hexId))[0]!,
+        sourceScore,
+      };
+    })
+    .filter((candidate): candidate is { vertex: HexVertex; anchor: GeneratedTileSample; sourceScore: number } => Boolean(candidate))
+    .sort((a, b) => b.sourceScore - a.sourceScore || a.anchor.hexId.localeCompare(b.anchor.hexId));
+
+  const baseSourceTarget = Math.max(2, Math.floor((width * height) / 28));
+  const maxSources = clampCount(
+    Math.round(baseSourceTarget * Math.max(0.2, riverDensity)),
+    1,
+    Math.max(2, Math.floor((width * height) / 10)),
+  );
+  const selected: HexVertex[] = [];
+  const sourceAnchors: HexCoordinate[] = [];
   const wrapOptions = getWrapOptions(width, isWrapped);
 
   for (const candidate of candidates) {
-    if (sourceCoords.length >= maxSources) break;
-    if (sourceCoords.some((source) => hexDistance(source, candidate.coord, wrapOptions) < 3)) continue;
+    if (selected.length >= maxSources) break;
+    if (sourceAnchors.some((anchor) => hexDistance(anchor, candidate.anchor.coord, wrapOptions) < 3)) continue;
 
-    const path: HexCoordinate[] = [candidate.coord];
-    const visited = new Set<HexId>([candidate.hexId]);
-    let cursor = candidate;
-    let reachedWater = false;
+    selected.push(candidate.vertex);
+    sourceAnchors.push(candidate.anchor.coord);
+  }
 
-    for (let step = 0; step < width * height; step++) {
-      if (isWaterTerrain(cursor.baseTerrain)) {
-        reachedWater = true;
+  return selected;
+}
+
+function generateRiverEdges(
+  samples: Record<HexId, GeneratedTileSample>,
+  width: number,
+  height: number,
+  options: Required<WorldgenSettings>,
+): Record<HexId, HexEdgeMap> {
+  const edgesByHex: Record<HexId, HexEdgeMap> = {};
+  const rand = createMulberry32(options.seed ^ 0x9e3779b9);
+  const wrapOptions = getWrapOptions(width, options.isWrapped);
+  let waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
+  const sources = buildRiverSourceVertices(
+    samples,
+    width,
+    height,
+    options.isWrapped,
+    options.riverDensity,
+  );
+
+  for (const source of sources) {
+    if (vertexTouchesWater(source, samples)) continue;
+
+    const localPathEdges = new Set<string>();
+    const visitedVertices = new Set<string>([source.id]);
+    let cursor = source;
+    let reachedTermination = false;
+
+    for (let step = 0; step < width * height * 2; step++) {
+      if (vertexTouchesWater(cursor, samples) || vertexTouchesExistingRiver(cursor, edgesByHex, localPathEdges)) {
+        reachedTermination = true;
         break;
       }
 
-      const nextOptions = getInBoundsNeighbours(cursor.coord, width, height, isWrapped)
-        .map((neighbor) => samples[hexKey(neighbor)])
-        .filter((neighbor): neighbor is GeneratedTileSample => Boolean(neighbor))
-        .map((neighbor) => {
-          const elevationDelta = neighbor.heightValue - cursor.heightValue;
-          const waterBonus = isWaterTerrain(neighbor.baseTerrain) ? -1.5 : 0;
-          const revisitPenalty = visited.has(neighbor.hexId) ? 2.25 : 0;
-          const riverBonus = riverNetwork.has(neighbor.hexId) ? -0.25 : 0;
-          const downhillPenalty = elevationDelta > 0
-            ? elevationDelta * 4
-            : elevationDelta * 0.75;
-          const wanderBias = (rand() - 0.5) * 0.08;
+      const currentWaterDistance = getVertexWaterDistance(cursor, samples, waterDistances);
+      const currentHeight = getVertexAverageHeight(cursor, samples);
+      const candidates = getEdgesFromVertex(cursor)
+        .filter((edge) => edge.ownerHexId in samples)
+        .map((edge): RiverCandidate => {
+          const destination = getOppositeVertexOnEdge(edge, cursor);
+          const edgeElevation = getEdgeAverageHeight(edge, samples);
+          const destinationWaterDistance = getVertexWaterDistance(destination, samples, waterDistances);
+          const uphillDelta = edgeElevation - currentHeight;
+          const revisitPenalty = visitedVertices.has(destination.id) ? 2.5 : 0;
+          const confluenceBonus = vertexTouchesExistingRiver(destination, edgesByHex, localPathEdges) ? -0.95 : 0;
+          const outletBonus = vertexIsOutlet(destination, samples) ? -0.75 : 0;
+          const distancePenalty = destinationWaterDistance - currentWaterDistance;
+          const uphillPenalty = uphillDelta > 0 ? uphillDelta * 5.5 : uphillDelta * 0.65;
+          const wanderBias = (rand() - 0.5) * 0.04;
 
           return {
-            neighbor,
-            score: downhillPenalty + waterBonus + revisitPenalty + riverBonus + wanderBias,
+            edge,
+            destination,
+            edgeElevation,
+            currentWaterDistance,
+            destinationWaterDistance,
+            uphillDelta,
+            revisitPenalty,
+            confluenceBonus,
+            outletBonus,
+            score: edgeElevation + (distancePenalty * 0.85) + uphillPenalty + revisitPenalty + confluenceBonus + outletBonus + wanderBias,
           };
         })
+        .filter((candidate) => !localPathEdges.has(getEdgeKey(candidate.edge)))
         .sort((a, b) => a.score - b.score);
 
-      const next = nextOptions[0]?.neighbor;
+      const next = candidates[0];
       if (!next) break;
 
-      if (!visited.has(next.hexId) || isWaterTerrain(next.baseTerrain)) {
-        path.push(next.coord);
-      }
+      const canDescend = candidates.some((candidate) => (
+        candidate.edgeElevation <= currentHeight
+        || candidate.destinationWaterDistance < currentWaterDistance
+      ));
+      const flatlandTrap = getTouchingSamples(cursor, samples).every((sample) => (
+        isFlatlandSample(sample) || isWaterTerrain(sample.baseTerrain)
+      ));
 
-      if (isWaterTerrain(next.baseTerrain)) {
-        reachedWater = true;
+      if (
+        !canDescend
+        || (
+          flatlandTrap
+          && next.uphillDelta > 0.025
+          && next.destinationWaterDistance >= currentWaterDistance
+        )
+      ) {
+        if (!convertBasinTrapToLake(cursor, samples)) {
+          break;
+        }
+        waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
+        reachedTermination = true;
         break;
       }
 
-      if (visited.has(next.hexId)) {
+      const edgeKey = getEdgeKey(next.edge);
+      const ownerEdges = edgesByHex[next.edge.ownerHexId] ?? createHexEdges();
+      edgesByHex[next.edge.ownerHexId] = {
+        ...ownerEdges,
+        [next.edge.edge]: "river",
+      };
+      localPathEdges.add(edgeKey);
+      cursor = next.destination;
+
+      if (visitedVertices.has(cursor.id)) {
         break;
       }
 
-      visited.add(next.hexId);
-      cursor = next;
+      visitedVertices.add(cursor.id);
+
+      if (
+        vertexTouchesWater(cursor, samples)
+        || vertexTouchesExistingRiver(cursor, edgesByHex, localPathEdges)
+        || vertexIsOutlet(cursor, samples)
+      ) {
+        reachedTermination = true;
+        break;
+      }
     }
 
-    if (!reachedWater || path.length < 2) continue;
-
-    for (let index = 0; index < path.length - 1; index++) {
-      setSharedEdgeType(edgesByHex, path[index], path[index + 1], "river");
-      riverNetwork.add(hexKey(path[index]));
-      riverNetwork.add(hexKey(path[index + 1]));
+    if (!reachedTermination) {
+      continue;
     }
-
-    sourceCoords.push(candidate.coord);
   }
 
   return edgesByHex;
@@ -1289,7 +1535,70 @@ function applyCliffEdges(
   }
 }
 
-function resolveFinalFeature(sample: GeneratedTileSample, edges: HexEdgeMap): TerrainFeature {
+function resolveFloodplainHexes(
+  samples: Record<HexId, GeneratedTileSample>,
+  edgesByHex: Record<HexId, HexEdgeMap>,
+  width: number,
+  height: number,
+  seed: number,
+  isWrapped: boolean,
+): Set<HexId> {
+  const floodplainNoise = createPerlinNoise2D(seed ^ 0x51ed270b);
+  const eligible = Object.values(samples)
+    .filter((sample) => {
+      const edges = edgesByHex[sample.hexId] ?? createHexEdges();
+      return (
+        hasRiverEdge(edges)
+        && ["desert", "plains", "grassland"].includes(sample.baseTerrain)
+        && isFlatlandSample(sample)
+      );
+    })
+    .map((sample) => sample.hexId);
+  const initial = new Set<HexId>();
+
+  for (const hexId of eligible) {
+    const sample = samples[hexId]!;
+    const noise = fractalNoise2D(floodplainNoise, sample.coord.q + 4.8, sample.coord.r - 7.1, {
+      octaves: 2,
+      frequency: 0.18,
+      lacunarity: 2.05,
+      gain: 0.62,
+    });
+    const threshold = sample.baseTerrain === "desert" ? 0.42 : 0.5;
+    if (noise >= threshold) {
+      initial.add(hexId);
+    }
+  }
+
+  const smoothed = new Set(initial);
+
+  for (const hexId of eligible) {
+    const sample = samples[hexId]!;
+    const selectedNeighbors = getInBoundsNeighbours(sample.coord, width, height, isWrapped)
+      .map((neighbor) => hexKey(neighbor))
+      .filter((neighborHexId) => initial.has(neighborHexId))
+      .length;
+
+    if (initial.has(hexId)) {
+      if (selectedNeighbors === 0) {
+        smoothed.delete(hexId);
+      }
+      continue;
+    }
+
+    if (selectedNeighbors >= 2) {
+      smoothed.add(hexId);
+    }
+  }
+
+  return smoothed;
+}
+
+function resolveFinalFeature(
+  sample: GeneratedTileSample,
+  edges: HexEdgeMap,
+  floodplainHexIds: ReadonlySet<HexId>,
+): TerrainFeature {
   if (sample.baseTerrain === "ocean") {
     return sample.temperature < 0.12 ? "ice" : "none";
   }
@@ -1297,6 +1606,10 @@ function resolveFinalFeature(sample: GeneratedTileSample, edges: HexEdgeMap): Te
   if (sample.baseTerrain === "coast") {
     if (sample.temperature < 0.14) return "ice";
     return (sample.temperature > 0.58 && sample.moisture > 0.62) ? "reef" : "none";
+  }
+
+  if (sample.baseTerrain === "lake") {
+    return sample.temperature < 0.14 ? "ice" : "none";
   }
 
   if (sample.provisionalFeature === "mountains" || sample.provisionalFeature === "volcano") {
@@ -1307,15 +1620,11 @@ function resolveFinalFeature(sample: GeneratedTileSample, edges: HexEdgeMap): Te
     return "hills";
   }
 
-  const hasRiver = hasRiverEdge(edges);
-  if (
-    hasRiver
-    && ["desert", "plains", "grassland"].includes(sample.baseTerrain)
-    && sample.heightValue < 0.58
-  ) {
+  if (floodplainHexIds.has(sample.hexId)) {
     return "floodplains";
   }
 
+  const hasRiver = hasRiverEdge(edges);
   if (sample.baseTerrain === "desert" && sample.moisture > 0.55 && !hasRiver) {
     return "oasis";
   }
@@ -1351,13 +1660,21 @@ export function generateWorldSnapshot(
     height,
     resolvedOptions.isWrapped,
   );
-  const riverEdges = generateRiverEdges(sampledMap, width, height, resolvedOptions.seed, resolvedOptions.isWrapped);
+  const riverEdges = generateRiverEdges(sampledMap, width, height, resolvedOptions);
   applyCliffEdges(sampledMap, riverEdges, width, height, resolvedOptions.isWrapped);
+  const floodplainHexIds = resolveFloodplainHexes(
+    sampledMap,
+    riverEdges,
+    width,
+    height,
+    resolvedOptions.seed,
+    resolvedOptions.isWrapped,
+  );
 
   const resolvedDetailsByHex: Record<HexId, ResolvedTileData> = {};
   const provisionalMap = Object.values(sampledMap).reduce<Record<HexId, Tile>>((map, sample) => {
     const edges = riverEdges[sample.hexId] ?? createHexEdges();
-    const feature = resolveFinalFeature(sample, edges);
+    const feature = resolveFinalFeature(sample, edges, floodplainHexIds);
     const elevation = resolveGeneratedElevation(sample, feature);
     const validation = validateTileSnapshot({
       baseTerrain: sample.baseTerrain,

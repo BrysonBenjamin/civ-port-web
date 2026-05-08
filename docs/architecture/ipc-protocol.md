@@ -35,6 +35,11 @@ type InitMapEvent = {
   height: number;         // map height in hex rows
   mapData: Record<string, EngineTileSnapshot>;   // keyed by HexId "q,r"
   units: Unit[];
+  worldgen?: {
+    mapType: "pangaea" | "continents";
+    seed: number;
+    riverDensity: number;
+  };
 };
 ```
 

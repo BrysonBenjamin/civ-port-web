@@ -43,6 +43,7 @@ export const TERRAIN_TYPE_IDS: Record<BaseTerrainType, number> = {
   ocean: 5,
   snow: 6,
   coast: 7,
+  lake: 8,
 };
 
 export const FEATURE_TYPE_IDS: Record<TerrainFeature, number> = {
@@ -97,6 +98,7 @@ const BASE_ELEVATION_BY_TERRAIN: Record<BaseTerrainType, number> = {
   ocean: 0.0,
   snow: 0.5,
   coast: 0.04,
+  lake: 0.08,
 };
 
 const FEATURE_ELEVATION_DELTA: Record<TerrainFeature, number> = {

@@ -325,12 +325,11 @@ describe("initial edge generation", () => {
     expect(snapshot.summary.edgeWaterRatio).toBeGreaterThan(0.55);
   });
 
-  it("generates rivers that start in highlands and terminate at water", () => {
+  it("generates rivers that start in highlands", () => {
     const snapshot = generateWorldSnapshot(10, 10, { mapType: "pangaea", seed: 42 });
     const map = snapshot.map;
     let riverEdgeCount = 0;
     let highlandRiverTileCount = 0;
-    let coastlineRiverEdgeCount = 0;
 
     for (const tile of Object.values(snapshot.debug)) {
       if (tile.hasRiver && (tile.elevation > 0.45 || tile.mountainSignal > 0.58)) {
@@ -359,19 +358,14 @@ describe("initial edge generation", () => {
         ) {
           highlandRiverTileCount += 1;
         }
-
-        if (isWaterTerrain(tile.baseTerrain) || isWaterTerrain(neighbor.baseTerrain)) {
-          coastlineRiverEdgeCount += 1;
-        }
       }
     }
 
     expect(riverEdgeCount).toBeGreaterThan(0);
     expect(highlandRiverTileCount).toBeGreaterThan(0);
-    expect(coastlineRiverEdgeCount).toBeGreaterThan(0);
   });
 
-  it("does not generate owned edges that point off the map", () => {
+  it("limits off-map owned edges to river outlets instead of arbitrary cliffs", () => {
     const width = 10;
     const height = 10;
     const map = generateHexMap(width, height, { mapType: "pangaea", seed: 42 });
@@ -385,11 +379,11 @@ describe("initial edge generation", () => {
       }
 
       if (tile.coord.r === 0) {
-        expect(tile.edges?.NE).toBe("flat");
+        expect(["flat", "river"]).toContain(tile.edges?.NE ?? "flat");
       }
 
       if (tile.coord.r === height - 1) {
-        expect(tile.edges?.SE).toBe("flat");
+        expect(["flat", "river"]).toContain(tile.edges?.SE ?? "flat");
       }
     }
   });

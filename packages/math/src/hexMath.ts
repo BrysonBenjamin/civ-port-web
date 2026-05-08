@@ -1,5 +1,7 @@
 import {
   createHexEdges,
+  isWaterTerrain,
+  type BaseTerrainType,
   type OwnedHexEdge,
   type HexCoordinate,
   type HexEdgeType,
@@ -25,6 +27,7 @@ export type HexDirection = keyof typeof HEX_DIRECTIONS;
 export type VisibleHexSide = typeof VISIBLE_HEX_SIDES[number];
 export type HexTopFacePoint = readonly [number, number];
 export type HexEdgeSegment = readonly [HexTopFacePoint, HexTopFacePoint];
+export type HexVertexName = keyof HexTopFaceVertexPoints;
 export type HexBorderStripPoints = readonly [
   outerStart: HexTopFacePoint,
   outerEnd: HexTopFacePoint,
@@ -41,7 +44,22 @@ export interface HexTopFaceVertexPoints {
   readonly left: HexTopFacePoint;
 }
 
-interface SharedEdgeResolution {
+export interface HexVertex {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+}
+
+export interface HexVertexPoints {
+  readonly topLeft: HexVertex;
+  readonly topRight: HexVertex;
+  readonly right: HexVertex;
+  readonly bottomRight: HexVertex;
+  readonly bottomLeft: HexVertex;
+  readonly left: HexVertex;
+}
+
+export interface SharedEdgeResolution {
   readonly edge: OwnedHexEdge;
   readonly owner: HexCoordinate;
 }
@@ -49,6 +67,14 @@ interface SharedEdgeResolution {
 interface VisibleHexBorderResolution extends SharedEdgeResolution {
   readonly side: VisibleHexSide;
 }
+
+export interface VertexEdgeReference extends SharedEdgeResolution {
+  readonly ownerHexId: HexId;
+  readonly adjacentHexIds: readonly [HexId, HexId];
+  readonly vertices: readonly [HexVertex, HexVertex];
+}
+
+export type NearestCoastDistanceField = Record<HexId, number>;
 
 const OWNED_EDGE_TO_VISIBLE_SIDE: Record<OwnedHexEdge, VisibleHexSide> = {
   NE: "SE",
@@ -88,6 +114,30 @@ const VISIBLE_SIDE_TO_OWNER_OFFSET: Record<
     edge: "NE",
   },
 };
+
+const HEX_VERTEX_OFFSETS: Record<HexVertexName, readonly [number, number]> = {
+  topRight: [1, 1],
+  right: [2, 0],
+  bottomRight: [1, -1],
+  bottomLeft: [-1, -1],
+  left: [-2, 0],
+  topLeft: [-1, 1],
+};
+
+const VERTEX_EDGE_ENDPOINTS: Record<OwnedHexEdge, readonly [HexVertexName, HexVertexName]> = {
+  NE: ["right", "bottomRight"],
+  E: ["topRight", "right"],
+  SE: ["topLeft", "topRight"],
+};
+
+const VERTEX_LABELS: readonly HexVertexName[] = [
+  "topLeft",
+  "topRight",
+  "right",
+  "bottomRight",
+  "bottomLeft",
+  "left",
+];
 
 export function hexKey(coord: HexCoordinate): HexId {
   return `${coord.q},${coord.r}`;
@@ -341,6 +391,117 @@ export function getHexTopFaceVertexPoints(size: number): HexTopFaceVertexPoints 
   };
 }
 
+function createHexVertex(x: number, z: number): HexVertex {
+  return {
+    id: `${x},${z}`,
+    x,
+    z,
+  };
+}
+
+function tryResolveVertexHex(
+  x: number,
+  z: number,
+  label: HexVertexName,
+): { coord: HexCoordinate; label: HexVertexName } | null {
+  const [offsetX, offsetZ] = HEX_VERTEX_OFFSETS[label];
+  const qNumerator = x - offsetX;
+  if (qNumerator % 3 !== 0) return null;
+
+  const q = qNumerator / 3;
+  const rNumerator = z - q - offsetZ;
+  if (rNumerator % 2 !== 0) return null;
+
+  return {
+    coord: { q, r: rNumerator / 2 },
+    label,
+  };
+}
+
+function getIncidentOwnedEdges(label: HexVertexName): readonly OwnedHexEdge[] {
+  switch (label) {
+    case "topLeft":
+      return ["SE"];
+    case "topRight":
+      return ["SE", "E"];
+    case "right":
+      return ["E", "NE"];
+    case "bottomRight":
+      return ["NE"];
+    case "bottomLeft":
+    case "left":
+      return [];
+  }
+}
+
+function getAdjacentHexForOwnedEdge(
+  owner: HexCoordinate,
+  edge: OwnedHexEdge,
+): HexCoordinate {
+  switch (edge) {
+    case "NE":
+      return { q: owner.q + 1, r: owner.r - 1 };
+    case "E":
+      return { q: owner.q + 1, r: owner.r };
+    case "SE":
+      return { q: owner.q, r: owner.r + 1 };
+  }
+}
+
+export function getHexVertices(coord: HexCoordinate): HexVertexPoints {
+  const baseX = coord.q * 3;
+  const baseZ = (coord.r * 2) + coord.q;
+
+  return {
+    topRight: createHexVertex(baseX + 1, baseZ + 1),
+    right: createHexVertex(baseX + 2, baseZ),
+    bottomRight: createHexVertex(baseX + 1, baseZ - 1),
+    bottomLeft: createHexVertex(baseX - 1, baseZ - 1),
+    left: createHexVertex(baseX - 2, baseZ),
+    topLeft: createHexVertex(baseX - 1, baseZ + 1),
+  };
+}
+
+export function getOwnedEdgeVertices(
+  origin: HexCoordinate,
+  edge: OwnedHexEdge,
+): readonly [HexVertex, HexVertex] {
+  const vertices = getHexVertices(origin);
+  const [startLabel, endLabel] = VERTEX_EDGE_ENDPOINTS[edge];
+  return [vertices[startLabel], vertices[endLabel]] as const;
+}
+
+export function getEdgesFromVertex(vertex: HexVertex): readonly VertexEdgeReference[] {
+  const seen = new Set<string>();
+  const edges: VertexEdgeReference[] = [];
+
+  for (const label of VERTEX_LABELS) {
+    const resolved = tryResolveVertexHex(vertex.x, vertex.z, label);
+    if (!resolved) continue;
+
+    for (const edge of getIncidentOwnedEdges(label)) {
+      const ownerHexId = hexKey(resolved.coord);
+      const key = `${ownerHexId}:${edge}`;
+      if (seen.has(key)) continue;
+
+      const vertices = getOwnedEdgeVertices(resolved.coord, edge);
+      if (vertices[0].id !== vertex.id && vertices[1].id !== vertex.id) continue;
+
+      const adjacent = getAdjacentHexForOwnedEdge(resolved.coord, edge);
+      edges.push({
+        owner: resolved.coord,
+        edge,
+        ownerHexId,
+        adjacentHexIds: [ownerHexId, hexKey(adjacent)] as const,
+        vertices,
+      });
+      seen.add(key);
+    }
+  }
+
+  return edges;
+}
+
 export function getVisibleHexSideForOwnedEdge(edge: OwnedHexEdge): VisibleHexSide {
   return OWNED_EDGE_TO_VISIBLE_SIDE[edge];
 }
@@ -492,6 +653,13 @@ export function getOwnedHexEdgeLocalSegments(
   };
 }
 
+export function getOppositeVertexOnEdge(
+  edge: Pick<VertexEdgeReference, "vertices">,
+  vertex: HexVertex,
+): HexVertex {
+  return edge.vertices[0].id === vertex.id ? edge.vertices[1] : edge.vertices[0];
+}
+
 // Inverse of the shared flat-top axial projection above.
 export function worldToAxial(worldX: number, worldZ: number, size: number): [number, number] {
   const q = ((2 / 3) * worldX) / size;
@@ -566,4 +734,48 @@ export function areHexesSeparatedByCliff(
   hexB: Pick<Tile, "coord" | "edges">,
 ): boolean {
   return getSharedEdgeType(hexA, hexB) === "cliff";
+}
+
+export function buildNearestCoastDistanceField<T extends Pick<Tile, "coord" | "baseTerrain">>(
+  map: Record<HexId, T>,
+  options?: HexWrapOptions,
+): NearestCoastDistanceField {
+  const distances: NearestCoastDistanceField = {};
+  const queue: HexCoordinate[] = [];
+  let cursor = 0;
+
+  for (const tile of Object.values(map)) {
+    if (isWaterTerrain(tile.baseTerrain)) {
+      distances[hexKey(tile.coord)] = 0;
+      queue.push(tile.coord);
+    } else {
+      distances[hexKey(tile.coord)] = Number.POSITIVE_INFINITY;
+    }
+  }
+
+  while (cursor < queue.length) {
+    const current = queue[cursor]!;
+    cursor += 1;
+    const currentHexId = hexKey(current);
+    const currentDistance = distances[currentHexId] ?? Number.POSITIVE_INFINITY;
+
+    for (const neighborHexId of hexNeighbours(current, options)) {
+      if (!(neighborHexId in map)) continue;
+
+      const nextDistance = currentDistance + 1;
+      if (nextDistance >= (distances[neighborHexId] ?? Number.POSITIVE_INFINITY)) continue;
+
+      distances[neighborHexId] = nextDistance;
+      queue.push(parseHexKey(neighborHexId));
+    }
+  }
+
+  return distances;
+}
+
+export function findNearestCoast(
+  coord: HexCoordinate,
+  distances: NearestCoastDistanceField,
+): number {
+  return distances[hexKey(coord)] ?? Number.POSITIVE_INFINITY;
 }

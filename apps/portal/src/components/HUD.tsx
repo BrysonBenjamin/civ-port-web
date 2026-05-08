@@ -18,6 +18,7 @@ function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>): void {
   const params = new URLSearchParams(window.location.search);
   params.set("mapType", nextWorldgen.mapType);
   params.set("seed", String(nextWorldgen.seed));
+  params.set("riverDensity", String(nextWorldgen.riverDensity));
 
   if (nextWorldgen.isWrapped) {
     params.set("wrapped", "1");
@@ -42,28 +43,34 @@ function WorldSeedCard({
 }) {
   const [draftMapType, setDraftMapType] = useState<MapGenerationType>(worldgen.mapType);
   const [draftSeed, setDraftSeed] = useState(String(worldgen.seed));
+  const [draftRiverDensity, setDraftRiverDensity] = useState(String(worldgen.riverDensity));
   const [draftWrapped, setDraftWrapped] = useState(worldgen.isWrapped);
 
   useEffect(() => {
     setDraftMapType(worldgen.mapType);
     setDraftSeed(String(worldgen.seed));
+    setDraftRiverDensity(String(worldgen.riverDensity));
     setDraftWrapped(worldgen.isWrapped);
-  }, [worldgen.isWrapped, worldgen.mapType, worldgen.seed]);
+  }, [worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed]);
 
   const parsedSeed = Number(draftSeed);
+  const parsedRiverDensity = Number(draftRiverDensity);
   const isSeedValid = Number.isInteger(parsedSeed) && Number.isFinite(parsedSeed) && parsedSeed > 0;
+  const isRiverDensityValid = Number.isFinite(parsedRiverDensity) && parsedRiverDensity > 0;
   const nextWorldgen = useMemo<Required<WorldgenSettings> | null>(() => {
-    if (!isSeedValid) return null;
+    if (!isSeedValid || !isRiverDensityValid) return null;
 
     return {
       mapType: draftMapType,
       seed: parsedSeed,
+      riverDensity: parsedRiverDensity,
       isWrapped: draftWrapped,
     };
-  }, [draftMapType, draftSeed, draftWrapped, isSeedValid, parsedSeed]);
+  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed]);
   const isDirty = nextWorldgen !== null && (
     nextWorldgen.mapType !== worldgen.mapType
     || nextWorldgen.seed !== worldgen.seed
+    || nextWorldgen.riverDensity !== worldgen.riverDensity
     || nextWorldgen.isWrapped !== worldgen.isWrapped
   );
 
@@ -108,6 +115,18 @@ function WorldSeedCard({
           />
         </label>
 
+        <label className="grid gap-2 text-sm text-slate-300">
+          <span className="text-xs uppercase tracking-[0.24em] text-slate-400">River Density</span>
+          <input
+            type="number"
+            min={0.1}
+            step={0.1}
+            value={draftRiverDensity}
+            onChange={(event) => setDraftRiverDensity(event.target.value)}
+            className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/45"
+          />
+        </label>
+
         <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
           <span>Wrap East-West</span>
           <input
@@ -121,7 +140,7 @@ function WorldSeedCard({
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-xs text-slate-400">
-          {isSeedValid ? "Apply to regenerate the current world." : "Seed must be a positive integer."}
+          {isSeedValid && isRiverDensityValid ? "Apply to regenerate the current world." : "Seed must be a positive integer and river density must be positive."}
         </p>
         <button
           type="button"
@@ -184,7 +203,7 @@ export function HUD({ engineConnected }: HUDProps) {
                 {activePlayer.name} is leading the current round.
               </p>
               <p className="mt-2 text-xs uppercase tracking-[0.24em] text-slate-400">
-                {worldgen.mapType} · seed {worldgen.seed} · {worldgen.isWrapped ? "wrap on" : "wrap off"}
+                {worldgen.mapType} · seed {worldgen.seed} · rivers {worldgen.riverDensity.toFixed(2)} · {worldgen.isWrapped ? "wrap on" : "wrap off"}
               </p>
             </div>
 

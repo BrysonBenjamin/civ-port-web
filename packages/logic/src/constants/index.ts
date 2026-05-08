@@ -22,6 +22,7 @@ export const BASE_YIELDS: Readonly<Record<BaseTerrainType, YieldModifier>> = {
   desert:    { matter: 0, energy: 2, data: 0, credits: 1 },
   coast:     { matter: 1, energy: 0, data: 0, credits: 2 },
   ocean:     { matter: 1, energy: 0, data: 0, credits: 2 },
+  lake:      { matter: 2, energy: 0, data: 0, credits: 1 },
   snow:      { matter: 0, energy: 0, data: 1, credits: 0 },
 };
 

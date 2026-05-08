@@ -225,6 +225,13 @@ export function WorldgenSeedPlaygroundScenario() {
         max: 999999,
         label: 'seed',
       },
+      riverDensity: {
+        value: 1,
+        step: 0.1,
+        min: 0.2,
+        max: 2.5,
+        label: 'river density',
+      },
       mapSize: {
         value: 48,
         step: 4,
@@ -263,6 +270,7 @@ export function WorldgenSeedPlaygroundScenario() {
 
   const mapType = controls.mapType as MapGenerationType;
   const seed = controls.seed as number;
+  const riverDensity = controls.riverDensity as number;
   const mapSize = controls.mapSize as number;
   const layer = controls.layer as PlaygroundLayer;
   const isWrapped = controls.isWrapped as boolean;
@@ -270,8 +278,8 @@ export function WorldgenSeedPlaygroundScenario() {
   const curvedHorizon = controls.curvedHorizon as boolean;
   const curvatureFactor = controls.curvatureFactor as number;
   const snapshot = useMemo(
-    () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed, isWrapped }),
-    [isWrapped, mapSize, mapType, seed],
+    () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed, riverDensity, isWrapped }),
+    [isWrapped, mapSize, mapType, riverDensity, seed],
   );
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
@@ -332,7 +340,7 @@ export function WorldgenSeedPlaygroundScenario() {
     <>
       <div style={{ ...panelStyle, top: 16, left: 16, width: 340 }}>
         <div style={{ marginBottom: 8, fontWeight: 700 }}>Seed Playground</div>
-        <div>{snapshot.worldgen.mapType} · seed {snapshot.worldgen.seed} · {snapshot.width}x{snapshot.height}</div>
+        <div>{snapshot.worldgen.mapType} · seed {snapshot.worldgen.seed} · rivers {formatFloat(snapshot.worldgen.riverDensity)} · {snapshot.width}x{snapshot.height}</div>
         <div>layer: {layer}</div>
         <div style={{ marginTop: 8, fontWeight: 700 }}>Wrapped World</div>
         <div>wrap: {snapshot.worldgen.isWrapped ? 'on' : 'off'} · seam: east-west</div>
@@ -340,7 +348,7 @@ export function WorldgenSeedPlaygroundScenario() {
         <div>camera: standardized · arrows move · wheel zoom</div>
         <div>land {formatRatio(snapshot.summary.landRatio)} · clusters {snapshot.summary.landClusters}</div>
         <div>center land {formatRatio(snapshot.summary.centerLandRatio)} · edge water {formatRatio(snapshot.summary.edgeWaterRatio)}</div>
-        <div>rivers {snapshot.summary.riverEdges} · cliffs {snapshot.summary.cliffEdges}</div>
+        <div>rivers {snapshot.summary.riverEdges} · lakes {snapshot.summary.lakeTiles} · cliffs {snapshot.summary.cliffEdges}</div>
         <div>avg temp {formatFloat(snapshot.summary.averageTemperature)} · avg moisture {formatFloat(snapshot.summary.averageMoisture)}</div>
         <div style={{ marginTop: 8, opacity: 0.8 }}>
           Click a tile to inspect its worldgen values and owned river/cliff edges.

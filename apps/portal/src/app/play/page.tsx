@@ -79,7 +79,9 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
   const seedParam = params.get("seed");
   const mapTypeParam = params.get("mapType");
   const wrappedParam = params.get("wrapped");
+  const riverDensityParam = params.get("riverDensity");
   const seed = seedParam === null ? undefined : Number(seedParam);
+  const riverDensity = riverDensityParam === null ? undefined : Number(riverDensityParam);
   const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents"
     ? mapTypeParam
     : undefined;
@@ -93,7 +95,17 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
     return mapType ? { mapType } : null;
   }
 
-  if (seed === undefined && mapType === undefined && isWrapped === undefined) {
+  if (
+    riverDensityParam !== null
+    && (typeof riverDensity !== "number" || !Number.isFinite(riverDensity) || riverDensity <= 0)
+  ) {
+    return {
+      ...(mapType ? { mapType } : {}),
+      ...(seed !== undefined ? { seed } : {}),
+    };
+  }
+
+  if (seed === undefined && mapType === undefined && isWrapped === undefined && riverDensity === undefined) {
     return null;
   }
 
@@ -101,6 +113,7 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
     ...(mapType ? { mapType } : {}),
     ...(seed !== undefined ? { seed } : {}),
     ...(isWrapped !== undefined ? { isWrapped } : {}),
+    ...(riverDensity !== undefined ? { riverDensity } : {}),
   };
 }
 
@@ -135,12 +148,13 @@ export default function PlayPage() {
       (nextWorldgen.mapType !== undefined && nextWorldgen.mapType !== worldgen.mapType)
       || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
       || (nextWorldgen.isWrapped !== undefined && nextWorldgen.isWrapped !== worldgen.isWrapped)
+      || (nextWorldgen.riverDensity !== undefined && nextWorldgen.riverDensity !== worldgen.riverDensity)
     );
 
     if (shouldReset) {
       resetGame(nextWorldgen);
     }
-  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.seed]);
+  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed]);
 
   useEffect(() => {
     if (!engineConnected || !iframeRef.current?.contentWindow) return;
