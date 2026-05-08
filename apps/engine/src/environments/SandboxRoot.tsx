@@ -191,8 +191,16 @@ export function SandboxRoot() {
     nextScene: EngineSceneData,
     options?: { log?: boolean },
   ) => {
-    dispatchPortalMessage(buildInitMapEvent(nextScene), options);
-  }, [dispatchPortalMessage]);
+    if (options?.log !== false) {
+      appendLog('portal->engine', buildInitMapEvent(nextScene));
+    }
+
+    startTransition(() => {
+      setSceneData(nextScene);
+      setSelectedUnitId(null);
+      setFocusRequest(null);
+    });
+  }, [appendLog]);
 
   useEffect(() => {
     const handler = (event: MessageEvent<unknown>) => {
@@ -237,6 +245,7 @@ export function SandboxRoot() {
         sceneData={sceneData}
         cameraPosition={viewportPreset?.cameraPosition}
         fallbackCameraTarget={viewportPreset?.cameraTarget}
+        cameraPolicy={viewportPreset?.cameraPolicy}
         selectedUnitId={selectedUnitId}
         focusRequest={focusRequest}
         enableDebugTools

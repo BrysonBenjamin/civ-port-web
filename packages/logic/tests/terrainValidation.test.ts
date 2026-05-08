@@ -16,6 +16,7 @@ import { createHexEdges, isWaterTerrain, type Tile } from "@civ/types";
 import { generateHexMap, generateWorldSnapshot } from "../src/state/initial";
 import { validateImprovementPlacement } from "../src/utils/improvementValidation";
 import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/terrainValidation";
+import { computeWorldBounds, computeWorldBoundsFromMapData } from "../../../apps/engine/src/constants";
 
 const ZERO_YIELDS = {
   matter: 0,
@@ -221,6 +222,71 @@ describe("map buffer expansion", () => {
     expect(buffer[TILE_BUFFER_OFFSETS.edgeMask]).toBe(encodeEdgeMask(tile.edges));
     expect(buffer[TILE_BUFFER_OFFSETS.resourceId]).toBe(RESOURCE_TYPE_IDS.iron);
   });
+
+  it("preserves rectangular worldgen coordinates in row-major order", () => {
+    const makeTile = (hexId: string, q: number, r: number): Tile => ({
+      hex_id: hexId,
+      coord: { q, r },
+      baseTerrain: "grassland",
+      feature: "none",
+      yields: ZERO_YIELDS,
+      ownerId: null,
+      improvement: null,
+      unitIds: [],
+      cityId: null,
+    });
+    const buffer = generateMapBuffer(2, 3, {
+      "0,0": makeTile("0,0", 0, 0),
+      "1,0": makeTile("1,0", 1, 0),
+      "0,1": makeTile("0,1", 0, 1),
+      "1,1": makeTile("1,1", 1, 1),
+      "0,2": makeTile("0,2", 0, 2),
+      "1,2": makeTile("1,2", 1, 2),
+    });
+
+    const expectedCoords = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [0, 2],
+      [1, 2],
+    ] as const;
+
+    expectedCoords.forEach(([q, r], index) => {
+      const offset = index * TILE_BUFFER_STRIDE;
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.q]).toBe(q);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.r]).toBe(r);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.terrainType]).toBe(TERRAIN_TYPE_IDS.grassland);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.elevation]).toBeCloseTo(0.38, 5);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.featureType]).toBe(FEATURE_TYPE_IDS.none);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.visibility]).toBe(2);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.edgeMask]).toBe(0);
+      expect(buffer[offset + TILE_BUFFER_OFFSETS.resourceId]).toBe(0);
+    });
+  });
+});
+
+describe("engine bounds", () => {
+  it("derives world bounds from actual map coordinates instead of the legacy staggered grid", () => {
+    const mapData = {
+      "0,0": { coord: { q: 0, r: 0 } },
+      "1,0": { coord: { q: 1, r: 0 } },
+      "0,1": { coord: { q: 0, r: 1 } },
+      "1,1": { coord: { q: 1, r: 1 } },
+      "0,2": { coord: { q: 0, r: 2 } },
+      "1,2": { coord: { q: 1, r: 2 } },
+    };
+
+    const actualBounds = computeWorldBoundsFromMapData(mapData);
+    const legacyBounds = computeWorldBounds(2, 3);
+
+    expect(actualBounds).not.toBeNull();
+    expect(actualBounds?.mapWidth).toBe(2);
+    expect(actualBounds?.mapHeight).toBe(3);
+    expect(actualBounds?.centerX).not.toBe(legacyBounds.centerX);
+    expect(actualBounds?.centerX).toBeGreaterThan(legacyBounds.centerX);
+  });
 });
 
 describe("initial edge generation", () => {
@@ -240,6 +306,16 @@ describe("initial edge generation", () => {
 
     expect(buildTerrainSignature(first)).toBe(buildTerrainSignature(second));
     expect(buildTerrainSignature(first)).not.toBe(buildTerrainSignature(third));
+  });
+
+  it("preserves deterministic wrapped world generation", () => {
+    const first = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 42, isWrapped: true });
+    const second = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 42, isWrapped: true });
+
+    expect(buildTerrainSignature(first.map)).toBe(buildTerrainSignature(second.map));
+    expect(JSON.stringify(first.spawnRecommendations)).toBe(JSON.stringify(second.spawnRecommendations));
+    expect(first.worldgen.isWrapped).toBe(true);
+    expect(second.worldgen.isWrapped).toBe(true);
   });
 
   it("keeps pangaea cores land-heavy and map edges ocean-biased", () => {
@@ -301,7 +377,9 @@ describe("initial edge generation", () => {
     const map = generateHexMap(width, height, { mapType: "pangaea", seed: 42 });
 
     for (const tile of Object.values(map)) {
-      if (tile.coord.q === width - 1) {
+      const columnIndex = tile.coord.q + Math.floor(tile.coord.r / 2);
+
+      if (columnIndex === width - 1) {
         expect(tile.edges?.E).toBe("flat");
         expect(tile.edges?.NE).toBe("flat");
       }
@@ -314,6 +392,26 @@ describe("initial edge generation", () => {
         expect(tile.edges?.SE).toBe("flat");
       }
     }
+  });
+
+  it("uses a row-shifted axial footprint for non-wrapped maps", () => {
+    const snapshot = generateWorldSnapshot(8, 8, { mapType: "pangaea", seed: 42 });
+
+    expect(snapshot.map["0,0"]).toBeDefined();
+    expect(snapshot.map["-1,2"]).toBeDefined();
+    expect(snapshot.map["-3,7"]).toBeDefined();
+    expect(snapshot.map["4,7"]).toBeDefined();
+    expect(Object.keys(snapshot.map)).toHaveLength(64);
+  });
+
+  it("uses the same rectangular row-shifted footprint for wrapped maps", () => {
+    const snapshot = generateWorldSnapshot(8, 8, { mapType: "continents", seed: 42, isWrapped: true });
+
+    expect(snapshot.map["0,0"]).toBeDefined();
+    expect(snapshot.map["-1,2"]).toBeDefined();
+    expect(snapshot.map["-3,7"]).toBeDefined();
+    expect(snapshot.map["4,7"]).toBeDefined();
+    expect(Object.keys(snapshot.map)).toHaveLength(64);
   });
 
   it("keeps pangaea and continents within healthy land ratios across sampled seeds", () => {
@@ -337,6 +435,52 @@ describe("initial edge generation", () => {
         expect(snapshot.summary.landClusters).toBeGreaterThanOrEqual(2);
       }
     }
+  });
+
+  it("gives a known continents seed a taller north-south primary landmass", () => {
+    const snapshot = generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42 });
+    const visited = new Set<string>();
+    let tallestClusterRatio = 0;
+
+    for (const tile of Object.values(snapshot.map)) {
+      if (visited.has(tile.hex_id) || isWaterTerrain(tile.baseTerrain)) continue;
+
+      const queue = [tile];
+      let minQ = tile.coord.q;
+      let maxQ = tile.coord.q;
+      let minR = tile.coord.r;
+      let maxR = tile.coord.r;
+
+      visited.add(tile.hex_id);
+
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        minQ = Math.min(minQ, current.coord.q);
+        maxQ = Math.max(maxQ, current.coord.q);
+        minR = Math.min(minR, current.coord.r);
+        maxR = Math.max(maxR, current.coord.r);
+
+        for (const [dq, dr] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, -1],
+          [-1, 1],
+        ] as const) {
+          const neighbor = snapshot.map[`${current.coord.q + dq},${current.coord.r + dr}`];
+          if (!neighbor || visited.has(neighbor.hex_id) || isWaterTerrain(neighbor.baseTerrain)) continue;
+          visited.add(neighbor.hex_id);
+          queue.push(neighbor);
+        }
+      }
+
+      const widthSpan = (maxQ - minQ) + 1;
+      const heightSpan = (maxR - minR) + 1;
+      tallestClusterRatio = Math.max(tallestClusterRatio, heightSpan / widthSpan);
+    }
+
+    expect(tallestClusterRatio).toBeGreaterThan(1.1);
   });
 
   it("preserves climate spread and non-degenerate rivers in generated worlds", () => {

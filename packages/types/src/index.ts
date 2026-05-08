@@ -5,6 +5,7 @@ export type MapGenerationType = "pangaea" | "continents";
 export interface WorldgenSettings {
   readonly mapType?: MapGenerationType;
   readonly seed?: number;
+  readonly isWrapped?: boolean;
 }
 export type TerrainFeature =
   | "none"

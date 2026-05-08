@@ -136,6 +136,21 @@ describe("runVisibilitySystem", () => {
     expect(p2.visibility["2,0"]).toBe("visible");
     expect(p2.visibility["0,0"]).toBe("unexplored");
   });
+
+  it("reveals wrapped seam neighbours when east-west wrapping is enabled", () => {
+    const state = makeState({
+      worldgen: {
+        mapType: "pangaea",
+        seed: 42,
+        isWrapped: true,
+      },
+    });
+
+    const next = runVisibilitySystem(state);
+    const p1 = next.players.find((player) => player.player_id === "p1")!;
+
+    expect(p1.visibility["2,0"]).toBe("visible");
+  });
 });
 
 describe("createInitialState", () => {
@@ -189,5 +204,12 @@ describe("createInitialState", () => {
     expect(Object.keys(first.map)).toEqual(Object.keys(second.map));
     expect(JSON.stringify(first.map)).toBe(JSON.stringify(second.map));
     expect(JSON.stringify(first.map)).not.toBe(JSON.stringify(third.map));
+  });
+
+  it("preserves wrapped world settings on generated initial state", () => {
+    const state = createInitialState({ mapType: "continents", seed: 17, isWrapped: true });
+
+    expect(state.worldgen?.isWrapped).toBe(true);
+    expect(state.worldgen?.seed).toBe(17);
   });
 });

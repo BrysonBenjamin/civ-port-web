@@ -98,6 +98,193 @@ export function parseHexKey(key: HexId): HexCoordinate {
   return { q, r };
 }
 
+export interface HexWrapOptions {
+  readonly wrap?: boolean;
+  readonly mapWidth?: number;
+}
+
+function isWrapEnabled(options?: HexWrapOptions): options is Required<HexWrapOptions> {
+  return options?.wrap === true && typeof options.mapWidth === "number" && options.mapWidth > 0;
+}
+
+function getRowQOffset(row: number): number {
+  return Math.floor(row / 2);
+}
+
+function toColumnIndex(coord: HexCoordinate): number {
+  return coord.q + getRowQOffset(coord.r);
+}
+
+export function wrapAxialQ(q: number, mapWidth: number): number {
+  const wrapped = q % mapWidth;
+  return wrapped < 0 ? wrapped + mapWidth : wrapped;
+}
+
+export function wrapHexCoordinate(coord: HexCoordinate, mapWidth: number): HexCoordinate {
+  const wrappedColumn = wrapAxialQ(toColumnIndex(coord), mapWidth);
+  return {
+    q: wrappedColumn - getRowQOffset(coord.r),
+    r: coord.r,
+  };
+}
+
+function cubeDistance(a: HexCoordinate, b: HexCoordinate): number {
+  return (
+    (Math.abs(a.q - b.q) +
+      Math.abs(a.q + a.r - b.q - b.r) +
+      Math.abs(a.r - b.r)) /
+    2
+  );
+}
+
+export function hexDistance(
+  a: HexCoordinate,
+  b: HexCoordinate,
+  options?: HexWrapOptions,
+): number {
+  if (!isWrapEnabled(options)) {
+    return cubeDistance(a, b);
+  }
+
+  const directDistance = cubeDistance(a, b);
+  const leftWrappedDistance = cubeDistance(a, { q: b.q - options.mapWidth, r: b.r });
+  const rightWrappedDistance = cubeDistance(a, { q: b.q + options.mapWidth, r: b.r });
+  return Math.min(directDistance, leftWrappedDistance, rightWrappedDistance);
+}
+
+export function hexNeighbours(coord: HexCoordinate, options?: HexWrapOptions): HexId[] {
+  return Object.values(HEX_DIRECTIONS).map((direction) => {
+    const neighbor = {
+      q: coord.q + direction.q,
+      r: coord.r + direction.r,
+    };
+    const resolvedNeighbor = isWrapEnabled(options)
+      ? wrapHexCoordinate(neighbor, options.mapWidth)
+      : neighbor;
+    return hexKey(resolvedNeighbor);
+  });
+}
+
+export function isAdjacent(
+  a: HexCoordinate,
+  b: HexCoordinate,
+  options?: HexWrapOptions,
+): boolean {
+  return hexDistance(a, b, options) === 1;
+}
+
+export function hexRing(
+  center: HexCoordinate,
+  radius: number,
+  options?: HexWrapOptions,
+): HexId[] {
+  if (radius === 0) return [hexKey(isWrapEnabled(options) ? wrapHexCoordinate(center, options.mapWidth) : center)];
+
+  const results: HexId[] = [];
+  let current: HexCoordinate = {
+    q: center.q + HEX_DIRECTIONS.NE.q * radius,
+    r: center.r + HEX_DIRECTIONS.NE.r * radius,
+  };
+
+  for (const direction of Object.values(HEX_DIRECTIONS)) {
+    for (let step = 0; step < radius; step++) {
+      const resolvedCurrent = isWrapEnabled(options)
+        ? wrapHexCoordinate(current, options.mapWidth)
+        : current;
+      results.push(hexKey(resolvedCurrent));
+      current = {
+        q: current.q + direction.q,
+        r: current.r + direction.r,
+      };
+    }
+  }
+
+  return Array.from(new Set(results));
+}
+
+export function hexArea(
+  center: HexCoordinate,
+  radius: number,
+  options?: HexWrapOptions,
+): HexId[] {
+  const results = new Set<HexId>();
+
+  for (let q = -radius; q <= radius; q++) {
+    for (
+      let r = Math.max(-radius, -q - radius);
+      r <= Math.min(radius, -q + radius);
+      r++
+    ) {
+      const coord = { q: center.q + q, r: center.r + r };
+      const resolvedCoord = isWrapEnabled(options)
+        ? wrapHexCoordinate(coord, options.mapWidth)
+        : coord;
+      results.add(hexKey(resolvedCoord));
+    }
+  }
+
+  return Array.from(results);
+}
+
+export function hexPath(
+  start: HexId,
+  end: HexId,
+  costFn: (hexId: HexId) => number,
+  options?: HexWrapOptions,
+): HexId[] {
+  if (start === end) return [start];
+
+  const frontier: Array<{ readonly hexId: HexId; readonly cost: number }> = [
+    { hexId: start, cost: 0 },
+  ];
+  const cameFrom: Record<HexId, HexId | null> = { [start]: null };
+  const bestCost: Record<HexId, number> = { [start]: 0 };
+
+  while (frontier.length > 0) {
+    frontier.sort((a, b) => (
+      a.cost === b.cost
+        ? a.hexId.localeCompare(b.hexId)
+        : a.cost - b.cost
+    ));
+
+    const current = frontier.shift()!;
+    if (current.hexId === end) break;
+
+    const neighbours = hexNeighbours(parseHexKey(current.hexId), options);
+    for (const neighbour of neighbours) {
+      const stepCost = costFn(neighbour);
+      if (!Number.isFinite(stepCost) || stepCost <= 0) continue;
+
+      const nextCost = current.cost + stepCost;
+      const knownCost = bestCost[neighbour];
+      if (knownCost !== undefined && knownCost <= nextCost) continue;
+
+      bestCost[neighbour] = nextCost;
+      cameFrom[neighbour] = current.hexId;
+      frontier.push({ hexId: neighbour, cost: nextCost });
+    }
+  }
+
+  if (!(end in cameFrom)) return [];
+
+  const reversedPath: HexId[] = [];
+  let cursor: HexId | null = end;
+
+  while (cursor !== null) {
+    reversedPath.push(cursor);
+    cursor = cameFrom[cursor] ?? null;
+  }
+
+  return reversedPath.reverse();
+}
+
+export function getWrappedWorldBandOffset(
+  mapWidth: number,
+  size: number,
+): [number, number] {
+  return axialToWorld(mapWidth, 0, size);
+}
+
 export function axialRound(q: number, r: number): HexCoordinate {
   const s = -q - r;
   let rq = Math.round(q);

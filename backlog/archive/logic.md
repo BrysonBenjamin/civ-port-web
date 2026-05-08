@@ -11,3 +11,4 @@ This file is maintained by the backlog conversion routine — do not edit manual
 - [NORMAL] **Religion system stub** → `T-L014` (2026-05-03)
 - [NORMAL] **Era progression tracker** → `T-L015` (2026-05-03)
 - [LOW] **HexPath BFS utility** → `T-L016` (2026-05-03)
+- [HIGH] **Wrapped World Hex Math And Pathfinding** → `T-L114` (2026-05-07)

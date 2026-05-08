@@ -26,9 +26,12 @@ export const AttackAction: GameAction<AttackCommand> = {
     if (attacker.owner_id === target.owner_id)
       return { valid: false, reason: `Cannot attack own unit.` };
 
+    const wrapOptions = state.worldgen?.isWrapped
+      ? { wrap: true as const, mapWidth: state.mapSize.width }
+      : undefined;
     const attackerCoord = HexMath.parseHexKey(attacker.position);
     const targetCoord = HexMath.parseHexKey(target.position);
-    const dist = HexMath.hexDistance(attackerCoord, targetCoord);
+    const dist = HexMath.hexDistance(attackerCoord, targetCoord, wrapOptions);
     const isRanged = attacker.tags.includes("ranged_attack");
     const maxRange = isRanged ? 2 : 1;
 

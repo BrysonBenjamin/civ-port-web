@@ -59,7 +59,10 @@ export function resolveDistrictYield(
   if (!rules || rules.length === 0) return {};
 
   const districtCoord = HexMath.parseHexKey(district.hex_id);
-  const neighbourIds = HexMath.hexNeighbours(districtCoord);
+  const wrapOptions = state.worldgen?.isWrapped
+    ? { wrap: true as const, mapWidth: state.mapSize.width }
+    : undefined;
+  const neighbourIds = HexMath.hexNeighbours(districtCoord, wrapOptions);
 
   const result: Record<string, number> = {};
 

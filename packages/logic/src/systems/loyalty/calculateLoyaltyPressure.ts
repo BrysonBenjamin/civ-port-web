@@ -56,13 +56,16 @@ export function calculateLoyaltyPressure(
   state:      GameState,
 ): LoyaltyPressureResult {
   const targetCoord = parseHexKey(targetCity.position);
+  const wrapOptions = state.worldgen?.isWrapped
+    ? { wrap: true as const, mapWidth: state.mapSize.width }
+    : undefined;
 
   let domesticPressure = 0;
   let foreignPressure  = 0;
 
   for (const sourceCity of state.cities) {
     const sourceCoord = parseHexKey(sourceCity.position);
-    const distance    = hexDistance(targetCoord, sourceCoord);
+    const distance    = hexDistance(targetCoord, sourceCoord, wrapOptions);
 
     if (distance > LOYALTY_INFLUENCE_RADIUS) continue;
 

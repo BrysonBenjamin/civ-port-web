@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import { useGameStore } from "@/store/useGameStore";
+import type { MapGenerationType, WorldgenSettings } from "@civ/logic";
 import {
   computeCultureYield,
   computeScienceYield,
@@ -10,6 +12,132 @@ import {
 
 export interface HUDProps {
   readonly engineConnected: boolean;
+}
+
+function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set("mapType", nextWorldgen.mapType);
+  params.set("seed", String(nextWorldgen.seed));
+
+  if (nextWorldgen.isWrapped) {
+    params.set("wrapped", "1");
+  } else {
+    params.delete("wrapped");
+  }
+
+  const query = params.toString();
+  window.history.replaceState(
+    {},
+    "",
+    query ? `${window.location.pathname}?${query}` : window.location.pathname,
+  );
+}
+
+function WorldSeedCard({
+  worldgen,
+  resetGame,
+}: {
+  worldgen: Required<WorldgenSettings>;
+  resetGame: (settings?: WorldgenSettings) => void;
+}) {
+  const [draftMapType, setDraftMapType] = useState<MapGenerationType>(worldgen.mapType);
+  const [draftSeed, setDraftSeed] = useState(String(worldgen.seed));
+  const [draftWrapped, setDraftWrapped] = useState(worldgen.isWrapped);
+
+  useEffect(() => {
+    setDraftMapType(worldgen.mapType);
+    setDraftSeed(String(worldgen.seed));
+    setDraftWrapped(worldgen.isWrapped);
+  }, [worldgen.isWrapped, worldgen.mapType, worldgen.seed]);
+
+  const parsedSeed = Number(draftSeed);
+  const isSeedValid = Number.isInteger(parsedSeed) && Number.isFinite(parsedSeed) && parsedSeed > 0;
+  const nextWorldgen = useMemo<Required<WorldgenSettings> | null>(() => {
+    if (!isSeedValid) return null;
+
+    return {
+      mapType: draftMapType,
+      seed: parsedSeed,
+      isWrapped: draftWrapped,
+    };
+  }, [draftMapType, draftSeed, draftWrapped, isSeedValid, parsedSeed]);
+  const isDirty = nextWorldgen !== null && (
+    nextWorldgen.mapType !== worldgen.mapType
+    || nextWorldgen.seed !== worldgen.seed
+    || nextWorldgen.isWrapped !== worldgen.isWrapped
+  );
+
+  return (
+    <section className="pointer-events-auto rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-[0.3em] text-slate-400">
+            World Seed
+          </p>
+          <h2 className="mt-2 text-xl font-semibold text-white">
+            Wrapped World
+          </h2>
+        </div>
+        <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
+          {worldgen.isWrapped ? "Wrap On" : "Wrap Off"}
+        </p>
+      </div>
+
+      <div className="mt-4 grid gap-3">
+        <label className="grid gap-2 text-sm text-slate-300">
+          <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Map Type</span>
+          <select
+            value={draftMapType}
+            onChange={(event) => setDraftMapType(event.target.value as MapGenerationType)}
+            className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/45"
+          >
+            <option value="pangaea">Pangaea</option>
+            <option value="continents">Continents</option>
+          </select>
+        </label>
+
+        <label className="grid gap-2 text-sm text-slate-300">
+          <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Seed</span>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={draftSeed}
+            onChange={(event) => setDraftSeed(event.target.value)}
+            className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-slate-100 outline-none transition focus:border-sky-300/45"
+          />
+        </label>
+
+        <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
+          <span>Wrap East-West</span>
+          <input
+            type="checkbox"
+            checked={draftWrapped}
+            onChange={(event) => setDraftWrapped(event.target.checked)}
+            className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
+          />
+        </label>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-400">
+          {isSeedValid ? "Apply to regenerate the current world." : "Seed must be a positive integer."}
+        </p>
+        <button
+          type="button"
+          disabled={!nextWorldgen || !isDirty}
+          onClick={() => {
+            if (!nextWorldgen) return;
+            resetGame(nextWorldgen);
+            replaceWorldgenSearch(nextWorldgen);
+          }}
+          className="rounded-2xl bg-sky-300 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-300"
+        >
+          Apply World
+        </button>
+      </div>
+    </section>
+  );
 }
 
 export function HUD({ engineConnected }: HUDProps) {
@@ -56,7 +184,7 @@ export function HUD({ engineConnected }: HUDProps) {
                 {activePlayer.name} is leading the current round.
               </p>
               <p className="mt-2 text-xs uppercase tracking-[0.24em] text-slate-400">
-                {worldgen.mapType} · seed {worldgen.seed}
+                {worldgen.mapType} · seed {worldgen.seed} · {worldgen.isWrapped ? "wrap on" : "wrap off"}
               </p>
             </div>
 
@@ -174,37 +302,41 @@ export function HUD({ engineConnected }: HUDProps) {
           </div>
         </section>
 
-        <section className="pointer-events-auto rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
-          <p className="text-xs uppercase tracking-[0.3em] text-slate-400">
-            Command Actions
-          </p>
-          <div className="mt-4 grid gap-3">
-            <button
-              type="button"
-              onClick={() => dispatch({ type: "END_TURN" })}
-              className="rounded-2xl bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
-            >
-              End Turn
-            </button>
-            <button
-              type="button"
-              onClick={() => resetGame()}
-              className="rounded-2xl border border-white/12 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.08]"
-            >
-              Reset Scenario
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                selectUnit(null);
-                selectHex(null);
-              }}
-              className="rounded-2xl border border-white/12 bg-transparent px-4 py-3 text-sm font-semibold text-slate-300 transition hover:border-white/25 hover:text-white"
-            >
-              Clear Selection
-            </button>
-          </div>
-        </section>
+        <div className="grid gap-4">
+          <WorldSeedCard worldgen={worldgen} resetGame={resetGame} />
+
+          <section className="pointer-events-auto rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+            <p className="text-xs uppercase tracking-[0.3em] text-slate-400">
+              Command Actions
+            </p>
+            <div className="mt-4 grid gap-3">
+              <button
+                type="button"
+                onClick={() => dispatch({ type: "END_TURN" })}
+                className="rounded-2xl bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-white"
+              >
+                End Turn
+              </button>
+              <button
+                type="button"
+                onClick={() => resetGame(worldgen)}
+                className="rounded-2xl border border-white/12 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.08]"
+              >
+                Reset Scenario
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  selectUnit(null);
+                  selectHex(null);
+                }}
+                className="rounded-2xl border border-white/12 bg-transparent px-4 py-3 text-sm font-semibold text-slate-300 transition hover:border-white/25 hover:text-white"
+              >
+                Clear Selection
+              </button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

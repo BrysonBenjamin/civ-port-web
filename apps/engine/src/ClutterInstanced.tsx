@@ -4,6 +4,11 @@ import { HexConstants } from './constants';
 import { axialToWorld } from '@civ/math';
 import { AssetManifest, type TerrainPalettePreset } from '@civ/assets';
 import type { TerrainFeature } from '@civ/types';
+import {
+  applyWrappedWorldOffset,
+  type WorldCurvatureSettings,
+  type WrappedWorldBand,
+} from './terrain/wrappedWorld';
 import FeatureAssetInstanced, {
   type FeatureInstanceTransform,
   type FeatureMaterialRule,
@@ -21,6 +26,8 @@ interface ClutterInstancedProps {
   // Provided by App.tsx once the heightmap compute pass completes.
   heightSampler?: (worldX: number, worldZ: number) => number;
   terrainPalette: TerrainPalettePreset;
+  wrapBand?: WrappedWorldBand;
+  curvature?: WorldCurvatureSettings | null;
 }
 
 interface MapTile {
@@ -84,6 +91,8 @@ function makeFeatureInstance(
 
 function buildFeatureBatches(
   mapData: Record<string, MapTile>,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
   heightSampler?: (worldX: number, worldZ: number) => number,
 ): FeatureBatches {
   const batches: FeatureBatches = {
@@ -116,7 +125,8 @@ function buildFeatureBatches(
         const tz = cz + Math.sin(angle) * radius;
         const ty = heightSampler ? heightSampler(tx, tz) : groundY;
 
-        batches.woods[visibilityBucket].push(makeFeatureInstance(tx, ty, tz, rotation, scale));
+        const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
+        batches.woods[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
       }
       continue;
     }
@@ -132,7 +142,8 @@ function buildFeatureBatches(
         const tz = cz + Math.sin(angle) * radius;
         const ty = heightSampler ? heightSampler(tx, tz) : groundY;
 
-        batches.rainforest[visibilityBucket].push(makeFeatureInstance(tx, ty, tz, rotation, scale));
+        const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
+        batches.rainforest[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
       }
       continue;
     }
@@ -144,35 +155,40 @@ function buildFeatureBatches(
     ) {
       const rotation = seededRand(seedBase * 43) * Math.PI * 2;
       const scale = 0.94 + seededRand(seedBase * 47) * 0.16;
-      batches.mountains[visibilityBucket].push(makeFeatureInstance(cx, groundY, cz, rotation, scale));
+      const position = applyWrappedWorldOffset(new THREE.Vector3(cx, groundY, cz), wrapBand, curvature);
+      batches.mountains[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
       continue;
     }
 
     if (tile.feature === 'marsh') {
       const rotation = seededRand(seedBase * 53) * Math.PI * 2;
       const scale = 0.92 + seededRand(seedBase * 59) * 0.16;
-      batches.marsh[visibilityBucket].push(
-        makeFeatureInstance(cx, groundY + 0.035, cz, rotation, scale),
-      );
+      const position = applyWrappedWorldOffset(new THREE.Vector3(cx, groundY + 0.035, cz), wrapBand, curvature);
+      batches.marsh[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
       continue;
     }
 
     if (tile.feature === 'oasis') {
       const rotation = seededRand(seedBase * 61) * Math.PI * 2;
       const scale = 1.04 + seededRand(seedBase * 67) * 0.18;
-      batches.oasis[visibilityBucket].push(
-        makeFeatureInstance(cx, groundY + 0.05, cz, rotation, scale),
-      );
+      const position = applyWrappedWorldOffset(new THREE.Vector3(cx, groundY + 0.05, cz), wrapBand, curvature);
+      batches.oasis[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
     }
   }
 
   return batches;
 }
 
-export default function ClutterInstanced({ mapData, heightSampler, terrainPalette }: ClutterInstancedProps) {
+export default function ClutterInstanced({
+  mapData,
+  heightSampler,
+  terrainPalette,
+  wrapBand = { key: 'center', x: 0, z: 0 },
+  curvature,
+}: ClutterInstancedProps) {
   const featureBatches = useMemo(
-    () => buildFeatureBatches(mapData, heightSampler),
-    [mapData, heightSampler],
+    () => buildFeatureBatches(mapData, wrapBand, curvature, heightSampler),
+    [curvature, mapData, heightSampler, wrapBand],
   );
 
   const woodsMaterialRules = useMemo<FeatureMaterialRule[]>(

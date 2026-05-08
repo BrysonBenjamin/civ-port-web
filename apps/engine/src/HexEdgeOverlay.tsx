@@ -13,10 +13,17 @@ import type { EngineTileSnapshot } from '@civ/protocol';
 import { createHexEdges, type OwnedHexEdge } from '@civ/types';
 import type { EngineEdgeOverlayConfig } from './environments/shared/types';
 import { HexConstants } from './constants';
+import {
+  applyWrappedWorldOffset,
+  type WorldCurvatureSettings,
+  type WrappedWorldBand,
+} from './terrain/wrappedWorld';
 
 interface HexEdgeOverlayProps {
   mapData: Record<string, EngineTileSnapshot>;
   edgeOverlay?: EngineEdgeOverlayConfig;
+  wrapBand?: WrappedWorldBand;
+  curvature?: WorldCurvatureSettings | null;
 }
 
 interface EdgeStripInstance {
@@ -101,6 +108,8 @@ function buildEdgeStrip(
     readonly [number, number],
     readonly [number, number],
   ],
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
   const style = resolveEdgeStyle(edgeType, tile.visibility);
   if (!style) return null;
@@ -114,10 +123,10 @@ function buildEdgeStrip(
   return {
     key,
     geometry: buildStripGeometry([
-      [outerStart[0], stripY, outerStart[1]],
-      [outerEnd[0], stripY, outerEnd[1]],
-      [innerEnd[0], stripY, innerEnd[1]],
-      [innerStart[0], stripY, innerStart[1]],
+      applyWrappedWorldOffset(new THREE.Vector3(outerStart[0], stripY, outerStart[1]), wrapBand, curvature).toArray() as [number, number, number],
+      applyWrappedWorldOffset(new THREE.Vector3(outerEnd[0], stripY, outerEnd[1]), wrapBand, curvature).toArray() as [number, number, number],
+      applyWrappedWorldOffset(new THREE.Vector3(innerEnd[0], stripY, innerEnd[1]), wrapBand, curvature).toArray() as [number, number, number],
+      applyWrappedWorldOffset(new THREE.Vector3(innerStart[0], stripY, innerStart[1]), wrapBand, curvature).toArray() as [number, number, number],
     ]),
     outerStart,
     outerEnd,
@@ -166,6 +175,8 @@ function buildOwnedEdgeStrip(
   hexId: string,
   tile: EngineTileSnapshot,
   edge: OwnedHexEdge,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
   const edgeType = createHexEdges(tile.edges)[edge];
   if (edgeType === 'flat') return null;
@@ -176,13 +187,15 @@ function buildOwnedEdgeStrip(
     HexConstants.SIZE,
     resolveEdgeStyle(edgeType, tile.visibility)?.depth ?? 0,
   );
-  return buildEdgeStrip(`${hexId}:${edge}:${edgeType}`, tile, edgeType, stripPoints);
+  return buildEdgeStrip(`${hexId}:${edge}:${edgeType}`, tile, edgeType, stripPoints, wrapBand, curvature);
 }
 
 function buildVisibleSideStrip(
   centerTile: EngineTileSnapshot,
   mapData: Record<string, EngineTileSnapshot>,
   side: VisibleHexSide,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
   const resolution = resolveVisibleHexBorderOwner(centerTile.coord, side);
   const ownerTile = mapData[`${resolution.owner.q},${resolution.owner.r}`];
@@ -202,10 +215,17 @@ function buildVisibleSideStrip(
     centerTile,
     edgeType,
     stripPoints,
+    wrapBand,
+    curvature,
   );
 }
 
-export default function HexEdgeOverlay({ mapData, edgeOverlay }: HexEdgeOverlayProps) {
+export default function HexEdgeOverlay({
+  mapData,
+  edgeOverlay,
+  wrapBand = { key: 'center', x: 0, z: 0 },
+  curvature,
+}: HexEdgeOverlayProps) {
   const { edgeStrips, cornerMarkers } = useMemo(() => {
     const strips: EdgeStripInstance[] = edgeOverlay?.focusHexId
       ? (() => {
@@ -213,7 +233,7 @@ export default function HexEdgeOverlay({ mapData, edgeOverlay }: HexEdgeOverlayP
         if (!centerTile) return [];
 
         return VISIBLE_HEX_SIDES
-          .map((side) => buildVisibleSideStrip(centerTile, mapData, side))
+          .map((side) => buildVisibleSideStrip(centerTile, mapData, side, wrapBand, curvature))
           .filter((strip): strip is EdgeStripInstance => strip !== null);
       })()
       : (() => {
@@ -221,7 +241,7 @@ export default function HexEdgeOverlay({ mapData, edgeOverlay }: HexEdgeOverlayP
 
         Object.entries(mapData).forEach(([hexId, tile]) => {
           (['NE', 'E', 'SE'] as const).forEach((edge) => {
-            const strip = buildOwnedEdgeStrip(hexId, tile, edge);
+            const strip = buildOwnedEdgeStrip(hexId, tile, edge, wrapBand, curvature);
             if (strip) {
               nextStrips.push(strip);
             }
@@ -259,7 +279,11 @@ export default function HexEdgeOverlay({ mapData, edgeOverlay }: HexEdgeOverlayP
 
         return HEX_CORNER_RING.map(([localX, localZ], index) => ({
           key: `primary-corner:${primaryTile.hex_id}:${index}`,
-          position: [centerX + localX, markerY, centerZ + localZ],
+          position: applyWrappedWorldOffset(
+            new THREE.Vector3(centerX + localX, markerY, centerZ + localZ),
+            wrapBand,
+            curvature,
+          ).toArray() as [number, number, number],
           radius: CORNER_MARKER_RADIUS,
         }));
       })()
@@ -269,7 +293,7 @@ export default function HexEdgeOverlay({ mapData, edgeOverlay }: HexEdgeOverlayP
       edgeStrips: strips,
       cornerMarkers: nextCornerMarkers,
     };
-  }, [mapData, edgeOverlay]);
+  }, [curvature, edgeOverlay, mapData, wrapBand]);
 
   return (
     <group>

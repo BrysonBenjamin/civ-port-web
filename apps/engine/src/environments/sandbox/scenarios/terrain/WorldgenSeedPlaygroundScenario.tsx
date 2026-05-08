@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useControls } from 'leva';
+import { folder, useControls } from 'leva';
 import { generateWorldSnapshot } from '@civ/logic';
 import { axialToWorld } from '@civ/math';
 import type { EngineToPortalMessage } from '@civ/protocol';
@@ -50,6 +50,8 @@ const panelStyle = {
   lineHeight: 1.45,
   pointerEvents: 'none',
 } as const;
+
+const STANDARD_CAMERA_YAW_DEGREES = -30;
 
 function formatRatio(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -167,13 +169,35 @@ function buildViewportPreset(sceneData: EngineSceneData) {
   if (!bounds) return null;
 
   const radius = Math.max(bounds.worldWidth, bounds.worldHeight);
+  const cameraTarget = [bounds.centerX, 0.15, bounds.centerZ] as [number, number, number];
+  const verticalOffset = Math.max(24, radius * 0.72);
+  const depthOffset = Math.max(20, radius * 0.66);
+  const yawRadians = STANDARD_CAMERA_YAW_DEGREES * (Math.PI / 180);
+  const rotatedOffsetX = Math.sin(yawRadians) * depthOffset;
+  const rotatedOffsetZ = Math.cos(yawRadians) * depthOffset;
+  const cameraPosition = [
+    bounds.centerX + rotatedOffsetX,
+    verticalOffset,
+    bounds.centerZ + rotatedOffsetZ,
+  ] as [number, number, number];
+
   return {
-    cameraPosition: [
-      bounds.centerX,
-      Math.max(24, radius * 0.72),
-      bounds.centerZ + Math.max(20, radius * 0.66),
-    ] as [number, number, number],
-    cameraTarget: [bounds.centerX, 0.15, bounds.centerZ] as [number, number, number],
+    cameraPosition,
+    cameraTarget,
+    cameraPolicy: {
+      mode: 'standardizedWrapped',
+      horizontalSpeed: Math.max(14, radius * 0.18),
+      verticalSpeed: Math.max(12, radius * 0.15),
+      verticalClampMargin: Math.max(3.5, radius * 0.08),
+      fixedOffset: [
+        cameraPosition[0] - cameraTarget[0],
+        cameraPosition[1] - cameraTarget[1],
+        cameraPosition[2] - cameraTarget[2],
+      ],
+      wrapEastWest: sceneData.worldgen?.isWrapped ?? false,
+      maxDistanceFactor: 1.65,
+      followDamping: 9,
+    },
   };
 }
 
@@ -188,44 +212,66 @@ function summarizeOwnedEdges(tile: Tile | null): string {
 
 export function WorldgenSeedPlaygroundScenario() {
   const controls = useControls('Worldgen Playground', {
-    mapType: {
-      value: MAP_TYPE_OPTIONS.Pangaea,
-      options: MAP_TYPE_OPTIONS,
-      label: 'map type',
-    },
-    seed: {
-      value: 42,
-      step: 1,
-      min: 1,
-      max: 999999,
-      label: 'seed',
-    },
-    mapSize: {
-      value: 28,
-      step: 4,
-      min: 16,
-      max: 48,
-      label: 'map size',
-    },
-    layer: {
-      value: LAYER_OPTIONS.Terrain,
-      options: LAYER_OPTIONS,
-      label: 'layer',
-    },
-    showCornerMarkers: {
-      value: true,
-      label: 'corners',
-    },
+    'World Seed': folder({
+      mapType: {
+        value: MAP_TYPE_OPTIONS.Pangaea,
+        options: MAP_TYPE_OPTIONS,
+        label: 'map type',
+      },
+      seed: {
+        value: 42,
+        step: 1,
+        min: 1,
+        max: 999999,
+        label: 'seed',
+      },
+      mapSize: {
+        value: 48,
+        step: 4,
+        min: 16,
+        max: 80,
+        label: 'map size',
+      },
+      layer: {
+        value: LAYER_OPTIONS.Terrain,
+        options: LAYER_OPTIONS,
+        label: 'layer',
+      },
+    }),
+    'Wrapped World': folder({
+      isWrapped: {
+        value: false,
+        label: 'wrap east-west',
+      },
+      showCornerMarkers: {
+        value: true,
+        label: 'corners',
+      },
+      curvedHorizon: {
+        value: false,
+        label: 'curved horizon',
+      },
+      curvatureFactor: {
+        value: 0.0015,
+        min: 0.0001,
+        max: 0.01,
+        step: 0.0001,
+        label: 'curvature',
+      },
+    }),
   });
 
   const mapType = controls.mapType as MapGenerationType;
   const seed = controls.seed as number;
   const mapSize = controls.mapSize as number;
   const layer = controls.layer as PlaygroundLayer;
+  const isWrapped = controls.isWrapped as boolean;
   const showCornerMarkers = controls.showCornerMarkers as boolean;
+  const curvedHorizon = controls.curvedHorizon as boolean;
+  const curvatureFactor = controls.curvatureFactor as number;
   const snapshot = useMemo(
-    () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed }),
-    [mapSize, mapType, seed],
+    () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed, isWrapped }),
+    [isWrapped, mapSize, mapType, seed],
   );
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
@@ -260,6 +306,10 @@ export function WorldgenSeedPlaygroundScenario() {
       mapData,
       units: [],
       worldgen: snapshot.worldgen,
+      wrappedWorld: {
+        curvatureEnabled: curvedHorizon,
+        curvatureFactor,
+      },
       edgeOverlay: focusHexId
         ? {
           focusHexId,
@@ -267,7 +317,7 @@ export function WorldgenSeedPlaygroundScenario() {
         }
         : undefined,
     };
-  }, [focusHexId, layer, showCornerMarkers, snapshot]);
+  }, [curvatureFactor, curvedHorizon, focusHexId, layer, showCornerMarkers, snapshot]);
   const viewportPreset = useMemo(() => buildViewportPreset(sceneData), [sceneData]);
   const focusedTile = focusHexId ? snapshot.map[focusHexId] ?? null : null;
   const focusedDebug = focusHexId ? snapshot.debug[focusHexId] ?? null : null;
@@ -284,6 +334,10 @@ export function WorldgenSeedPlaygroundScenario() {
         <div style={{ marginBottom: 8, fontWeight: 700 }}>Seed Playground</div>
         <div>{snapshot.worldgen.mapType} · seed {snapshot.worldgen.seed} · {snapshot.width}x{snapshot.height}</div>
         <div>layer: {layer}</div>
+        <div style={{ marginTop: 8, fontWeight: 700 }}>Wrapped World</div>
+        <div>wrap: {snapshot.worldgen.isWrapped ? 'on' : 'off'} · seam: east-west</div>
+        <div>curvature: {curvedHorizon ? 'on' : 'off'}{curvedHorizon ? ` · factor ${formatFloat(curvatureFactor)}` : ''}</div>
+        <div>camera: standardized · arrows move · wheel zoom</div>
         <div>land {formatRatio(snapshot.summary.landRatio)} · clusters {snapshot.summary.landClusters}</div>
         <div>center land {formatRatio(snapshot.summary.centerLandRatio)} · edge water {formatRatio(snapshot.summary.edgeWaterRatio)}</div>
         <div>rivers {snapshot.summary.riverEdges} · cliffs {snapshot.summary.cliffEdges}</div>

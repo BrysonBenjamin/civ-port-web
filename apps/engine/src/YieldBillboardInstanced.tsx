@@ -5,6 +5,11 @@ import * as THREE from 'three';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import type { YieldModifier } from '@civ/types';
 import { getTileWorldAnchor } from './terrain/tilePlacement';
+import {
+  applyWrappedWorldOffset,
+  type WorldCurvatureSettings,
+  type WrappedWorldBand,
+} from './terrain/wrappedWorld';
 
 const BILLBOARD_SIZE: [number, number] = [0.42, 0.26];
 
@@ -30,6 +35,8 @@ interface BillboardBatch {
 interface YieldBillboardInstancedProps {
   readonly mapData: Record<string, EngineTileSnapshot>;
   readonly visible: boolean;
+  readonly wrapBand?: WrappedWorldBand;
+  readonly curvature?: WorldCurvatureSettings | null;
 }
 
 interface BillboardBatchMeshProps {
@@ -68,7 +75,11 @@ function createBillboardTexture(label: string, amount: number, color: string): C
   return texture;
 }
 
-function buildBillboardBatches(mapData: Record<string, EngineTileSnapshot>): BillboardBatch[] {
+function buildBillboardBatches(
+  mapData: Record<string, EngineTileSnapshot>,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
+): BillboardBatch[] {
   const grouped = new Map<string, BillboardBatch>();
 
   for (const tile of Object.values(mapData)) {
@@ -84,11 +95,12 @@ function buildBillboardBatches(mapData: Record<string, EngineTileSnapshot>): Bil
       const textureKey = `${yieldKey}:${amount}`;
       const batchKey = `${yieldKey}:${amount}`;
       const horizontalOffset = (index - (activeYields.length - 1) / 2) * spread;
-      const position = new THREE.Vector3(
+      const localPosition = new THREE.Vector3(
         anchor.x + horizontalOffset,
         anchor.y + index * 0.18,
         anchor.z,
       );
+      const position = applyWrappedWorldOffset(localPosition, wrapBand, curvature);
 
       const existing = grouped.get(batchKey);
       if (existing) {
@@ -150,8 +162,13 @@ function BillboardBatchMesh({ texture, instances }: BillboardBatchMeshProps) {
 export default function YieldBillboardInstanced({
   mapData,
   visible,
+  wrapBand = { key: 'center', x: 0, z: 0 },
+  curvature,
 }: YieldBillboardInstancedProps) {
-  const batches = useMemo(() => buildBillboardBatches(mapData), [mapData]);
+  const batches = useMemo(
+    () => buildBillboardBatches(mapData, wrapBand, curvature),
+    [curvature, mapData, wrapBand],
+  );
   const textures = useMemo(() => {
     const result = new Map<string, THREE.Texture>();
 
