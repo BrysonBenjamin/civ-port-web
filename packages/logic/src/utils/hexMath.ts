@@ -36,6 +36,36 @@ export function parseHexKey(key: HexId): HexCoordinate {
   return { q, r };
 }
 
+export interface HexWrapOptions {
+  readonly wrap?: boolean;
+  readonly mapWidth?: number;
+}
+
+function isWrapEnabled(options?: HexWrapOptions): options is Required<HexWrapOptions> {
+  return options?.wrap === true && typeof options.mapWidth === "number" && options.mapWidth > 0;
+}
+
+function getRowQOffset(row: number): number {
+  return Math.floor(row / 2);
+}
+
+function toColumnIndex(coord: HexCoordinate): number {
+  return coord.q + getRowQOffset(coord.r);
+}
+
+export function wrapAxialQ(q: number, mapWidth: number): number {
+  const wrapped = q % mapWidth;
+  return wrapped < 0 ? wrapped + mapWidth : wrapped;
+}
+
+export function wrapHexCoordinate(coord: HexCoordinate, mapWidth: number): HexCoordinate {
+  const wrappedColumn = wrapAxialQ(toColumnIndex(coord), mapWidth);
+  return {
+    q: wrappedColumn - getRowQOffset(coord.r),
+    r: coord.r,
+  };
+}
+
 // ─── Direction & Neighbours ──────────────────────────────────────────────────
 
 /** The six axial-direction offsets. */
@@ -49,21 +79,25 @@ export const HEX_DIRECTIONS: readonly HexCoordinate[] = [
 ];
 
 /** Return the six neighbour HexIds of a coordinate. */
-export function hexNeighbours(coord: HexCoordinate): HexId[] {
-  return HEX_DIRECTIONS.map((d) =>
-    hexKey({ q: coord.q + d.q, r: coord.r + d.r })
-  );
+export function hexNeighbours(coord: HexCoordinate, options?: HexWrapOptions): HexId[] {
+  return HEX_DIRECTIONS.map((d) => {
+    const neighbour = { q: coord.q + d.q, r: coord.r + d.r };
+    const resolvedNeighbour = isWrapEnabled(options)
+      ? wrapHexCoordinate(neighbour, options.mapWidth)
+      : neighbour;
+    return hexKey(resolvedNeighbour);
+  });
 }
 
 /** Check if two hex coordinates are adjacent (distance === 1). */
-export function isAdjacent(a: HexCoordinate, b: HexCoordinate): boolean {
-  return hexDistance(a, b) === 1;
+export function isAdjacent(a: HexCoordinate, b: HexCoordinate, options?: HexWrapOptions): boolean {
+  return hexDistance(a, b, options) === 1;
 }
 
 // ─── Distance ────────────────────────────────────────────────────────────────
 
 /** Manhattan (cube) distance between two axial hexes. */
-export function hexDistance(a: HexCoordinate, b: HexCoordinate): number {
+function cubeDistance(a: HexCoordinate, b: HexCoordinate): number {
   return (
     (Math.abs(a.q - b.q) +
       Math.abs(a.q + a.r - b.q - b.r) +
@@ -72,11 +106,25 @@ export function hexDistance(a: HexCoordinate, b: HexCoordinate): number {
   );
 }
 
+/** Manhattan (cube) distance between two axial hexes. */
+export function hexDistance(a: HexCoordinate, b: HexCoordinate, options?: HexWrapOptions): number {
+  if (!isWrapEnabled(options)) {
+    return cubeDistance(a, b);
+  }
+
+  const directDistance = cubeDistance(a, b);
+  const leftWrappedDistance = cubeDistance(a, { q: b.q - options.mapWidth, r: b.r });
+  const rightWrappedDistance = cubeDistance(a, { q: b.q + options.mapWidth, r: b.r });
+  return Math.min(directDistance, leftWrappedDistance, rightWrappedDistance);
+}
+
 // ─── Rings & Areas ───────────────────────────────────────────────────────────
 
 /** Return all HexIds at exactly `radius` distance from `center`. */
-export function hexRing(center: HexCoordinate, radius: number): HexId[] {
-  if (radius === 0) return [hexKey(center)];
+export function hexRing(center: HexCoordinate, radius: number, options?: HexWrapOptions): HexId[] {
+  if (radius === 0) {
+    return [hexKey(isWrapEnabled(options) ? wrapHexCoordinate(center, options.mapWidth) : center)];
+  }
 
   const results: HexId[] = [];
   // Start at direction 4 (q: +1, r: -1) scaled by radius
@@ -87,29 +135,36 @@ export function hexRing(center: HexCoordinate, radius: number): HexId[] {
 
   for (let i = 0; i < 6; i++) {
     for (let j = 0; j < radius; j++) {
-      results.push(hexKey(current));
+      const resolvedCurrent = isWrapEnabled(options)
+        ? wrapHexCoordinate(current, options.mapWidth)
+        : current;
+      results.push(hexKey(resolvedCurrent));
       current = {
         q: current.q + HEX_DIRECTIONS[i].q,
         r: current.r + HEX_DIRECTIONS[i].r,
       };
     }
   }
-  return results;
+  return Array.from(new Set(results));
 }
 
 /** Return all HexIds within `radius` distance from `center` (inclusive). */
-export function hexArea(center: HexCoordinate, radius: number): HexId[] {
-  const results: HexId[] = [];
+export function hexArea(center: HexCoordinate, radius: number, options?: HexWrapOptions): HexId[] {
+  const results = new Set<HexId>();
   for (let q = -radius; q <= radius; q++) {
     for (
       let r = Math.max(-radius, -q - radius);
       r <= Math.min(radius, -q + radius);
       r++
     ) {
-      results.push(hexKey({ q: center.q + q, r: center.r + r }));
+      const coord = { q: center.q + q, r: center.r + r };
+      const resolvedCoord = isWrapEnabled(options)
+        ? wrapHexCoordinate(coord, options.mapWidth)
+        : coord;
+      results.add(hexKey(resolvedCoord));
     }
   }
-  return results;
+  return Array.from(results);
 }
 
 /**
@@ -122,6 +177,7 @@ export function hexPath(
   start: HexId,
   end: HexId,
   costFn: (hexId: HexId) => number,
+  options?: HexWrapOptions,
 ): HexId[] {
   if (start === end) return [start];
 
@@ -141,7 +197,7 @@ export function hexPath(
     const current = frontier.shift()!;
     if (current.hexId === end) break;
 
-    const neighbours = hexNeighbours(parseHexKey(current.hexId));
+    const neighbours = hexNeighbours(parseHexKey(current.hexId), options);
     for (const neighbour of neighbours) {
       const stepCost = costFn(neighbour);
       if (!Number.isFinite(stepCost) || stepCost <= 0) continue;

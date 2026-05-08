@@ -20,16 +20,20 @@ function unitVisionRadius(_unit: Unit): number {
 }
 
 function collectVisibleHexesForPlayer(
+  state: GameState,
   player: Player,
   units: readonly Unit[],
   map: GameState["map"],
 ): Set<HexId> {
   const visibleHexes = new Set<HexId>();
+  const wrapOptions = state.worldgen?.isWrapped
+    ? { wrap: true as const, mapWidth: state.mapSize.width }
+    : undefined;
 
   for (const unit of units) {
     if (unit.owner_id !== player.player_id) continue;
 
-    const area = hexArea(parseHexKey(unit.position), unitVisionRadius(unit));
+    const area = hexArea(parseHexKey(unit.position), unitVisionRadius(unit), wrapOptions);
     for (const hexId of area) {
       if (map[hexId]) visibleHexes.add(hexId);
     }
@@ -47,11 +51,12 @@ function nextVisibilityState(
 }
 
 function buildPlayerVisibility(
+  state: GameState,
   player: Player,
   units: readonly Unit[],
   map: GameState["map"],
 ): Record<HexId, VisibilityState> {
-  const visibleHexes = collectVisibleHexesForPlayer(player, units, map);
+  const visibleHexes = collectVisibleHexesForPlayer(state, player, units, map);
   const visibility: Record<HexId, VisibilityState> = {};
 
   for (const hexId of Object.keys(map)) {
@@ -65,7 +70,7 @@ function buildPlayerVisibility(
 export function runVisibilitySystem(state: GameState): GameState {
   const updatedPlayers = state.players.map((player) => ({
     ...player,
-    visibility: buildPlayerVisibility(player, state.units, state.map),
+    visibility: buildPlayerVisibility(state, player, state.units, state.map),
   }));
 
   return {

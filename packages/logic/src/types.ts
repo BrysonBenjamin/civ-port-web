@@ -63,6 +63,8 @@ export {
   isAdjacent,
   hexRing,
   hexArea,
+  wrapAxialQ,
+  wrapHexCoordinate,
   HEX_DIRECTIONS,
 } from "./utils/hexMath";
 
@@ -327,6 +329,7 @@ export interface GameState {
   // ── Modifier pool (ADR-011) — replaces globalModifiers for new mechanics ───
   readonly activeModifiers: readonly ActiveModifier[];
   readonly log: string[];
+  readonly worldgen?: Required<WorldgenSettings>;
   /**
    * Deterministic PRNG seed. The ONLY source of randomness in the engine.
    * Math.random() is FORBIDDEN. Use helpers/prng.ts instead.

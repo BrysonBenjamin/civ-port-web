@@ -78,22 +78,29 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
   const params = new URLSearchParams(search);
   const seedParam = params.get("seed");
   const mapTypeParam = params.get("mapType");
+  const wrappedParam = params.get("wrapped");
   const seed = seedParam === null ? undefined : Number(seedParam);
   const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents"
     ? mapTypeParam
     : undefined;
+  const isWrapped = wrappedParam === "1"
+    ? true
+    : wrappedParam === null
+      ? undefined
+      : false;
 
   if (seedParam !== null && (!Number.isInteger(seed) || !Number.isFinite(seed))) {
     return mapType ? { mapType } : null;
   }
 
-  if (seed === undefined && mapType === undefined) {
+  if (seed === undefined && mapType === undefined && isWrapped === undefined) {
     return null;
   }
 
   return {
     ...(mapType ? { mapType } : {}),
     ...(seed !== undefined ? { seed } : {}),
+    ...(isWrapped !== undefined ? { isWrapped } : {}),
   };
 }
 
@@ -127,12 +134,13 @@ export default function PlayPage() {
     const shouldReset = (
       (nextWorldgen.mapType !== undefined && nextWorldgen.mapType !== worldgen.mapType)
       || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
+      || (nextWorldgen.isWrapped !== undefined && nextWorldgen.isWrapped !== worldgen.isWrapped)
     );
 
     if (shouldReset) {
       resetGame(nextWorldgen);
     }
-  }, [resetGame, worldgen.mapType, worldgen.seed]);
+  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.seed]);
 
   useEffect(() => {
     if (!engineConnected || !iframeRef.current?.contentWindow) return;

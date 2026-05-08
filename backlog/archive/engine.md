@@ -11,3 +11,5 @@ This file is maintained by the backlog conversion routine — do not edit manual
 - [NORMAL] **Camera bounds clamping** → `T-E032` (2026-05-03)
 - [LOW] **Smooth camera pan to selected unit** → `T-E033` (2026-05-03)
 - [LOW] **Terrain transition blending** → `T-E034` (2026-05-03)
+- [HIGH] **Seamless East-West World Wrap Rendering** → `T-E108` (2026-05-07)
+- [NORMAL] **Curved Horizon Vertex Deformation** → `T-E109` (2026-05-07)

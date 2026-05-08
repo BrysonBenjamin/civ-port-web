@@ -1,10 +1,10 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import type { ElementRef, ReactNode, RefObject } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { WebGPURenderer } from 'three/webgpu';
 import * as THREE from 'three';
-import { generateMapBuffer } from '@civ/math';
+import { axialToWorld, generateMapBuffer, parseHexKey } from '@civ/math';
 import {
   DEFAULT_TERRAIN_PALETTE_ID,
   TERRAIN_PALETTE_PRESETS,
@@ -16,9 +16,20 @@ import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
 import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
+import {
+  buildWrappedWorldBands,
+  type WorldCurvatureSettings,
+} from '../../terrain/wrappedWorld';
+import {
+  clampVerticalScalar,
+  composeCameraPosition,
+  createCameraAxisFrame,
+  normalizeHorizontalScalar,
+  projectCameraPosition,
+} from '../../camera/standardizedWrappedCamera';
 import { UnitManager } from '../../entities/UnitManager';
 import { InputManager } from '../../systems/InputManager';
-import { computeWorldBounds, type WorldBounds } from '../../constants';
+import { computeWorldBounds, computeWorldBoundsFromMapData, type WorldBounds } from '../../constants';
 import { useCartographicTextureAssets } from '../../visuals/factory/AssetLoader';
 import {
   DEFAULT_TONE_MAPPING_EXPOSURE,
@@ -29,12 +40,19 @@ import type {
   SplatUniforms,
   TerrainTextureSet,
 } from '../../renderer/materials/SplatMaterial';
-import type { EngineSceneData, TileGridDebugView, UnitFocusRequest } from './types';
+import type {
+  EngineCameraPolicy,
+  EngineSceneData,
+  TileGridDebugView,
+  UnitFocusRequest,
+} from './types';
 
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
 const SHOW_TERRAIN_PALETTE_DEBUG = true;
 const ENABLE_TERRAIN_SPLAT_SHADER = false;
+const MIN_CAMERA_DISTANCE_FLOOR = 14;
+const MAX_CAMERA_DISTANCE_FLOOR = 160;
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -435,10 +453,255 @@ function SceneLighting({
   );
 }
 
+type OrbitControlsHandle = ElementRef<typeof OrbitControls>;
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    target.isContentEditable ||
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT'
+  );
+}
+
+function resolveUnitWorldTarget(
+  sceneData: EngineSceneData,
+  unitId: string,
+): { x: number; z: number } | null {
+  const unit = sceneData.units.find((candidate) => candidate.unit_id === unitId);
+  if (!unit) return null;
+
+  const tile = sceneData.mapData[unit.position];
+  const coord = tile?.coord ?? parseHexKey(unit.position);
+  const [x, z] = axialToWorld(coord.q, coord.r, 1);
+  return { x, z };
+}
+
+interface StandardizedCameraControllerProps {
+  cameraPosition: [number, number, number];
+  fallbackCameraTarget: [number, number, number];
+  cameraPolicy: EngineCameraPolicy;
+  controlsRef: RefObject<OrbitControlsHandle | null>;
+  focusRequest?: UnitFocusRequest | null;
+  sceneData: EngineSceneData | null;
+  worldBounds: WorldBounds | null;
+}
+
+function StandardizedCameraController({
+  cameraPosition,
+  fallbackCameraTarget,
+  cameraPolicy,
+  controlsRef,
+  focusRequest,
+  sceneData,
+  worldBounds,
+}: StandardizedCameraControllerProps) {
+  const camera = useThree((state) => state.camera);
+  const keyStateRef = useRef({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+  });
+  const actualScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
+  const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
+
+  const frame = useMemo(
+    () => (
+      sceneData && worldBounds
+        ? createCameraAxisFrame(worldBounds, sceneData.width)
+        : null
+    ),
+    [sceneData, worldBounds],
+  );
+  const wrapEastWest = (cameraPolicy.wrapEastWest ?? false) && (sceneData?.worldgen?.isWrapped ?? false);
+  const horizontalSpeed = cameraPolicy.horizontalSpeed ?? 18;
+  const verticalSpeed = cameraPolicy.verticalSpeed ?? 16;
+  const verticalClampMargin = cameraPolicy.verticalClampMargin ?? 4;
+  const followDamping = cameraPolicy.followDamping ?? 9;
+  const focusY = fallbackCameraTarget[1] ?? 0;
+  const fixedOffset = useMemo(() => {
+    const [offsetX, offsetY, offsetZ] = cameraPolicy.fixedOffset ?? [
+      cameraPosition[0] - fallbackCameraTarget[0],
+      cameraPosition[1] - fallbackCameraTarget[1],
+      cameraPosition[2] - fallbackCameraTarget[2],
+    ];
+    return new THREE.Vector3(offsetX, offsetY, offsetZ);
+  }, [cameraPolicy.fixedOffset, cameraPosition, fallbackCameraTarget]);
+
+  useEffect(() => {
+    if (!frame) return;
+
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    const initialProjected = projectCameraPosition(
+      { x: fallbackCameraTarget[0], z: fallbackCameraTarget[2] },
+      frame,
+    );
+    const normalizedHorizontal = normalizeHorizontalScalar(
+      initialProjected.horizontal,
+      frame,
+      wrapEastWest,
+    );
+    const normalizedScalars = {
+      horizontal: normalizedHorizontal.value,
+      vertical: clampVerticalScalar(initialProjected.vertical, frame, verticalClampMargin),
+    };
+    const initialPlanar = composeCameraPosition(normalizedScalars, frame);
+
+    actualScalarsRef.current = normalizedScalars;
+    desiredScalarsRef.current = normalizedScalars;
+    controls.target.set(initialPlanar.x, focusY, initialPlanar.z);
+    camera.position.set(
+      initialPlanar.x + fixedOffset.x,
+      focusY + fixedOffset.y,
+      initialPlanar.z + fixedOffset.z,
+    );
+    camera.lookAt(controls.target);
+    controls.update();
+  }, [
+    camera,
+    controlsRef,
+    fallbackCameraTarget,
+    fixedOffset,
+    focusY,
+    frame,
+    verticalClampMargin,
+    wrapEastWest,
+  ]);
+
+  useEffect(() => {
+    if (!frame || !focusRequest || !sceneData) return;
+
+    const focusTarget = resolveUnitWorldTarget(sceneData, focusRequest.unitId);
+    if (!focusTarget) return;
+
+    const projected = projectCameraPosition(focusTarget, frame);
+    desiredScalarsRef.current = {
+      horizontal: normalizeHorizontalScalar(projected.horizontal, frame, wrapEastWest).value,
+      vertical: clampVerticalScalar(projected.vertical, frame, verticalClampMargin),
+    };
+  }, [focusRequest, frame, sceneData, verticalClampMargin, wrapEastWest]);
+
+  useEffect(() => {
+    const resetKeys = () => {
+      keyStateRef.current.left = false;
+      keyStateRef.current.right = false;
+      keyStateRef.current.up = false;
+      keyStateRef.current.down = false;
+    };
+
+    const handleKey = (pressed: boolean) => (event: KeyboardEvent) => {
+      if (pressed && isEditableKeyboardTarget(event.target)) {
+        return;
+      }
+
+      switch (event.key) {
+        case 'ArrowLeft':
+          keyStateRef.current.left = pressed;
+          break;
+        case 'ArrowRight':
+          keyStateRef.current.right = pressed;
+          break;
+        case 'ArrowUp':
+          keyStateRef.current.up = pressed;
+          break;
+        case 'ArrowDown':
+          keyStateRef.current.down = pressed;
+          break;
+        default:
+          return;
+      }
+
+      event.preventDefault();
+    };
+
+    const handleKeyDown = handleKey(true);
+    const handleKeyUp = handleKey(false);
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', resetKeys);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', resetKeys);
+    };
+  }, []);
+
+  useFrame((_, delta) => {
+    if (!frame) return;
+
+    const controls = controlsRef.current;
+    const actualScalars = actualScalarsRef.current;
+    const desiredScalars = desiredScalarsRef.current;
+    if (!controls || !actualScalars || !desiredScalars) return;
+
+    const horizontalIntent = (keyStateRef.current.right ? 1 : 0) - (keyStateRef.current.left ? 1 : 0);
+    const verticalIntent = (keyStateRef.current.down ? 1 : 0) - (keyStateRef.current.up ? 1 : 0);
+    const nextDesired = {
+      horizontal: desiredScalars.horizontal,
+      vertical: desiredScalars.vertical,
+    };
+
+    if (horizontalIntent !== 0) {
+      nextDesired.horizontal += horizontalIntent * horizontalSpeed * delta;
+      const normalizedHorizontal = normalizeHorizontalScalar(
+        nextDesired.horizontal,
+        frame,
+        wrapEastWest,
+      );
+      if (wrapEastWest && normalizedHorizontal.wraps !== 0) {
+        const adjustment = -normalizedHorizontal.wraps * frame.horizontalSpan;
+        nextDesired.horizontal = normalizedHorizontal.value;
+        actualScalars.horizontal += adjustment;
+        controls.target.x += frame.horizontalUnitX * adjustment;
+        controls.target.z += frame.horizontalUnitZ * adjustment;
+        camera.position.x += frame.horizontalUnitX * adjustment;
+        camera.position.z += frame.horizontalUnitZ * adjustment;
+      } else {
+        nextDesired.horizontal = normalizedHorizontal.value;
+      }
+    }
+
+    if (verticalIntent !== 0) {
+      nextDesired.vertical = clampVerticalScalar(
+        nextDesired.vertical + verticalIntent * verticalSpeed * delta,
+        frame,
+        verticalClampMargin,
+      );
+    }
+
+    desiredScalarsRef.current = nextDesired;
+
+    const smoothing = 1 - Math.exp(-followDamping * delta);
+    actualScalars.horizontal += (nextDesired.horizontal - actualScalars.horizontal) * smoothing;
+    actualScalars.vertical += (nextDesired.vertical - actualScalars.vertical) * smoothing;
+
+    const nextTarget = composeCameraPosition(actualScalars, frame);
+    const deltaX = nextTarget.x - controls.target.x;
+    const deltaZ = nextTarget.z - controls.target.z;
+
+    controls.target.set(nextTarget.x, focusY, nextTarget.z);
+    camera.position.x += deltaX;
+    camera.position.z += deltaZ;
+    controls.update();
+  });
+
+  return null;
+}
+
 interface EngineViewportProps {
   sceneData: EngineSceneData | null;
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
+  cameraPolicy?: EngineCameraPolicy;
   selectedUnitId?: string | null;
   focusRequest?: UnitFocusRequest | null;
   background?: string;
@@ -456,7 +719,9 @@ export default function EngineViewport({
   sceneData,
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
+  cameraPolicy,
   selectedUnitId,
+  focusRequest,
   background = '#0a0a0a',
   enableDebugTools = false,
   splatThresholds,
@@ -515,13 +780,17 @@ export default function EngineViewport({
   );
   const worldBounds = useMemo(
     () => (
-      sceneData ? computeWorldBounds(sceneData.width, sceneData.height) : null
+      sceneData
+        ? computeWorldBoundsFromMapData(sceneData.mapData)
+          ?? computeWorldBounds(sceneData.width, sceneData.height)
+        : null
     ),
     [sceneData],
   );
   const { parchmentTexture, inkCloudMaskTexture } = useCartographicTextureAssets();
   const rendererRef = useRef<WebGPURenderer | null>(null);
   const splatUniformsRef = useRef<SplatUniforms | null>(null);
+  const orbitControlsRef = useRef<OrbitControlsHandle | null>(null);
 
   useEffect(() => {
     if (!enableDebugTools) return;
@@ -563,6 +832,37 @@ export default function EngineViewport({
   const cameraTarget = worldBounds
     ? ([worldBounds.centerX, 0, worldBounds.centerZ] as [number, number, number])
     : fallbackCameraTarget;
+  const wrappedWorldBands = useMemo(
+    () => (
+      sceneData
+        ? buildWrappedWorldBands(sceneData.width, sceneData.worldgen)
+        : [{ key: 'center', x: 0, z: 0 }]
+    ),
+    [sceneData],
+  );
+  const curvature = useMemo<WorldCurvatureSettings | null>(
+    () => (
+      sceneData?.wrappedWorld?.curvatureEnabled
+        ? {
+          enabled: true,
+          factor: sceneData.wrappedWorld.curvatureFactor ?? 0.0015,
+          focusX: cameraTarget[0],
+          focusZ: cameraTarget[2],
+        }
+        : null
+    ),
+    [cameraTarget, sceneData],
+  );
+  const orbitDistanceLimits = useMemo(() => {
+    const worldSpan = worldBounds ? Math.max(worldBounds.worldWidth, worldBounds.worldHeight) : 120;
+    const maxDistanceFactor = cameraPolicy?.mode === 'standardizedWrapped'
+      ? cameraPolicy.maxDistanceFactor ?? 1.65
+      : 2.4;
+    return {
+      minDistance: Math.max(MIN_CAMERA_DISTANCE_FLOOR, Math.min(24, worldSpan * 0.12)),
+      maxDistance: Math.max(MAX_CAMERA_DISTANCE_FLOOR, worldSpan * maxDistanceFactor),
+    };
+  }, [cameraPolicy, worldBounds]);
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', background }}>
@@ -609,39 +909,61 @@ export default function EngineViewport({
 
         {mapBuffer && sceneData && (
           <>
-            <TileGrid
-              mapBuffer={mapBuffer}
-              count={sceneData.width * sceneData.height}
-              terrainPalette={terrainPalette}
-              debugView={tileDebugView}
-              showGrid={showTerrainGrid}
-              terrainTextures={terrainTextures ?? undefined}
-              parchmentTexture={parchmentTexture ?? undefined}
-              cloudMaskTexture={inkCloudMaskTexture ?? undefined}
-              onSplatReady={(uniforms) => {
-                splatUniformsRef.current = uniforms;
-                if (splatThresholds) {
-                  splatUniformsRef.current.edge0.value = splatThresholds.edge0;
-                  splatUniformsRef.current.edge1.value = splatThresholds.edge1;
-                }
-              }}
-            />
-            <HexEdgeOverlay mapData={sceneData.mapData} edgeOverlay={sceneData.edgeOverlay} />
+            {wrappedWorldBands.map((band) => (
+              <TileGrid
+                key={`tile-grid:${band.key}`}
+                mapBuffer={mapBuffer}
+                count={sceneData.width * sceneData.height}
+                terrainPalette={terrainPalette}
+                debugView={tileDebugView}
+                showGrid={showTerrainGrid}
+                terrainTextures={terrainTextures ?? undefined}
+                parchmentTexture={parchmentTexture ?? undefined}
+                cloudMaskTexture={inkCloudMaskTexture ?? undefined}
+                worldOffset={{ x: band.x, z: band.z }}
+                curvature={curvature ?? undefined}
+                onSplatReady={(uniforms) => {
+                  splatUniformsRef.current = uniforms;
+                  if (splatThresholds) {
+                    splatUniformsRef.current.edge0.value = splatThresholds.edge0;
+                    splatUniformsRef.current.edge1.value = splatThresholds.edge1;
+                  }
+                }}
+              />
+            ))}
+            {wrappedWorldBands.map((band) => (
+              <HexEdgeOverlay
+                key={`edge-overlay:${band.key}`}
+                mapData={sceneData.mapData}
+                edgeOverlay={sceneData.edgeOverlay}
+                wrapBand={band}
+                curvature={curvature}
+              />
+            ))}
           </>
         )}
 
         {sceneData && (
           <>
-            <YieldBillboardInstanced
-              mapData={sceneData.mapData}
-              visible={showYieldBillboards}
-            />
-            <Suspense fallback={null}>
-              <ClutterInstanced
+            {wrappedWorldBands.map((band) => (
+              <YieldBillboardInstanced
+                key={`yield-billboards:${band.key}`}
                 mapData={sceneData.mapData}
-                terrainPalette={terrainPalette}
+                visible={showYieldBillboards}
+                wrapBand={band}
+                curvature={curvature}
               />
-            </Suspense>
+            ))}
+            {wrappedWorldBands.map((band) => (
+              <Suspense key={`clutter:${band.key}`} fallback={null}>
+                <ClutterInstanced
+                  mapData={sceneData.mapData}
+                  terrainPalette={terrainPalette}
+                  wrapBand={band}
+                  curvature={curvature}
+                />
+              </Suspense>
+            ))}
             {showSplineDebug && (
               <SplineManager mapData={sceneData.mapData} worldScale={1.0} />
             )}
@@ -657,7 +979,27 @@ export default function EngineViewport({
           />
         )}
 
-        <OrbitControls makeDefault target={cameraTarget} />
+        {cameraPolicy?.mode === 'standardizedWrapped' && (
+          <StandardizedCameraController
+            cameraPosition={cameraPosition}
+            fallbackCameraTarget={fallbackCameraTarget}
+            cameraPolicy={cameraPolicy}
+            controlsRef={orbitControlsRef}
+            focusRequest={focusRequest}
+            sceneData={sceneData}
+            worldBounds={worldBounds}
+          />
+        )}
+
+        <OrbitControls
+          ref={orbitControlsRef}
+          makeDefault
+          {...(cameraPolicy?.mode === 'standardizedWrapped' ? {} : { target: cameraTarget })}
+          minDistance={orbitDistanceLimits.minDistance}
+          maxDistance={orbitDistanceLimits.maxDistance}
+          enablePan={cameraPolicy?.mode !== 'standardizedWrapped'}
+          enableRotate={cameraPolicy?.mode !== 'standardizedWrapped'}
+        />
       </Canvas>
       {canvasOverlay}
       {children}

@@ -26,6 +26,9 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
     const { cityId, districtType, targetHex } = params;
     const targetHexId = HexMath.hexKey(targetHex);
     const activePlayer = getActivePlayer(state);
+    const wrapOptions = state.worldgen?.isWrapped
+      ? { wrap: true as const, mapWidth: state.mapSize.width }
+      : undefined;
 
     // 1. Player owns the city
     const city = state.cities.find((c) => c.city_id === cityId);
@@ -63,7 +66,7 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
     if (districtType === "ENCAMPMENT") {
       for (const c of state.cities) {
         const centerCoord = HexMath.parseHexKey(c.position);
-        if (HexMath.isAdjacent(targetHex, centerCoord))
+        if (HexMath.isAdjacent(targetHex, centerCoord, wrapOptions))
           return {
             valid: false,
             reason: `Encampment cannot be placed adjacent to a City Center.`,
@@ -72,7 +75,7 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
     }
 
     if (districtType === "AQUEDUCT") {
-      const neighbours = HexMath.hexNeighbours(targetHex);
+      const neighbours = HexMath.hexNeighbours(targetHex, wrapOptions);
       const targetTile = state.map[targetHexId];
       const adjacentToMountain = neighbours.some((hexId) => {
         const tile = state.map[hexId];

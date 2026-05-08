@@ -246,3 +246,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Added engine-side selected-unit highlighting, world-bounds camera clamping, eased `FOCUS_UNIT` camera pans, and half-weight neighbor blending inside the existing tile-buffer TSL graph.
 **Reasoning:** Keeping all four behaviors on top of the current IPC snapshot flow and 6-float tile buffer preserves ADR-003's display-only engine split, ADR-005's stable buffer contract, ADR-006's TSL-only material path, and ADR-007's shared axial world-space math without introducing a second camera or shader pipeline.
 **Debt introduced (if any):** None.
+
+### [2026-05-07] T-L114 / T-E108 / T-E109 — Wrapped World Logic, Rendering, and Controls
+**Decision:** Added a shared `isWrapped` worldgen flag, made logic and worldgen helpers seam-aware, rendered wrapped world bands in the engine, and kept curved-horizon controls engine-local through sandbox scene metadata instead of protocol state.
+**Reasoning:** East-west wrapping had to become a single cross-layer rule to avoid mismatches between gameplay adjacency and renderer continuity, but curvature is a presentation concern only; splitting those concerns keeps ADR-001 deterministic logic and ADR-003's display-only engine boundary intact while still enabling the Civ-style horizon effect under ADR-006 and ADR-007.
+**Debt introduced (if any):** None.

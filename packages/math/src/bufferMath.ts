@@ -11,6 +11,7 @@ import {
   type TerrainFeature,
   type Tile,
 } from "@civ/types";
+import { parseHexKey } from "./hexMath";
 
 type BufferTile = Tile & {
   readonly visibility?: number;
@@ -175,45 +176,46 @@ export function resolveTileElevation(
 
 export function generateMapBuffer(width: number, height: number, mapData: Record<string, Tile>): Float32Array {
   const buffer = new Float32Array(width * height * TILE_BUFFER_STRIDE);
+  const tileEntries = Object.entries(mapData)
+    .map(([hexId, tile]) => ({
+      coord: tile.coord ?? parseHexKey(hexId),
+      tile: tile as BufferTile,
+    }))
+    .sort((a, b) => (a.coord.r - b.coord.r) || (a.coord.q - b.coord.q));
+  const expectedTileCount = width * height;
 
-  let i = 0;
-  for (let row = 0; row < height; row++) {
-    const qOffset = Math.floor(row / 2);
-    for (let col = -qOffset; col < width - qOffset; col++) {
-      const q = col;
-      const r = row;
-      const idx = i * TILE_BUFFER_STRIDE;
-      const hexId = `${q},${r}`;
-      const tile = mapData[hexId] as BufferTile | undefined;
+  for (let i = 0; i < expectedTileCount; i++) {
+    const idx = i * TILE_BUFFER_STRIDE;
+    const entry = tileEntries[i];
+    const q = entry?.coord.q ?? (i % Math.max(width, 1));
+    const r = entry?.coord.r ?? Math.floor(i / Math.max(width, 1));
+    const tile = entry?.tile;
 
-      buffer[idx + TILE_BUFFER_OFFSETS.q] = q;
-      buffer[idx + TILE_BUFFER_OFFSETS.r] = r;
+    buffer[idx + TILE_BUFFER_OFFSETS.q] = q;
+    buffer[idx + TILE_BUFFER_OFFSETS.r] = r;
 
-      if (tile) {
-        const feature = tile.feature ?? "none";
-        buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
-        buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(
-          tile.baseTerrain,
-          feature,
-          tile.elevation,
-        );
-        buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(feature);
-        // Visibility/elevation may be injected by the portal layer before IPC serialization.
-        // Numeric visibility bands map to the logic states:
-        //   0 = unexplored, 1 = fog_of_war, 2 = visible.
-        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? TILE_VISIBILITY_VISIBLE;
-        buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask(tile.edges);
-        buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = encodeResourceType(tile.resource);
-      } else {
-        buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = TERRAIN_TYPE_IDS.ocean;
-        buffer[idx + TILE_BUFFER_OFFSETS.elevation] = 0.0;
-        buffer[idx + TILE_BUFFER_OFFSETS.featureType] = FEATURE_TYPE_IDS.none;
-        buffer[idx + TILE_BUFFER_OFFSETS.visibility] = TILE_VISIBILITY_UNEXPLORED;
-        buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask();
-        buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = 0.0;
-      }
-
-      i++;
+    if (tile) {
+      const feature = tile.feature ?? "none";
+      buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
+      buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(
+        tile.baseTerrain,
+        feature,
+        tile.elevation,
+      );
+      buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(feature);
+      // Visibility/elevation may be injected by the portal layer before IPC serialization.
+      // Numeric visibility bands map to the logic states:
+      //   0 = unexplored, 1 = fog_of_war, 2 = visible.
+      buffer[idx + TILE_BUFFER_OFFSETS.visibility] = tile.visibility ?? TILE_VISIBILITY_VISIBLE;
+      buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask(tile.edges);
+      buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = encodeResourceType(tile.resource);
+    } else {
+      buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = TERRAIN_TYPE_IDS.ocean;
+      buffer[idx + TILE_BUFFER_OFFSETS.elevation] = 0.0;
+      buffer[idx + TILE_BUFFER_OFFSETS.featureType] = FEATURE_TYPE_IDS.none;
+      buffer[idx + TILE_BUFFER_OFFSETS.visibility] = TILE_VISIBILITY_UNEXPLORED;
+      buffer[idx + TILE_BUFFER_OFFSETS.edgeMask] = encodeEdgeMask();
+      buffer[idx + TILE_BUFFER_OFFSETS.resourceId] = 0.0;
     }
   }
 

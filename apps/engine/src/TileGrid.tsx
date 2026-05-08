@@ -49,6 +49,13 @@ interface TileGridProps {
   terrainTextures?: TerrainTextureSet;
   parchmentTexture?: THREE.Texture;
   cloudMaskTexture?: THREE.Texture;
+  worldOffset?: { x: number; z: number };
+  curvature?: {
+    enabled: boolean;
+    factor: number;
+    focusX: number;
+    focusZ: number;
+  };
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
   onSplatReady?: (uniforms: SplatUniforms) => void;
 }
@@ -62,6 +69,8 @@ export default function TileGrid({
   terrainTextures,
   parchmentTexture,
   cloudMaskTexture,
+  worldOffset = { x: 0, z: 0 },
+  curvature,
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -91,9 +100,13 @@ export default function TileGrid({
 
       const radius = float(HexConstants.SIZE);
       const sqrt3 = float(Math.sqrt(3));
-      const px = mul(radius, mul(float(1.5), qNode));
+      const localPx = mul(radius, mul(float(1.5), qNode));
       const pzTerm = add(rNode, mul(qNode, float(0.5)));
-      const pz = mul(mul(radius, sqrt3), pzTerm);
+      const localPz = mul(mul(radius, sqrt3), pzTerm);
+      const worldOffsetX = float(worldOffset.x);
+      const worldOffsetZ = float(worldOffset.z);
+      const worldPx = add(localPx, worldOffsetX);
+      const worldPz = add(localPz, worldOffsetZ);
 
       const isHillFeature = equal(featureTypeNode, float(2.0));
       const isMountainFeature = equal(featureTypeNode, float(5.0));
@@ -126,7 +139,19 @@ export default function TileGrid({
       );
       const tileSurfaceLift = add(hillBaseLift, hillPeakLift);
       const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
-      const finalPosition = add(positionLocal, vec3(px, add(tileSurfaceLift, metadataNoop), pz));
+      const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
+      const focusX = float(curvature?.focusX ?? 0);
+      const focusZ = float(curvature?.focusZ ?? 0);
+      const curvatureDx = sub(worldPx, focusX);
+      const curvatureDz = sub(worldPz, focusZ);
+      const curvatureDrop = mul(
+        add(mul(curvatureDx, curvatureDx), mul(curvatureDz, curvatureDz)),
+        curvatureFactor,
+      );
+      const finalPosition = add(
+        positionLocal,
+        vec3(worldPx, sub(add(tileSurfaceLift, metadataNoop), curvatureDrop), worldPz),
+      );
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
       const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
       const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
@@ -479,6 +504,12 @@ export default function TileGrid({
     onSplatReady,
     parchmentTexture,
     showGrid,
+    worldOffset.x,
+    worldOffset.z,
+    curvature?.enabled,
+    curvature?.factor,
+    curvature?.focusX,
+    curvature?.focusZ,
     terrainPalette,
     terrainTextures,
   ]);
@@ -487,6 +518,7 @@ export default function TileGrid({
     <instancedMesh
       ref={meshRef}
       args={[undefined, materialNode, count]}
+      frustumCulled={false}
       receiveShadow
       userData={{ groundPicker: true }}
     >

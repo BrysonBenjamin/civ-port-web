@@ -7,7 +7,12 @@ import type { GameState, HexId, Player, Tile, Unit, UnitSlots, YieldModifier } f
 import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
-import { hexDistance, hexNeighbours, parseHexKey } from "../utils/hexMath";
+import {
+  hexDistance,
+  hexNeighbours,
+  parseHexKey,
+  type HexWrapOptions,
+} from "../utils/hexMath";
 import { validateTileSnapshot } from "../utils/terrainValidation";
 import {
   clampUnit,
@@ -43,6 +48,7 @@ const MOUNTAIN_SIGNAL_THRESHOLD = 0.85;
 export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
   mapType: "pangaea",
   seed: DEFAULT_RANDOM_SEED,
+  isWrapped: false,
 };
 
 const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
@@ -64,7 +70,8 @@ const RESOURCE_TARGET_DENSITY: Record<ResourceCategory, number> = {
 interface Plate {
   readonly x: number;
   readonly y: number;
-  readonly radius: number;
+  readonly radiusX: number;
+  readonly radiusY: number;
   readonly lift: number;
 }
 
@@ -181,7 +188,12 @@ function resolveWorldgenSettings(
   return {
     mapType: settings.mapType ?? DEFAULT_WORLDGEN_SETTINGS.mapType,
     seed: settings.seed ?? DEFAULT_WORLDGEN_SETTINGS.seed,
+    isWrapped: settings.isWrapped ?? DEFAULT_WORLDGEN_SETTINGS.isWrapped,
   };
+}
+
+function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | undefined {
+  return isWrapped ? { wrap: true, mapWidth: width } : undefined;
 }
 
 function normalizeAxis(value: number, max: number): number {
@@ -189,14 +201,53 @@ function normalizeAxis(value: number, max: number): number {
   return ((value / (max - 1)) * 2) - 1;
 }
 
-function isInBounds(coord: HexCoordinate, width: number, height: number): boolean {
-  return coord.q >= 0 && coord.q < width && coord.r >= 0 && coord.r < height;
+function getRowQOffset(row: number): number {
+  return Math.floor(row / 2);
 }
 
-function getInBoundsNeighbours(coord: HexCoordinate, width: number, height: number): HexCoordinate[] {
-  return hexNeighbours(coord)
+function getColumnIndex(coord: HexCoordinate): number {
+  return coord.q + getRowQOffset(coord.r);
+}
+
+function buildMapCoordinate(
+  column: number,
+  row: number,
+): HexCoordinate {
+  return { q: column - getRowQOffset(row), r: row };
+}
+
+function getRowQBounds(
+  row: number,
+  width: number,
+): { minQ: number; maxQ: number } {
+  const offset = getRowQOffset(row);
+  return {
+    minQ: -offset,
+    maxQ: (width - 1) - offset,
+  };
+}
+
+function isInBounds(
+  coord: HexCoordinate,
+  width: number,
+  height: number,
+  isWrapped: boolean,
+): boolean {
+  if (coord.r < 0 || coord.r >= height) return false;
+
+  const { minQ, maxQ } = getRowQBounds(coord.r, width);
+  return coord.q >= minQ && coord.q <= maxQ;
+}
+
+function getInBoundsNeighbours(
+  coord: HexCoordinate,
+  width: number,
+  height: number,
+  isWrapped = false,
+): HexCoordinate[] {
+  return hexNeighbours(coord, getWrapOptions(width, isWrapped))
     .map(parseHexKey)
-    .filter((neighbor) => isInBounds(neighbor, width, height));
+    .filter((neighbor) => isInBounds(neighbor, width, height, isWrapped));
 }
 
 function clampCount(value: number, min: number, max: number): number {
@@ -223,8 +274,9 @@ function getNeighborTiles(
   coord: HexCoordinate,
   width: number,
   height: number,
+  isWrapped = false,
 ): Tile[] {
-  return getInBoundsNeighbours(coord, width, height)
+  return getInBoundsNeighbours(coord, width, height, isWrapped)
     .map((neighbor) => map[hexKey(neighbor)])
     .filter((neighbor): neighbor is Tile => Boolean(neighbor));
 }
@@ -233,10 +285,13 @@ function hasPlacedResourceWithinRadius(
   placed: readonly { coord: HexCoordinate; resource: ResourceType }[],
   coord: HexCoordinate,
   radius: number,
+  width: number,
+  isWrapped: boolean,
   resource: ResourceType | null = null,
 ): boolean {
+  const wrapOptions = getWrapOptions(width, isWrapped);
   return placed.some((entry) => (
-    hexDistance(entry.coord, coord) <= radius
+    hexDistance(entry.coord, coord, wrapOptions) <= radius
     && (resource === null || entry.resource === resource)
   ));
 }
@@ -245,10 +300,10 @@ function buildContinentalPlates(seed: number): Plate[] {
   const rand = createMulberry32(seed ^ 0x45d9f3b);
   const plateCount = 3 + Math.floor(rand() * 2);
   const anchors: Plate[] = [
-    { x: -0.58, y: -0.56, radius: 0.38, lift: 0.96 },
-    { x: 0.46, y: -0.08, radius: 0.36, lift: 0.92 },
-    { x: -0.24, y: 0.14, radius: 0.4, lift: 0.9 },
-    { x: 0.42, y: 0.62, radius: 0.36, lift: 0.94 },
+    { x: -0.58, y: -0.56, radiusX: 0.32, radiusY: 0.52, lift: 0.96 },
+    { x: 0.46, y: -0.08, radiusX: 0.3, radiusY: 0.48, lift: 0.92 },
+    { x: -0.24, y: 0.14, radiusX: 0.34, radiusY: 0.56, lift: 0.9 },
+    { x: 0.42, y: 0.62, radiusX: 0.3, radiusY: 0.5, lift: 0.94 },
   ];
   const shuffledAnchors = anchors
     .slice()
@@ -258,7 +313,8 @@ function buildContinentalPlates(seed: number): Plate[] {
   return shuffledAnchors.map((anchor) => ({
     x: anchor.x + ((rand() - 0.5) * 0.16),
     y: anchor.y + ((rand() - 0.5) * 0.18),
-    radius: anchor.radius + ((rand() - 0.5) * 0.08),
+    radiusX: anchor.radiusX + ((rand() - 0.5) * 0.06),
+    radiusY: anchor.radiusY + ((rand() - 0.5) * 0.08),
     lift: anchor.lift + ((rand() - 0.5) * 0.08),
   }));
 }
@@ -269,8 +325,8 @@ function samplePlateField(x: number, y: number, plates: readonly Plate[]) {
   let closestPlate: Plate | null = null;
 
   for (const plate of plates) {
-    const dx = (x - plate.x) / plate.radius;
-    const dy = (y - plate.y) / (plate.radius * 0.9);
+    const dx = (x - plate.x) / plate.radiusX;
+    const dy = (y - plate.y) / plate.radiusY;
     const distance = Math.hypot(dx, dy);
 
     if (distance < nearest) {
@@ -324,8 +380,8 @@ function sampleLandmassField(
   const plateField = samplePlateField(x, y, plates);
   const clusteredLift = clampUnit(
     plates.reduce((sum, plate) => {
-      const dx = (x - plate.x) / (plate.radius * 1.05);
-      const dy = (y - plate.y) / (plate.radius * 0.92);
+      const dx = (x - plate.x) / (plate.radiusX * 0.98);
+      const dy = (y - plate.y) / (plate.radiusY * 1.04);
       const distance = Math.hypot(dx, dy);
       return sum + (clampUnit(1 - distance) * plate.lift);
     }, 0) / 1.45,
@@ -565,6 +621,7 @@ function placeGeneratedResources(
   width: number,
   height: number,
   seed: number,
+  isWrapped: boolean,
 ): Record<HexId, Tile> {
   const placedMap = Object.fromEntries(
     Object.entries(map).map(([hexId, tile]) => [hexId, { ...tile }]),
@@ -625,10 +682,10 @@ function placeGeneratedResources(
       if (!tile || tile.resource) continue;
 
       const spacing = candidate.minSpacing + (category === "strategic" ? 1 : 0);
-      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing)) continue;
-      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing + 1, candidate.resource)) continue;
+      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing, width, isWrapped)) continue;
+      if (hasPlacedResourceWithinRadius(placedResources, candidate.coord, spacing + 1, width, isWrapped, candidate.resource)) continue;
 
-      const nearbyWaterCount = getNeighborTiles(placedMap, candidate.coord, width, height)
+      const nearbyWaterCount = getNeighborTiles(placedMap, candidate.coord, width, height, isWrapped)
         .filter((neighbor) => isWaterTerrain(neighbor.baseTerrain))
         .length;
       if (category !== "bonus" && nearbyWaterCount >= 5 && candidate.resource !== "whales") continue;
@@ -654,12 +711,13 @@ function scoreSpawnTile(
   map: Record<HexId, Tile>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): number {
   if (!isSpawnableTile(tile)) {
     return Number.NEGATIVE_INFINITY;
   }
 
-  const neighbors = getNeighborTiles(map, tile.coord, width, height);
+  const neighbors = getNeighborTiles(map, tile.coord, width, height, isWrapped);
   const visibleLandNeighbors = neighbors.filter((neighbor) => !isWaterTerrain(neighbor.baseTerrain));
   const nearbyResources = neighbors.filter((neighbor) => neighbor.resource !== null).length;
   const nearbyImpassable = neighbors.filter((neighbor) => (
@@ -693,12 +751,13 @@ function buildSpawnCandidates(
   debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): SpawnCandidate[] {
   return Object.values(map)
     .map((tile) => {
       const sample = debug[tile.hex_id];
       const score = sample
-        ? scoreSpawnTile(tile, sample, map, width, height)
+        ? scoreSpawnTile(tile, sample, map, width, height, isWrapped)
         : Number.NEGATIVE_INFINITY;
 
       return {
@@ -716,9 +775,11 @@ function selectSpawnAssignments(
   debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): readonly [SpawnAssignment, SpawnAssignment] {
-  const candidates = buildSpawnCandidates(map, debug, width, height);
+  const candidates = buildSpawnCandidates(map, debug, width, height, isWrapped);
   const minPlayerDistance = Math.max(4, Math.floor(Math.min(width, height) * 0.45));
+  const wrapOptions = getWrapOptions(width, isWrapped);
   const anchors = [
     { q: Math.max(1, Math.floor(width * 0.28)), r: Math.max(1, Math.floor(height * 0.3)) },
     { q: Math.max(1, Math.floor(width * 0.72)), r: Math.max(1, Math.floor(height * 0.7)) },
@@ -732,11 +793,11 @@ function selectSpawnAssignments(
     const preferred = candidates
       .filter((candidate) => (
         !blockedHexes.has(candidate.hexId)
-        && (!otherPrimary || hexDistance(candidate.coord, otherPrimary.coord) >= minPlayerDistance)
+        && (!otherPrimary || hexDistance(candidate.coord, otherPrimary.coord, wrapOptions) >= minPlayerDistance)
       ))
       .sort((a, b) => (
-        (b.score - (hexDistance(b.coord, anchor) * 0.14))
-        - (a.score - (hexDistance(a.coord, anchor) * 0.14))
+        (b.score - (hexDistance(b.coord, anchor, wrapOptions) * 0.14))
+        - (a.score - (hexDistance(a.coord, anchor, wrapOptions) * 0.14))
         || a.hexId.localeCompare(b.hexId)
       ));
 
@@ -747,8 +808,8 @@ function selectSpawnAssignments(
     const fallback = candidates
       .filter((candidate) => !blockedHexes.has(candidate.hexId))
       .sort((a, b) => (
-        (hexDistance(b.coord, otherPrimary?.coord ?? anchor) + (b.score * 0.08))
-        - (hexDistance(a.coord, otherPrimary?.coord ?? anchor) + (a.score * 0.08))
+        (hexDistance(b.coord, otherPrimary?.coord ?? anchor, wrapOptions) + (b.score * 0.08))
+        - (hexDistance(a.coord, otherPrimary?.coord ?? anchor, wrapOptions) + (a.score * 0.08))
         || a.hexId.localeCompare(b.hexId)
       ));
 
@@ -763,7 +824,7 @@ function selectSpawnAssignments(
       .filter((candidate) => (
         candidate.hexId !== primary.hexId
         && !blockedHexes.has(candidate.hexId)
-        && hexDistance(candidate.coord, primary.coord) <= 2
+        && hexDistance(candidate.coord, primary.coord, wrapOptions) <= 2
       ))
       .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
 
@@ -795,6 +856,7 @@ function countLandClusters(
   map: Record<HexId, Tile>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): number {
   const unvisited = new Set(
     Object.values(map)
@@ -817,7 +879,7 @@ function countLandClusters(
 
     while (queue.length > 0) {
       const current = queue.shift()!;
-      for (const neighbor of getInBoundsNeighbours(current, width, height)) {
+      for (const neighbor of getInBoundsNeighbours(current, width, height, isWrapped)) {
         const neighborHexId = hexKey(neighbor);
         if (!unvisited.has(neighborHexId)) continue;
 
@@ -837,6 +899,7 @@ function buildWorldgenSummary(
   debug: Record<HexId, WorldgenDebugTile>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): WorldgenSummary {
   const terrainCounts: Record<BaseTerrainType, number> = {
     plains: 0,
@@ -878,9 +941,10 @@ function buildWorldgenSummary(
       resourceCounts[tile.resource] = (resourceCounts[tile.resource] ?? 0) + 1;
     }
 
+    const columnIndex = getColumnIndex(tile.coord);
     const isEdgeTile = (
-      tile.coord.q <= 1
-      || tile.coord.q >= width - 2
+      columnIndex <= 1
+      || columnIndex >= width - 2
       || tile.coord.r <= 1
       || tile.coord.r >= height - 2
     );
@@ -890,8 +954,8 @@ function buildWorldgenSummary(
     }
 
     const isCenterTile = (
-      tile.coord.q >= Math.floor(width * 0.25)
-      && tile.coord.q <= Math.ceil(width * 0.75)
+      columnIndex >= Math.floor(width * 0.25)
+      && columnIndex <= Math.ceil(width * 0.75)
       && tile.coord.r >= Math.floor(height * 0.25)
       && tile.coord.r <= Math.ceil(height * 0.75)
     );
@@ -932,7 +996,7 @@ function buildWorldgenSummary(
     oceanTiles,
     riverEdges,
     cliffEdges,
-    landClusters: countLandClusters(map, width, height),
+    landClusters: countLandClusters(map, width, height, isWrapped),
     centerLandRatio: centerLandTiles / Math.max(centerTiles, 1),
     edgeWaterRatio: edgeWaterTiles / Math.max(edgeTiles, 1),
     warmLandTiles,
@@ -980,12 +1044,12 @@ function generateTileSamples(
     ? buildContinentalPlates(options.seed)
     : [];
 
-  for (let q = 0; q < width; q++) {
+  for (let column = 0; column < width; column++) {
     for (let r = 0; r < height; r++) {
-      const coord = { q, r };
+      const coord = buildMapCoordinate(column, r);
       const hexId = hexKey(coord);
       const landmass = sampleLandmassField(
-        q,
+        column,
         r,
         width,
         height,
@@ -993,7 +1057,7 @@ function generateTileSamples(
         macroNoise,
         plates,
       );
-      const relief = fractalNoise2D(reliefNoise, q - 17.2, r + 9.8, {
+      const relief = fractalNoise2D(reliefNoise, column - 17.2, r + 9.8, {
         octaves: 4,
         frequency: 0.12,
         lacunarity: 2.15,
@@ -1005,7 +1069,7 @@ function generateTileSamples(
       );
 
       const latitude = Math.abs(((r / Math.max(height - 1, 1)) - 0.5) * 2);
-      const temperatureNoiseValue = fractalNoise2D(temperatureNoise, q + 2.4, r - 4.2, {
+      const temperatureNoiseValue = fractalNoise2D(temperatureNoise, column + 2.4, r - 4.2, {
         octaves: 2,
         frequency: 0.11,
         lacunarity: 2,
@@ -1015,13 +1079,13 @@ function generateTileSamples(
         1 - latitude - (Math.max(0, mountainSignal - HILLS_SIGNAL_THRESHOLD) * 0.18)
         + ((temperatureNoiseValue - 0.5) * 0.18),
       );
-      const moisture = fractalNoise2D(moistureNoise, q - 6.7, r + 15.1, {
+      const moisture = fractalNoise2D(moistureNoise, column - 6.7, r + 15.1, {
         octaves: 4,
         frequency: 0.1,
         lacunarity: 2.05,
         gain: 0.58,
       });
-      const volcanicSignal = fractalNoise2D(volcanicNoise, q + 18.2, r + 21.6, {
+      const volcanicSignal = fractalNoise2D(volcanicNoise, column + 18.2, r + 21.6, {
         octaves: 3,
         frequency: 0.16,
         lacunarity: 2.2,
@@ -1059,6 +1123,7 @@ function applyCoastalMoisture(
   samples: Record<HexId, GeneratedTileSample>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): Record<HexId, GeneratedTileSample> {
   const adjusted: Record<HexId, GeneratedTileSample> = {};
 
@@ -1068,7 +1133,7 @@ function applyCoastalMoisture(
       continue;
     }
 
-    const waterNeighbours = getInBoundsNeighbours(sample.coord, width, height)
+    const waterNeighbours = getInBoundsNeighbours(sample.coord, width, height, isWrapped)
       .reduce((count, neighbor) => {
         const neighborTile = samples[hexKey(neighbor)];
         return count + (neighborTile && isWaterTerrain(neighborTile.baseTerrain) ? 1 : 0);
@@ -1100,6 +1165,7 @@ function generateRiverEdges(
   width: number,
   height: number,
   seed: number,
+  isWrapped: boolean,
 ): Record<HexId, HexEdgeMap> {
   const edgesByHex: Record<HexId, HexEdgeMap> = {};
   const rand = createMulberry32(seed ^ 0x9e3779b9);
@@ -1121,10 +1187,11 @@ function generateRiverEdges(
       - (a.mountainSignal + a.tectonicPressure + (a.heightValue * 0.25))
     ));
   const maxSources = Math.max(2, Math.floor((width * height) / 28));
+  const wrapOptions = getWrapOptions(width, isWrapped);
 
   for (const candidate of candidates) {
     if (sourceCoords.length >= maxSources) break;
-    if (sourceCoords.some((source) => hexDistance(source, candidate.coord) < 3)) continue;
+    if (sourceCoords.some((source) => hexDistance(source, candidate.coord, wrapOptions) < 3)) continue;
 
     const path: HexCoordinate[] = [candidate.coord];
     const visited = new Set<HexId>([candidate.hexId]);
@@ -1137,7 +1204,7 @@ function generateRiverEdges(
         break;
       }
 
-      const nextOptions = getInBoundsNeighbours(cursor.coord, width, height)
+      const nextOptions = getInBoundsNeighbours(cursor.coord, width, height, isWrapped)
         .map((neighbor) => samples[hexKey(neighbor)])
         .filter((neighbor): neighbor is GeneratedTileSample => Boolean(neighbor))
         .map((neighbor) => {
@@ -1196,9 +1263,10 @@ function applyCliffEdges(
   edgesByHex: Record<HexId, HexEdgeMap>,
   width: number,
   height: number,
+  isWrapped: boolean,
 ): void {
   for (const sample of Object.values(samples)) {
-    for (const neighbor of getInBoundsNeighbours(sample.coord, width, height)) {
+    for (const neighbor of getInBoundsNeighbours(sample.coord, width, height, isWrapped)) {
       if (neighbor.q < sample.coord.q || neighbor.r < sample.coord.r - 1) continue;
 
       const neighborTile = samples[hexKey(neighbor)];
@@ -1281,9 +1349,10 @@ export function generateWorldSnapshot(
     generateTileSamples(width, height, resolvedOptions),
     width,
     height,
+    resolvedOptions.isWrapped,
   );
-  const riverEdges = generateRiverEdges(sampledMap, width, height, resolvedOptions.seed);
-  applyCliffEdges(sampledMap, riverEdges, width, height);
+  const riverEdges = generateRiverEdges(sampledMap, width, height, resolvedOptions.seed, resolvedOptions.isWrapped);
+  applyCliffEdges(sampledMap, riverEdges, width, height, resolvedOptions.isWrapped);
 
   const resolvedDetailsByHex: Record<HexId, ResolvedTileData> = {};
   const provisionalMap = Object.values(sampledMap).reduce<Record<HexId, Tile>>((map, sample) => {
@@ -1334,6 +1403,7 @@ export function generateWorldSnapshot(
     width,
     height,
     resolvedOptions.seed,
+    resolvedOptions.isWrapped,
   );
   const debug = Object.values(map).reduce<Record<HexId, WorldgenDebugTile>>((debugMap, tile) => {
     const detail = resolvedDetailsByHex[tile.hex_id]!;
@@ -1353,12 +1423,12 @@ export function generateWorldSnapshot(
       hasRiver: hasRiverEdge(tile.edges),
       hasCliff: countEdgeType(createHexEdges(tile.edges), "cliff") > 0,
       spawnScore: isSpawnableTile(tile)
-        ? scoreSpawnTile(tile, detail.sample, map, width, height)
+        ? scoreSpawnTile(tile, detail.sample, map, width, height, resolvedOptions.isWrapped)
         : null,
     };
     return debugMap;
   }, {});
-  const spawnRecommendations = buildSpawnCandidates(map, debug, width, height)
+  const spawnRecommendations = buildSpawnCandidates(map, debug, width, height, resolvedOptions.isWrapped)
     .slice(0, 6)
     .map((candidate) => ({
       hexId: candidate.hexId,
@@ -1372,7 +1442,7 @@ export function generateWorldSnapshot(
     worldgen: resolvedOptions,
     map,
     debug,
-    summary: buildWorldgenSummary(map, debug, width, height),
+    summary: buildWorldgenSummary(map, debug, width, height, resolvedOptions.isWrapped),
     spawnRecommendations,
   };
 }
@@ -1402,6 +1472,7 @@ export function createInitialState(
     snapshot.debug,
     DEFAULT_MAP_WIDTH,
     DEFAULT_MAP_HEIGHT,
+    resolvedWorldgen.isWrapped,
   );
 
   const players: Player[] = [
@@ -1538,6 +1609,7 @@ export function createInitialState(
     globalModifiers: {},
     activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
+    worldgen: resolvedWorldgen,
     randomSeed: resolvedWorldgen.seed,
   };
 

@@ -6,7 +6,7 @@ export * from "./state/initial";
 export * from "./actions/registry";
 export * from "./systems/pipeline";
 export { runVisibilitySystem } from "./systems/visibilitySystem";
-export { hexNeighbours, parseHexKey, hexKey, hexPath } from "./utils/hexMath";
+export { hexNeighbours, parseHexKey, hexKey, hexPath, wrapHexCoordinate } from "./utils/hexMath";
 export * from "./utils/economyMath";
 export * from "./utils/prng";
 export { validateTileConfiguration, validateTileSnapshot } from "./utils/terrainValidation";

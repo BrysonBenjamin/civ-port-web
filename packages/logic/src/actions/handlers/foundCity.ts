@@ -39,8 +39,11 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
     const unit = state.units[unitIdx];
     const cityId = `city-${++cityCounter}`;
 
+    const wrapOptions = state.worldgen?.isWrapped
+      ? { wrap: true as const, mapWidth: state.mapSize.width }
+      : undefined;
     const tileCoord = HexMath.parseHexKey(unit.position);
-    const neighbourIds = HexMath.hexNeighbours(tileCoord).filter(
+    const neighbourIds = HexMath.hexNeighbours(tileCoord, wrapOptions).filter(
       (nId) => state.map[nId] !== undefined
     );
     const territory: HexId[] = [unit.position, ...neighbourIds];

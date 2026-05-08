@@ -56,9 +56,12 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
       };
     }
 
+    const wrapOptions = state.worldgen?.isWrapped
+      ? { wrap: true as const, mapWidth: state.mapSize.width }
+      : undefined;
     const originCoord = HexMath.parseHexKey(unit.position);
     const destCoord = HexMath.parseHexKey(params.target_hex);
-    if (!HexMath.isAdjacent(originCoord, destCoord))
+    if (!HexMath.isAdjacent(originCoord, destCoord, wrapOptions))
       return { valid: false, reason: `Destination not adjacent.` };
 
     return { valid: true };

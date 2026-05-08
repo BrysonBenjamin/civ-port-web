@@ -52,6 +52,8 @@ function buildWorldBoundsFromCoords(coords: readonly HexCoordinate[]): WorldBoun
 
   const worldWidth = maxX - minX;
   const worldHeight = maxZ - minZ;
+  const mapWidth = new Set(coords.map((coord) => coord.q)).size;
+  const mapHeight = new Set(coords.map((coord) => coord.r)).size;
 
   return {
     minX,
@@ -62,8 +64,8 @@ function buildWorldBoundsFromCoords(coords: readonly HexCoordinate[]): WorldBoun
     centerZ: (minZ + maxZ) / 2,
     worldWidth,
     worldHeight,
-    mapWidth: 0,
-    mapHeight: 0,
+    mapWidth,
+    mapHeight,
   };
 }
 

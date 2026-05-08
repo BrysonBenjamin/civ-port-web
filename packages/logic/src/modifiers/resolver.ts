@@ -67,7 +67,10 @@ export function checkRequirement(
       const pos = getEntityPosition(entityId, state);
       if (!pos) return false;
       const coord = parseHexKey(pos);
-      return hexNeighbours(coord).some((n) => {
+      const wrapOptions = state.worldgen?.isWrapped
+        ? { wrap: true as const, mapWidth: state.mapSize.width }
+        : undefined;
+      return hexNeighbours(coord, wrapOptions).some((n) => {
         const tile = state.map[n];
         return (
           tile !== undefined &&
