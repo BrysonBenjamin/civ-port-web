@@ -2,7 +2,7 @@
 id: T-X008
 domain: cross
 title: Replace tile-to-tile river carving with vertex-based river and lake worldgen
-status: in-progress
+status: done
 priority: high
 depends_on: [T-L107, T-L112, T-X007]
 blocks: []
@@ -11,6 +11,7 @@ linked_debt: []
 linked_adr: [ADR-001, ADR-003, ADR-005, ADR-007, ADR-008]
 created: 2026-05-08
 updated: 2026-05-08
+completed_date: 2026-05-08
 ---
 
 # T-X008: Vertex-Based River and Lake Worldgen
