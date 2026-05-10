@@ -497,6 +497,85 @@ describe("initial edge generation", () => {
     }
   });
 
+  it("keeps both pangaea and continents stocked with varied uplands", () => {
+    const settings = [
+      { mapType: "pangaea" as const, seed: 42 },
+      { mapType: "pangaea" as const, seed: 84 },
+      { mapType: "continents" as const, seed: 42 },
+      { mapType: "continents" as const, seed: 99 },
+    ];
+
+    const uplandCounts = settings.map((worldgen) => {
+      const snapshot = generateWorldSnapshot(24, 24, worldgen);
+      return Object.values(snapshot.map).reduce((counts, tile) => {
+        if (tile.feature === "hills") counts.hills += 1;
+        if (tile.feature === "mountains" || tile.feature === "volcano") counts.mountains += 1;
+        return counts;
+      }, { hills: 0, mountains: 0 });
+    });
+
+    for (const counts of uplandCounts) {
+      expect(counts.hills).toBeGreaterThan(12);
+      expect(counts.mountains).toBeGreaterThan(0);
+    }
+
+    const distinctMountainCounts = new Set(uplandCounts.map((counts) => counts.mountains));
+    expect(distinctMountainCounts.size).toBeGreaterThan(1);
+    expect(uplandCounts.some((counts) => counts.mountains > 2)).toBe(true);
+  });
+
+  it("keeps mountain clumps thinner while extending surrounding uplands", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42 }),
+    ];
+
+    for (const snapshot of snapshots) {
+      let maxMountainNeighbors = 0;
+      let hillCount = 0;
+      let mountainCount = 0;
+
+      for (const tile of Object.values(snapshot.map)) {
+        if (tile.feature === "hills") hillCount += 1;
+        if (tile.feature !== "mountains" && tile.feature !== "volcano") continue;
+        mountainCount += 1;
+
+        const mountainNeighbors = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, -1],
+          [-1, 1],
+        ].reduce((count, [dq, dr]) => {
+          const neighbor = snapshot.map[`${tile.coord.q + dq},${tile.coord.r + dr}`];
+          return count + (
+            neighbor && (neighbor.feature === "mountains" || neighbor.feature === "volcano")
+              ? 1
+              : 0
+          );
+        }, 0);
+
+        maxMountainNeighbors = Math.max(maxMountainNeighbors, mountainNeighbors);
+      }
+
+      expect(mountainCount).toBeGreaterThan(0);
+      expect(hillCount).toBeGreaterThan(mountainCount);
+      expect(maxMountainNeighbors).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("splits shoreline water into ocean, coast, and inland lakes", () => {
+    const pangaea = generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42 });
+    const continents = generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42 });
+
+    expect(pangaea.summary.oceanTiles).toBeGreaterThan(0);
+    expect(pangaea.summary.coastTiles).toBeGreaterThan(0);
+    expect(continents.summary.oceanTiles).toBeGreaterThan(0);
+    expect(continents.summary.coastTiles).toBeGreaterThan(0);
+    expect([pangaea.summary.lakeTiles, continents.summary.lakeTiles].some((count) => count > 0)).toBe(true);
+  });
+
   it("keeps worldgen summaries deterministic for the same seed and type", () => {
     const first = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 17 });
     const second = generateWorldSnapshot(18, 18, { mapType: "continents", seed: 17 });

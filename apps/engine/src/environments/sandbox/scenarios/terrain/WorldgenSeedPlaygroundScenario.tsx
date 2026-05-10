@@ -20,6 +20,7 @@ type PlaygroundLayer =
   | 'moisture'
   | 'temperature'
   | 'tectonic'
+  | 'hydrology'
   | 'ownership';
 
 const MAP_TYPE_OPTIONS: Record<string, MapGenerationType> = {
@@ -33,6 +34,7 @@ const LAYER_OPTIONS: Record<string, PlaygroundLayer> = {
   Moisture: 'moisture',
   Temperature: 'temperature',
   Tectonic: 'tectonic',
+  Hydrology: 'hydrology',
   Ownership: 'ownership',
 };
 
@@ -81,8 +83,77 @@ function transformTileForLayer(
   if (layer === 'ownership') {
     return {
       ...tile,
-      baseTerrain: tile.baseTerrain === 'ocean' ? 'ocean' : tile.baseTerrain === 'coast' ? 'coast' : 'plains',
+      baseTerrain: tile.baseTerrain === 'ocean'
+        ? 'ocean'
+        : tile.baseTerrain === 'coast'
+          ? 'coast'
+          : tile.baseTerrain === 'lake'
+            ? 'lake'
+            : 'plains',
       feature: tile.feature === 'mountains' || tile.feature === 'volcano' ? tile.feature : 'none',
+    };
+  }
+
+  if (layer === 'hydrology') {
+    if (tile.baseTerrain === 'ocean' || tile.baseTerrain === 'coast' || tile.baseTerrain === 'lake') {
+      return {
+        ...tile,
+        feature: 'none',
+      };
+    }
+
+    if (debug.riverSourceScore !== null) {
+      return {
+        ...tile,
+        baseTerrain: 'snow',
+        feature: 'mountains',
+      };
+    }
+
+    if (debug.riverTermination === 'confluence') {
+      return {
+        ...tile,
+        baseTerrain: 'grassland',
+        feature: 'woods',
+      };
+    }
+
+    if (debug.riverTermination === 'outlet') {
+      return {
+        ...tile,
+        baseTerrain: 'desert',
+        feature: 'none',
+      };
+    }
+
+    if (debug.riverTermination === 'lake') {
+      return {
+        ...tile,
+        baseTerrain: 'lake',
+        feature: 'none',
+      };
+    }
+
+    if (debug.riverTermination === 'water') {
+      return {
+        ...tile,
+        baseTerrain: 'coast',
+        feature: 'none',
+      };
+    }
+
+    if (debug.hasRiver) {
+      return {
+        ...tile,
+        baseTerrain: (debug.riverDistanceToWater <= 2 ? 'grassland' : 'plains'),
+        feature: tile.feature === 'hills' ? 'hills' : 'none',
+      };
+    }
+
+    return {
+      ...tile,
+      baseTerrain: debug.riverDistanceToWater <= 2 ? 'tundra' : 'snow',
+      feature: 'none',
     };
   }
 
@@ -321,6 +392,7 @@ export function WorldgenSeedPlaygroundScenario() {
       edgeOverlay: focusHexId
         ? {
           focusHexId,
+          showAllEdges: true,
           showCornerMarkers,
         }
         : undefined,
@@ -349,6 +421,8 @@ export function WorldgenSeedPlaygroundScenario() {
         <div>land {formatRatio(snapshot.summary.landRatio)} · clusters {snapshot.summary.landClusters}</div>
         <div>center land {formatRatio(snapshot.summary.centerLandRatio)} · edge water {formatRatio(snapshot.summary.edgeWaterRatio)}</div>
         <div>rivers {snapshot.summary.riverEdges} · lakes {snapshot.summary.lakeTiles} · cliffs {snapshot.summary.cliffEdges}</div>
+        <div>sources {snapshot.summary.riverSources} · avg len {formatFloat(snapshot.summary.averageRiverLength)}</div>
+        <div>mouths {snapshot.summary.riverWaterTerminations} · confluences {snapshot.summary.riverConfluenceTerminations} · outlets {snapshot.summary.riverOutletTerminations} · lake sinks {snapshot.summary.riverLakeTerminations}</div>
         <div>avg temp {formatFloat(snapshot.summary.averageTemperature)} · avg moisture {formatFloat(snapshot.summary.averageMoisture)}</div>
         <div style={{ marginTop: 8, opacity: 0.8 }}>
           Click a tile to inspect its worldgen values and owned river/cliff edges.
@@ -365,6 +439,7 @@ export function WorldgenSeedPlaygroundScenario() {
         {layer === 'moisture' && <div>Desert is dry, plains are semi-dry, grassland is wet, and forested tiles are saturated.</div>}
         {layer === 'temperature' && <div>Snow is coldest, tundra is cool, plains/grassland are temperate, and desert is hottest.</div>}
         {layer === 'tectonic' && <div>Cool tones are stable crust; warm tones and hills/mountains mark plate pressure and uplift.</div>}
+        {layer === 'hydrology' && <div>Snow peaks mark river sources, green woods mark confluences, beige land marks dry uplands, and coast/lake markers show terminations.</div>}
         {layer === 'ownership' && <div>Neutral terrain view for reading shared-edge rivers and cliffs with minimal color noise.</div>}
       </div>
 
@@ -378,6 +453,8 @@ export function WorldgenSeedPlaygroundScenario() {
             <div>temperature {formatFloat(focusedDebug.temperature)} · moisture {formatFloat(focusedDebug.moisture)}</div>
             <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
             <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
+            <div>river dist: {formatFloat(focusedDebug.riverDistanceToWater)} · source score {focusedDebug.riverSourceScore === null ? 'none' : formatFloat(focusedDebug.riverSourceScore)}</div>
+            <div>river path: {focusedDebug.riverPathLength === null ? 'none' : focusedDebug.riverPathLength} · termination {focusedDebug.riverTermination ?? 'none'}</div>
             <div>spawn score: {focusedDebug.spawnScore === null ? 'blocked' : formatFloat(focusedDebug.spawnScore)}</div>
             <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
             <div>

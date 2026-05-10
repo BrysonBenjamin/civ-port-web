@@ -227,16 +227,8 @@ export default function HexEdgeOverlay({
   curvature,
 }: HexEdgeOverlayProps) {
   const { edgeStrips, cornerMarkers } = useMemo(() => {
-    const strips: EdgeStripInstance[] = edgeOverlay?.focusHexId
+    const strips: EdgeStripInstance[] = edgeOverlay?.showAllEdges
       ? (() => {
-        const centerTile = mapData[edgeOverlay.focusHexId];
-        if (!centerTile) return [];
-
-        return VISIBLE_HEX_SIDES
-          .map((side) => buildVisibleSideStrip(centerTile, mapData, side, wrapBand, curvature))
-          .filter((strip): strip is EdgeStripInstance => strip !== null);
-      })()
-      : (() => {
         const nextStrips: EdgeStripInstance[] = [];
 
         Object.entries(mapData).forEach(([hexId, tile]) => {
@@ -249,6 +241,29 @@ export default function HexEdgeOverlay({
         });
 
         return nextStrips;
+      })()
+      : edgeOverlay?.focusHexId
+        ? (() => {
+          const centerTile = mapData[edgeOverlay.focusHexId];
+          if (!centerTile) return [];
+
+          return VISIBLE_HEX_SIDES
+            .map((side) => buildVisibleSideStrip(centerTile, mapData, side, wrapBand, curvature))
+            .filter((strip): strip is EdgeStripInstance => strip !== null);
+        })()
+        : (() => {
+          const nextStrips: EdgeStripInstance[] = [];
+
+          Object.entries(mapData).forEach(([hexId, tile]) => {
+            (['NE', 'E', 'SE'] as const).forEach((edge) => {
+              const strip = buildOwnedEdgeStrip(hexId, tile, edge, wrapBand, curvature);
+              if (strip) {
+                nextStrips.push(strip);
+              }
+            });
+          });
+
+          return nextStrips;
       })();
 
     const primaryTile = edgeOverlay?.focusHexId

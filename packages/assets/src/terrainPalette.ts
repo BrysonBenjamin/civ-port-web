@@ -37,9 +37,9 @@ export const TERRAIN_PALETTE_PRESETS: readonly TerrainPalettePreset[] = [
       grassland: "#58b34c",
       tundra: "#8fb1bf",
       desert: "#dfb35d",
-      coast: "#4f91d9",
-      ocean: "#2f74c8",
-      lake: "#6ba7de",
+      coast: "#6ab8f6",
+      ocean: "#245cb8",
+      lake: "#4fd3d7",
       snow: "#eef4fb",
     },
     feature: {

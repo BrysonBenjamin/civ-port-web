@@ -38,6 +38,113 @@ function getTouchingTerrainTypes(
   return [...touching.values()];
 }
 
+function getRiverComponentSizes(
+  snapshot: ReturnType<typeof generateWorldSnapshot>,
+): number[] {
+  const vertexGraph = new Map<string, Set<string>>();
+
+  for (const tile of Object.values(snapshot.map)) {
+    const edges = tile.edges ?? createHexEdges();
+
+    for (const edge of ["NE", "E", "SE"] as const) {
+      if (edges[edge] !== "river") continue;
+
+      const [start, end] = getOwnedEdgeVertices(tile.coord, edge);
+
+      const startNeighbors = vertexGraph.get(start.id) ?? new Set<string>();
+      startNeighbors.add(end.id);
+      vertexGraph.set(start.id, startNeighbors);
+
+      const endNeighbors = vertexGraph.get(end.id) ?? new Set<string>();
+      endNeighbors.add(start.id);
+      vertexGraph.set(end.id, endNeighbors);
+    }
+  }
+
+  const visitedVertices = new Set<string>();
+  const componentSizes: number[] = [];
+
+  for (const vertexId of vertexGraph.keys()) {
+    if (visitedVertices.has(vertexId)) continue;
+
+    const queue = [vertexId];
+    let edgeCount = 0;
+    visitedVertices.add(vertexId);
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const neighbors = vertexGraph.get(current) ?? new Set<string>();
+      edgeCount += neighbors.size;
+
+      for (const neighbor of neighbors) {
+        if (visitedVertices.has(neighbor)) continue;
+        visitedVertices.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+
+    componentSizes.push(edgeCount / 2);
+  }
+
+  return componentSizes.sort((a, b) => a - b);
+}
+
+function getRiverComponentStats(
+  snapshot: ReturnType<typeof generateWorldSnapshot>,
+): Array<{ vertexCount: number; edgeCount: number }> {
+  const vertexGraph = new Map<string, Set<string>>();
+
+  for (const tile of Object.values(snapshot.map)) {
+    const edges = tile.edges ?? createHexEdges();
+
+    for (const edge of ["NE", "E", "SE"] as const) {
+      if (edges[edge] !== "river") continue;
+
+      const [start, end] = getOwnedEdgeVertices(tile.coord, edge);
+
+      const startNeighbors = vertexGraph.get(start.id) ?? new Set<string>();
+      startNeighbors.add(end.id);
+      vertexGraph.set(start.id, startNeighbors);
+
+      const endNeighbors = vertexGraph.get(end.id) ?? new Set<string>();
+      endNeighbors.add(start.id);
+      vertexGraph.set(end.id, endNeighbors);
+    }
+  }
+
+  const visitedVertices = new Set<string>();
+  const stats: Array<{ vertexCount: number; edgeCount: number }> = [];
+
+  for (const vertexId of vertexGraph.keys()) {
+    if (visitedVertices.has(vertexId)) continue;
+
+    const queue = [vertexId];
+    let vertexCount = 0;
+    let edgeCount = 0;
+    visitedVertices.add(vertexId);
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const neighbors = vertexGraph.get(current) ?? new Set<string>();
+      vertexCount += 1;
+      edgeCount += neighbors.size;
+
+      for (const neighbor of neighbors) {
+        if (visitedVertices.has(neighbor)) continue;
+        visitedVertices.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+
+    stats.push({
+      vertexCount,
+      edgeCount: edgeCount / 2,
+    });
+  }
+
+  return stats;
+}
+
 describe("vertex hydrology helpers", () => {
   it("shares canonical vertex identities across neighboring hexes", () => {
     const center = getHexVertices({ q: 0, r: 0 });
@@ -74,6 +181,57 @@ describe("vertex-based river generation", () => {
 
     expect(dense.summary.riverEdges).toBeGreaterThan(sparse.summary.riverEdges);
     expect(dense.summary.terrainCounts).toEqual(sparse.summary.terrainCounts);
+  });
+
+  it("suppresses isolated micro-river components", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 99, riverDensity: 1.4 }),
+    ];
+
+    for (const snapshot of snapshots) {
+      const componentSizes = getRiverComponentSizes(snapshot);
+      expect(componentSizes.length).toBeGreaterThan(0);
+      expect(componentSizes.every((size) => size >= 4)).toBe(true);
+    }
+  });
+
+  it("keeps river components acyclic", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 99, riverDensity: 1.4 }),
+    ];
+
+    for (const snapshot of snapshots) {
+      const componentStats = getRiverComponentStats(snapshot);
+      expect(componentStats.length).toBeGreaterThan(0);
+
+      for (const component of componentStats) {
+        expect(component.edgeCount).toBe(component.vertexCount - 1);
+      }
+    }
+  });
+
+  it("reports river source and termination diagnostics", () => {
+    const snapshot = generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 });
+
+    expect(snapshot.summary.riverSources).toBeGreaterThan(0);
+    expect(
+      snapshot.summary.riverWaterTerminations
+      + snapshot.summary.riverConfluenceTerminations
+      + snapshot.summary.riverOutletTerminations
+      + snapshot.summary.riverLakeTerminations,
+    ).toBe(snapshot.summary.riverSources);
+    expect(snapshot.summary.averageRiverLength).toBeGreaterThan(0);
+
+    const sourceTiles = Object.values(snapshot.debug).filter((tile) => tile.riverSourceScore !== null);
+    const terminationTiles = Object.values(snapshot.debug).filter((tile) => tile.riverTermination !== null);
+
+    expect(sourceTiles.length).toBe(snapshot.summary.riverSources);
+    expect(terminationTiles.length).toBeGreaterThan(0);
+    expect(sourceTiles.every((tile) => (tile.riverPathLength ?? 0) > 0)).toBe(true);
   });
 
   it("terminates river networks into water, lakes, or map outlets", () => {
@@ -133,8 +291,14 @@ describe("vertex-based river generation", () => {
   });
 
   it("only places floodplains on flat river-fed fertile land", () => {
-    const snapshot = generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.5 });
-    const floodplains = Object.values(snapshot.map).filter((tile) => tile.feature === "floodplains");
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.5 }),
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 77, riverDensity: 1.5 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.5 }),
+    ];
+    const floodplains = snapshots.flatMap((snapshot) => (
+      Object.values(snapshot.map).filter((tile) => tile.feature === "floodplains")
+    ));
 
     expect(floodplains.length).toBeGreaterThan(0);
 

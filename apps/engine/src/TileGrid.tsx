@@ -124,7 +124,6 @@ export default function TileGrid({
       const hillMask = max(hillFeatureMask, hillReliefMask);
       const mountainScalar = mul(mul(elevationNode, float(1.18)), mountainMask);
       const hillOnlyScalar = mul(elevationNode, mul(hillMask, sub(float(1.0), mountainMask)));
-      const hillScalar = add(mountainScalar, hillOnlyScalar);
       const topWallMask = smoothstep(float(-0.05), float(0.24), positionLocal.y);
       const topCapMask = smoothstep(float(0.02), float(0.25), positionLocal.y);
       const radialRatio = div(
@@ -132,12 +131,81 @@ export default function TileGrid({
         float(HexConstants.SIZE * HexConstants.SIZE),
       );
       const centerFalloff = max(float(0.0), sub(float(1.0), radialRatio));
-      const hillBaseLift = mul(hillScalar, mul(topWallMask, float(0.22)));
-      const hillPeakLift = mul(
-        hillScalar,
+      const hillShoulderBandOuter = smoothstep(float(0.16), float(0.42), radialRatio);
+      const hillShoulderBandInner = smoothstep(float(0.44), float(0.72), radialRatio);
+      const hillShoulderRingMask = mul(
+        topCapMask,
+        mul(hillShoulderBandOuter, sub(float(1.0), hillShoulderBandInner)),
+      );
+      const hillCrownCoordA = vec3(
+        div(positionWorld.x, float(0.94)),
+        add(float(5.36), mul(elevationNode, float(0.42))),
+        div(positionWorld.z, float(0.94)),
+      );
+      const hillCrownCoordB = vec3(
+        div(add(positionWorld.x, mul(positionWorld.z, float(0.34))), float(1.18)),
+        add(float(2.18), mul(elevationNode, float(0.28))),
+        div(sub(positionWorld.z, mul(positionWorld.x, float(0.22))), float(1.04)),
+      );
+      const hillCrownCoordC = vec3(
+        div(sub(positionWorld.x, mul(positionWorld.z, float(0.28))), float(0.86)),
+        add(float(7.14), mul(elevationNode, float(0.36))),
+        div(add(positionWorld.z, mul(positionWorld.x, float(0.18))), float(1.22)),
+      );
+      const hillCrownNoiseA = mx_fractal_noise_float(hillCrownCoordA, 3, 2.05, 0.5, 1.0);
+      const hillCrownNoiseB = mx_fractal_noise_float(hillCrownCoordB, 3, 2.2, 0.52, 1.0);
+      const hillCrownNoiseC = mx_fractal_noise_float(hillCrownCoordC, 3, 2.12, 0.5, 1.0);
+      const hillCrownMaskA = smoothstep(float(0.52), float(0.84), hillCrownNoiseA);
+      const hillCrownMaskB = smoothstep(float(0.48), float(0.8), hillCrownNoiseB);
+      const hillCrownMaskC = smoothstep(float(0.5), float(0.82), hillCrownNoiseC);
+      const hillClusterMask = max(
+        max(mul(hillCrownMaskA, float(0.9)), mul(hillCrownMaskB, float(0.78))),
+        mul(hillCrownMaskC, float(0.72)),
+      );
+      const mountainBaseLift = mul(mountainScalar, mul(topWallMask, float(0.22)));
+      const mountainPeakLift = mul(
+        mountainScalar,
         mul(topCapMask, mul(mul(centerFalloff, centerFalloff), float(0.82))),
       );
-      const tileSurfaceLift = add(hillBaseLift, hillPeakLift);
+      const hillShoulderLift = mul(hillOnlyScalar, mul(topWallMask, float(0.1)));
+      const hillRingLift = mul(
+        hillOnlyScalar,
+        mul(hillShoulderRingMask, mix(float(0.14), float(0.28), hillClusterMask)),
+      );
+      const hillCrownLift = mul(
+        hillOnlyScalar,
+        mul(
+          topCapMask,
+          mul(
+            mul(centerFalloff, centerFalloff),
+            mix(float(0.72), float(1.18), hillClusterMask),
+          ),
+        ),
+      );
+      const hillLobeLift = mul(
+        hillOnlyScalar,
+        mul(
+          topCapMask,
+          mul(
+            centerFalloff,
+            add(
+              add(mul(hillCrownMaskA, float(0.12)), mul(hillCrownMaskB, float(0.1))),
+              mul(hillCrownMaskC, float(0.08)),
+            ),
+          ),
+        ),
+      );
+      const hillMicroLift = mul(
+        hillOnlyScalar,
+        mul(
+          topCapMask,
+          mul(mul(centerFalloff, hillClusterMask), float(0.22)),
+        ),
+      );
+      const tileSurfaceLift = add(
+        add(mountainBaseLift, mountainPeakLift),
+        add(hillShoulderLift, add(hillRingLift, add(hillCrownLift, add(hillLobeLift, hillMicroLift)))),
+      );
       const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
       const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
       const focusX = float(curvature?.focusX ?? 0);
@@ -163,6 +231,8 @@ export default function TileGrid({
       const isOcean = equal(typeIdNode, float(5.0)) as any;
       const isSnow = equal(typeIdNode, float(6.0)) as any;
       const isCoast = equal(typeIdNode, float(7.0)) as any;
+      const isLake = equal(typeIdNode, float(8.0)) as any;
+      const isHill = equal(featureTypeNode, float(2.0)) as any;
       const isMarsh = equal(featureTypeNode, float(4.0)) as any;
       const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
       const parchmentTint = vec3(float(0.843), float(0.769), float(0.627));
@@ -254,12 +324,21 @@ export default function TileGrid({
       const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
       const staticWaterRipple = mx_noise_float(staticWaterRippleCoord, float(1.0), float(0.0));
       const animatedWaterRipple = mx_noise_float(animatedWaterRippleCoord, float(1.0), float(0.0));
+      const hillShadeAxis = add(
+        div(positionLocal.x, float(HexConstants.SIZE)),
+        mul(div(positionLocal.z, float(HexConstants.SIZE)), float(0.72)),
+      );
+      const hillHighlightMask = smoothstep(float(-0.28), float(0.34), hillShadeAxis);
+      const hillShadowMask = smoothstep(float(0.2), float(0.92), hillClusterMask);
+      const hillContourLight = smoothstep(float(0.24), float(0.78), hillShadeAxis);
 
       const plainsColor = color(terrainPalette.terrain.plains);
       const grasslandColor = color(terrainPalette.terrain.grassland);
       const tundraColor = color(terrainPalette.terrain.tundra);
       const desertColor = color(terrainPalette.terrain.desert);
+      const coastColor = color(terrainPalette.terrain.coast);
       const oceanColor = color(terrainPalette.terrain.ocean);
+      const lakeColor = color(terrainPalette.terrain.lake);
       const snowColor = color(terrainPalette.terrain.snow);
 
       const resolveSurfaceColors = (
@@ -277,6 +356,8 @@ export default function TileGrid({
         const isOceanNode = equal(terrainTypeNode as any, float(5.0)) as any;
         const isSnowNode = equal(terrainTypeNode as any, float(6.0)) as any;
         const isCoastNode = equal(terrainTypeNode as any, float(7.0)) as any;
+        const isLakeNode = equal(terrainTypeNode as any, float(8.0)) as any;
+        const isHillNode = equal(surfaceFeatureTypeNode as any, float(2.0)) as any;
         const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
         const isFloodplainsNode = equal(surfaceFeatureTypeNode as any, float(8.0)) as any;
 
@@ -304,6 +385,12 @@ export default function TileGrid({
         );
         const snowSurfaceColor = mul(snowBase, mix(float(0.95), float(1.04), macroNoise));
 
+        const landBaseColor = select(isPlainsNode, plainsBase,
+          select(isGrasslandNode, grasslandBase,
+          select(isDesertNode, desertBase,
+          select(isTundraNode, tundraBase,
+          select(isSnowNode, snowBase, plainsBase)))));
+
         const landSurfaceColor = select(isPlainsNode, plainsSurfaceColor,
           select(isGrasslandNode, grasslandSurfaceColor,
           select(isDesertNode, desertSurfaceColor,
@@ -320,16 +407,66 @@ export default function TileGrid({
           mix(floodplainWetTint, floodplainSiltTint, smoothstep(float(0.28), float(0.82), floodplainRibbonNoise)),
           smoothstep(float(0.22), float(0.74), floodplainNoise),
         );
+        const hillShadeScalar = mul(
+          mix(float(0.84), float(1.16), hillHighlightMask),
+          mix(float(0.9), float(1.12), hillShadowMask),
+        );
+        const hillBaseTone = mix(landSurfaceColor, landBaseColor, float(0.62));
+        const hillTintedBase = mul(hillBaseTone, vec3(float(0.95), float(0.98), float(0.9)));
+        const hillContourTint = mix(
+          mul(hillTintedBase, float(0.78)),
+          mul(hillTintedBase, mix(float(1.04), float(1.14), hillContourLight)),
+          mul(hillShoulderRingMask, float(0.68)),
+        );
+        const hillLobeTint = mix(
+          mul(hillTintedBase, float(0.9)),
+          mul(hillTintedBase, float(1.16)),
+          mul(topCapMask, mul(hillClusterMask, float(0.84))),
+        );
+        const hillSurfaceColor = mix(
+          mix(
+            hillTintedBase,
+            hillContourTint,
+            mul(hillShoulderRingMask, float(0.86)),
+          ),
+          hillLobeTint,
+          mul(topCapMask, float(0.7)),
+        );
+        const styledHillSurfaceColor = mix(
+          hillSurfaceColor,
+          mul(hillTintedBase, hillShadeScalar),
+          mul(topSurfaceBlend, float(0.96)),
+        );
 
         const staticWaterSurfaceColor = mix(
           mul(vec3(oceanColor as any), mix(float(0.82), float(1.05), staticWaterNoise)),
           oceanHighlightColor,
           mul(smoothstep(float(0.44), float(0.82), staticWaterRipple), float(0.2)),
         );
+        const staticCoastSurfaceColor = mix(
+          mul(vec3(coastColor as any), mix(float(0.88), float(1.08), staticWaterNoise)),
+          vec3(float(0.86), float(0.95), float(1.0)),
+          mul(smoothstep(float(0.42), float(0.84), staticWaterRipple), float(0.24)),
+        );
+        const staticLakeSurfaceColor = mix(
+          mul(vec3(lakeColor as any), mix(float(0.9), float(1.04), staticWaterNoise)),
+          vec3(float(0.82), float(1.0), float(0.97)),
+          mul(smoothstep(float(0.46), float(0.86), staticWaterRipple), float(0.18)),
+        );
         const animatedWaterSurfaceColor = mix(
           mul(vec3(oceanColor as any), mix(float(0.78), float(1.12), animatedWaterNoise)),
           oceanHighlightColor,
           mul(smoothstep(float(0.36), float(0.88), animatedWaterRipple), float(0.34)),
+        );
+        const animatedCoastSurfaceColor = mix(
+          mul(vec3(coastColor as any), mix(float(0.84), float(1.12), animatedWaterNoise)),
+          vec3(float(0.9), float(0.98), float(1.0)),
+          mul(smoothstep(float(0.32), float(0.86), animatedWaterRipple), float(0.28)),
+        );
+        const animatedLakeSurfaceColor = mix(
+          mul(vec3(lakeColor as any), mix(float(0.88), float(1.08), animatedWaterNoise)),
+          vec3(float(0.86), float(1.0), float(0.98)),
+          mul(smoothstep(float(0.38), float(0.9), animatedWaterRipple), float(0.22)),
         );
 
         const styledLandColor = mix(
@@ -337,7 +474,11 @@ export default function TileGrid({
           select(
             isMarshNode,
             marshSurfaceColor,
-            select(isFloodplainsNode, floodplainSurfaceColor, landSurfaceColor),
+            select(
+              isFloodplainsNode,
+              floodplainSurfaceColor,
+              select(isHillNode, styledHillSurfaceColor, landSurfaceColor),
+            ),
           ),
           topSurfaceBlend,
         );
@@ -346,12 +487,20 @@ export default function TileGrid({
           fogReferenceColorNode: select(
             isOceanNode,
             staticWaterSurfaceColor,
-            select(isCoastNode, staticWaterSurfaceColor, styledLandColor),
+            select(
+              isCoastNode,
+              staticCoastSurfaceColor,
+              select(isLakeNode, staticLakeSurfaceColor, styledLandColor),
+            ),
           ),
           visibleColorNode: select(
             isOceanNode,
             animatedWaterSurfaceColor,
-            select(isCoastNode, animatedWaterSurfaceColor, styledLandColor),
+            select(
+              isCoastNode,
+              animatedCoastSurfaceColor,
+              select(isLakeNode, animatedLakeSurfaceColor, styledLandColor),
+            ),
           ),
         };
       };
@@ -393,9 +542,13 @@ export default function TileGrid({
         isOcean,
         waterRoughnessNode,
         select(
-          isMarsh,
-          marshRoughnessNode,
-          select(equal(featureTypeNode, float(8.0)), floodplainRoughnessNode, landRoughnessNode),
+          isHill,
+          mix(float(0.72), float(0.84), hillClusterMask),
+          select(
+            isMarsh,
+            marshRoughnessNode,
+            select(equal(featureTypeNode, float(8.0)), floodplainRoughnessNode, landRoughnessNode),
+          ),
         ),
       ) as any;
 
@@ -447,6 +600,7 @@ export default function TileGrid({
       const fallbackDesertColor = color(terrainPalette.terrain.desert);
       const fallbackCoastColor = color(terrainPalette.terrain.coast);
       const fallbackOceanColor = color(terrainPalette.terrain.ocean);
+      const fallbackLakeColor = color(terrainPalette.terrain.lake);
       const fallbackSnowColor = color(terrainPalette.terrain.snow);
 
       const biomeColor = select(equal(typeIdNode, float(1.0)), fallbackPlainsColor,
@@ -455,14 +609,17 @@ export default function TileGrid({
         select(equal(typeIdNode, float(4.0)), fallbackDesertColor,
         select(equal(typeIdNode, float(5.0)), fallbackOceanColor,
         select(equal(typeIdNode, float(6.0)), fallbackSnowColor,
-        select(equal(typeIdNode, float(7.0)), fallbackCoastColor, fallbackOceanColor)))))));
+        select(equal(typeIdNode, float(7.0)), fallbackCoastColor,
+        select(equal(typeIdNode, float(8.0)), fallbackLakeColor, fallbackOceanColor))))))));
 
       const fallbackRoughnessNode = select(isOcean, float(0.2),
         select(isCoast, float(0.28),
+        select(isLake, float(0.36),
         select(isSnow, float(0.62),
-        select(isTundra, float(0.72), float(0.9))))) as any;
+        select(isTundra, float(0.72), float(0.9)))))) as any;
       const fallbackMetalnessNode = select(isOcean, float(0.35),
-        select(isCoast, float(0.28), float(0.02))) as any;
+        select(isCoast, float(0.28),
+        select(isLake, float(0.14), float(0.02)))) as any;
 
       const cliffColor = mix(
         color(terrainPalette.cliffShadow),

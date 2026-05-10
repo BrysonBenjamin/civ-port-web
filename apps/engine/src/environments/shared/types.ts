@@ -29,6 +29,7 @@ export interface UnitFocusRequest {
 
 export interface EngineEdgeOverlayConfig {
   focusHexId?: string;
+  showAllEdges?: boolean;
   showCornerMarkers?: boolean;
 }
 

@@ -27,6 +27,7 @@ export interface TerrainTextureSet {
   desert: THREE.Texture;
   coast: THREE.Texture;
   ocean: THREE.Texture;
+  lake: THREE.Texture;
   snow: THREE.Texture;
   rock: THREE.Texture;
 }
@@ -73,6 +74,7 @@ export function createSplatMaterial({
   const snowSample = texture(terrainTextures.snow, worldUV);
   const coastSample = texture(terrainTextures.coast, waterUV);
   const oceanSample = texture(terrainTextures.ocean, waterUV);
+  const lakeSample = texture(terrainTextures.lake, waterUV);
   const rockSample  = texture(terrainTextures.rock,  worldUV);
 
   // normalWorld.y  ≡  dot(normalWorld, vec3(0, 1, 0))
@@ -81,6 +83,7 @@ export function createSplatMaterial({
   const slopeMask = smoothstep(edge0Node, edge1Node, normalWorld.y);
   const isOcean = terrainTypeNode.equal(float(5.0));
   const isCoast = terrainTypeNode.equal(float(7.0));
+  const isLake = terrainTypeNode.equal(float(8.0));
   const landSurface = select(
     terrainTypeNode.equal(float(1.0)),
     plainsSample,
@@ -100,11 +103,18 @@ export function createSplatMaterial({
   );
   const coastMask = smoothstep(float(0.025), float(0.09), elevationNode);
   const waterSurface = select(
+    isLake,
+    lakeSample,
+    select(
     isCoast,
     coastSample,
     mix(oceanSample, coastSample, coastMask),
+    ),
   );
   const splatColor = select(
+    isLake,
+    waterSurface,
+    select(
     isCoast,
     waterSurface,
     select(
@@ -112,8 +122,12 @@ export function createSplatMaterial({
       waterSurface,
       mix(rockSample, landSurface, slopeMask),
     ),
+    ),
   );
   const roughnessNode = select(
+    isLake,
+    float(0.38),
+    select(
     isCoast,
     float(0.32),
     select(
@@ -121,14 +135,19 @@ export function createSplatMaterial({
       mix(float(0.18), float(0.32), coastMask),
       float(0.88),
     ),
+    ),
   );
   const metalnessNode = select(
+    isLake,
+    float(0.14),
+    select(
     isCoast,
     float(0.18),
     select(
       isOcean,
       mix(float(0.36), float(0.18), coastMask),
       float(0.02),
+    ),
     ),
   );
 

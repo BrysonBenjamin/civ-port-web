@@ -158,6 +158,7 @@ function createTerrainTextureSet(terrainPalette: TerrainPalettePreset): TerrainT
     snow: makeBiomeTexture(terrainPalette.terrain.snow, '#ffffff', '#cfdceb', 0.6),
     coast: makeWaterTexture(terrainPalette.terrain.coast, '#9edff4', '#f6f8ff'),
     ocean: makeWaterTexture(terrainPalette.terrain.ocean, '#4a92e3', '#d6efff'),
+    lake: makeWaterTexture(terrainPalette.terrain.lake, '#bcfdff', '#f7ffff'),
     rock: makeBiomeTexture(terrainPalette.cliffBase, '#b6977d', terrainPalette.cliffShadow, 1.1),
   };
 }
