@@ -1,0 +1,8 @@
+name = "civ-port-web"
+main = "apps/portal/.open-next/worker.js"
+compatibility_date = "2026-05-08"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "apps/portal/.open-next/assets"
+binding = "ASSETS"
