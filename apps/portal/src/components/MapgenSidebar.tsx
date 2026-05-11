@@ -80,6 +80,7 @@ interface MapgenSidebarProps {
   onCurvedHorizonChange: (v: boolean) => void;
   curvatureFactor: number;
   onCurvatureFactorChange: (v: number) => void;
+  onResetCamera: () => void;
 }
 
 export function MapgenSidebar({
@@ -92,6 +93,7 @@ export function MapgenSidebar({
   onCurvedHorizonChange,
   curvatureFactor,
   onCurvatureFactorChange,
+  onResetCamera,
 }: MapgenSidebarProps) {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
@@ -332,6 +334,20 @@ export function MapgenSidebar({
           className="mt-4 w-full rounded-2xl bg-sky-300 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
         >
           Regenerate World
+        </button>
+      </section>
+
+      <section className="rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+        <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Camera</p>
+        <p className="mt-2 text-xs text-slate-500">
+          Arrow keys pan · scroll wheel zooms · drag disabled
+        </p>
+        <button
+          type="button"
+          onClick={onResetCamera}
+          className="mt-3 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+        >
+          Force Resync Camera
         </button>
       </section>
 

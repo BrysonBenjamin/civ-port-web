@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorldgenSettings, GeneratedWorldSnapshot, WorldgenDebugTile, BaseTerrainType, TerrainFeature, Tile } from "@civ/logic";
 import { generateWorldSnapshot } from "@civ/logic";
 import type { EngineToPortalMessage, InitMapEvent } from "@civ/protocol";
@@ -342,15 +342,19 @@ export default function PlayPage() {
     }
   }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
 
-  // Send INIT_MAP to engine when state changes
-  useEffect(() => {
-    if (!engineConnected || !iframeRef.current?.contentWindow) return;
-
+  const sendInitMap = useCallback(() => {
+    if (!iframeRef.current?.contentWindow) return;
     iframeRef.current.contentWindow.postMessage(
       buildInitMapEvent(snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor),
       getTargetOrigin(DEFAULT_ENGINE_URL),
     );
-  }, [engineConnected, snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor]);
+  }, [snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor]);
+
+  // Send INIT_MAP to engine when state changes
+  useEffect(() => {
+    if (!engineConnected) return;
+    sendInitMap();
+  }, [engineConnected, sendInitMap]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
@@ -503,6 +507,7 @@ export default function PlayPage() {
         onCurvedHorizonChange={setCurvedHorizon}
         curvatureFactor={curvatureFactor}
         onCurvatureFactorChange={setCurvatureFactor}
+        onResetCamera={sendInitMap}
       />
 
       {showDebugInspector && DevGameStateInspector ? <DevGameStateInspector /> : null}
