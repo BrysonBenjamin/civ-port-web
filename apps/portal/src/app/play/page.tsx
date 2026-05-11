@@ -8,6 +8,7 @@ import type { EngineToPortalMessage, EngineTileSnapshot, InitMapEvent } from "@c
 import { CityDetailPanel } from "@/components/CityDetailPanel";
 import { HUD } from "@/components/HUD";
 import { UnitActionToolbar } from "@/components/UnitActionToolbar";
+import { WebGPUGate } from "@/components/WebGPUGate";
 import { useGameStore } from "@/store/useGameStore";
 
 type GameSnapshot = ReturnType<typeof useGameStore.getState>["state"];
@@ -220,13 +221,15 @@ export default function PlayPage() {
     <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-50">
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.14),_transparent_34%),linear-gradient(180deg,_rgba(15,23,42,0.22),_rgba(2,6,23,0.92))]" />
 
-      <iframe
-        ref={iframeRef}
-        title="Game of Civ Engine"
-        src={buildProductionEngineUrl(DEFAULT_ENGINE_URL)}
-        onLoad={() => setEngineConnected(true)}
-        className="absolute inset-0 h-full w-full border-0"
-      />
+      <WebGPUGate>
+        <iframe
+          ref={iframeRef}
+          title="Game of Civ Engine"
+          src={buildProductionEngineUrl(DEFAULT_ENGINE_URL)}
+          onLoad={() => setEngineConnected(true)}
+          className="absolute inset-0 h-full w-full border-0"
+        />
+      </WebGPUGate>
 
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/20 via-transparent to-slate-950/35 pointer-events-none" />
 
