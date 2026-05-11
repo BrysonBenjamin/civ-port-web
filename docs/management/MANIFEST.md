@@ -29,6 +29,7 @@
 | 2026-04-27 | D-007 | Logic | `systems/economy/growthSystem.ts` | Inline magic numbers for growth threshold — should import from `constants/index.ts`. | ~~Low~~ Resolved by T-L005 |
 | 2026-04-27 | D-008 | Cross | Entire monorepo | Zero test files. 10 test modules planned in `packages/logic/tests/README.md`, none implemented. No test runner configured. | ~~Critical~~ Resolved by T-L001 |
 | 2026-04-27 | D-009 | Cross | Root / `apps/portal` | No `.env.example` file. `OPENAI_API_KEY` and `NEXT_PUBLIC_ENGINE_URL` are undocumented. | ~~High~~ Resolved by T-X003 |
+| 2026-05-11 | D-010 | Engine + Cross | `apps/engine/src/TileGrid.tsx`, `apps/portal/src/app/play/page.tsx` | Holographic overlay system: (1) `computeLayerOverlayColors` runs synchronously on the React render thread — should be `useMemo` or Web Worker for large maps; (2) every `overlayAttr` change recompiles the TSL material — mutate buffer in-place with `needsUpdate = true` instead; (3) `overlayColors` is structured-cloned through iframe postMessage on every INIT_MAP — a dedicated `UPDATE_OVERLAY` IPC type would decouple overlay updates from full map resends. | Normal |
 
 ---
 
