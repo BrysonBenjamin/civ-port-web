@@ -63,7 +63,7 @@ export default function Home() {
   }, []);
 
   return (
-    <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-black">
+    <div className="fixed inset-0 w-screen h-screen overflow-hidden">
       {/* Engine background */}
       <LandingEngine snapshot={snapshot} isExiting={isExiting} />
 
