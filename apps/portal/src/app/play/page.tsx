@@ -2,16 +2,13 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
-import type { WorldgenSettings } from "@civ/logic";
-import type { EngineToPortalMessage, EngineTileSnapshot, InitMapEvent } from "@civ/protocol";
-import { CityDetailPanel } from "@/components/CityDetailPanel";
-import { HUD } from "@/components/HUD";
-import { UnitActionToolbar } from "@/components/UnitActionToolbar";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { WorldgenSettings, GeneratedWorldSnapshot, WorldgenDebugTile, BaseTerrainType, TerrainFeature, Tile } from "@civ/logic";
+import { generateWorldSnapshot } from "@civ/logic";
+import type { EngineToPortalMessage, InitMapEvent } from "@civ/protocol";
+import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
 import { WebGPUGate } from "@/components/WebGPUGate";
 import { useGameStore } from "@/store/useGameStore";
-
-type GameSnapshot = ReturnType<typeof useGameStore.getState>["state"];
 
 const DEFAULT_ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
 const DevGameStateInspector = process.env.NODE_ENV === "development"
@@ -33,46 +30,14 @@ function getTargetOrigin(engineUrl: string): string {
   }
 }
 
-function serializeImprovement(
-  improvement: GameSnapshot["map"][string]["improvement"],
-): EngineTileSnapshot["improvement"] {
-  if (typeof improvement === "string") return improvement;
-  return improvement?.type ?? null;
-}
-
-function buildEngineMapData(state: GameSnapshot): InitMapEvent["mapData"] {
-  const tiles = Object.entries(state.map) as Array<[string, GameSnapshot["map"][string]]>;
-
-  return Object.fromEntries(
-    tiles.map(([hexId, tile]) => {
-      const snapshot: EngineTileSnapshot = {
-        hex_id: tile.hex_id,
-        coord: tile.coord,
-        baseTerrain: tile.baseTerrain,
-        feature: tile.feature,
-        yields: tile.yields,
-        ownerId: tile.ownerId,
-        improvement: serializeImprovement(tile.improvement),
-        unitIds: tile.unitIds,
-        cityId: tile.cityId,
-      };
-
-      return [hexId, snapshot];
-    }),
+function isHexClickedMessage(message: unknown): message is Extract<EngineToPortalMessage, { type: "HEX_CLICKED" }> {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
+  return (
+    candidate.type === "HEX_CLICKED"
+    && typeof candidate.coord?.q === "number"
+    && typeof candidate.coord?.r === "number"
   );
-}
-
-function buildInitMapEvent(state: GameSnapshot): InitMapEvent {
-  const worldgen = useGameStore.getState().worldgen;
-
-  return {
-    type: "INIT_MAP",
-    width: state.mapSize.width,
-    height: state.mapSize.height,
-    mapData: buildEngineMapData(state),
-    units: state.units,
-    worldgen,
-  };
 }
 
 function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | null {
@@ -81,8 +46,13 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
   const mapTypeParam = params.get("mapType");
   const wrappedParam = params.get("wrapped");
   const riverDensityParam = params.get("riverDensity");
+  const mapSizeParam = params.get("mapSize");
   const seed = seedParam === null ? undefined : Number(seedParam);
   const riverDensity = riverDensityParam === null ? undefined : Number(riverDensityParam);
+  const mapSizeParsed = mapSizeParam === null ? undefined : Number(mapSizeParam);
+  const mapSize = mapSizeParsed !== undefined && Number.isInteger(mapSizeParsed) && mapSizeParsed >= 16 && mapSizeParsed <= 80
+    ? mapSizeParsed
+    : undefined;
   const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents"
     ? mapTypeParam
     : undefined;
@@ -106,7 +76,7 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
     };
   }
 
-  if (seed === undefined && mapType === undefined && isWrapped === undefined && riverDensity === undefined) {
+  if (seed === undefined && mapType === undefined && isWrapped === undefined && riverDensity === undefined && mapSize === undefined) {
     return null;
   }
 
@@ -115,32 +85,246 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
     ...(seed !== undefined ? { seed } : {}),
     ...(isWrapped !== undefined ? { isWrapped } : {}),
     ...(riverDensity !== undefined ? { riverDensity } : {}),
+    ...(mapSize !== undefined ? { mapSize } : {}),
   };
 }
 
-function isHexClickedMessage(message: unknown): message is Extract<EngineToPortalMessage, { type: "HEX_CLICKED" }> {
-  if (!message || typeof message !== "object") return false;
+// --- Layer transformation (ported from WorldgenSeedPlaygroundScenario) ---
 
-  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
-
-  return (
-    candidate.type === "HEX_CLICKED"
-    && typeof candidate.coord?.q === "number"
-    && typeof candidate.coord?.r === "number"
-  );
+function resolveBandTerrain(value: number): BaseTerrainType {
+  if (value < 0.2) return "snow";
+  if (value < 0.38) return "tundra";
+  if (value < 0.56) return "plains";
+  if (value < 0.74) return "grassland";
+  return "desert";
 }
 
+function transformTileForLayer(tile: Tile, layer: PlaygroundLayer, debug: WorldgenDebugTile): Tile {
+  if (layer === "terrain") {
+    return tile;
+  }
+
+  if (layer === "ownership") {
+    return {
+      ...tile,
+      baseTerrain: tile.baseTerrain === "ocean"
+        ? "ocean"
+        : tile.baseTerrain === "coast"
+          ? "coast"
+          : tile.baseTerrain === "lake"
+            ? "lake"
+            : "plains",
+      feature: tile.feature === "mountains" || tile.feature === "volcano" ? tile.feature : "none",
+    };
+  }
+
+  if (layer === "hydrology") {
+    if (tile.baseTerrain === "ocean" || tile.baseTerrain === "coast" || tile.baseTerrain === "lake") {
+      return { ...tile, feature: "none" };
+    }
+
+    if (debug.riverSourceScore !== null) {
+      return { ...tile, baseTerrain: "snow", feature: "mountains" };
+    }
+
+    if (debug.riverTermination === "confluence") {
+      return { ...tile, baseTerrain: "grassland", feature: "woods" };
+    }
+
+    if (debug.riverTermination === "outlet") {
+      return { ...tile, baseTerrain: "desert", feature: "none" };
+    }
+
+    if (debug.riverTermination === "lake") {
+      return { ...tile, baseTerrain: "lake", feature: "none" };
+    }
+
+    if (debug.riverTermination === "water") {
+      return { ...tile, baseTerrain: "coast", feature: "none" };
+    }
+
+    if (debug.hasRiver) {
+      return {
+        ...tile,
+        baseTerrain: debug.riverDistanceToWater <= 2 ? "grassland" : "plains",
+        feature: tile.feature === "hills" ? "hills" : "none",
+      };
+    }
+
+    return {
+      ...tile,
+      baseTerrain: debug.riverDistanceToWater <= 2 ? "tundra" : "snow",
+      feature: "none",
+    };
+  }
+
+  if (layer === "elevation") {
+    if (debug.heightValue < 0.36) {
+      return { ...tile, baseTerrain: "ocean", feature: "none" };
+    }
+    if (debug.heightValue < 0.43) {
+      return { ...tile, baseTerrain: "coast", feature: "none" };
+    }
+    if (debug.elevation > 0.84) {
+      return { ...tile, baseTerrain: "snow", feature: tile.feature === "volcano" ? "volcano" : "mountains" };
+    }
+    if (debug.elevation > 0.56) {
+      return { ...tile, baseTerrain: "tundra", feature: "hills" };
+    }
+    return { ...tile, baseTerrain: resolveBandTerrain(debug.heightValue), feature: "none" };
+  }
+
+  if (layer === "moisture") {
+    const feature: TerrainFeature =
+      debug.moisture > 0.82
+        ? "rainforest"
+        : debug.moisture > 0.68
+          ? "woods"
+          : debug.moisture > 0.54
+            ? "marsh"
+            : "none";
+
+    return {
+      ...tile,
+      baseTerrain:
+        debug.moisture < 0.24
+          ? "desert"
+          : debug.moisture < 0.44
+            ? "plains"
+            : debug.moisture < 0.64
+              ? "grassland"
+              : debug.moisture < 0.82
+                ? "tundra"
+                : "grassland",
+      feature,
+    };
+  }
+
+  if (layer === "temperature") {
+    return {
+      ...tile,
+      baseTerrain: resolveBandTerrain(debug.temperature),
+      feature:
+        debug.temperature > 0.76
+          ? "none"
+          : debug.temperature > 0.56
+            ? "woods"
+            : debug.temperature < 0.2
+              ? "ice"
+              : "none",
+    };
+  }
+
+  // tectonic
+  return {
+    ...tile,
+    baseTerrain:
+      debug.tectonicPressure < 0.18
+        ? "snow"
+        : debug.tectonicPressure < 0.34
+          ? "tundra"
+          : debug.tectonicPressure < 0.52
+            ? "plains"
+            : debug.tectonicPressure < 0.7
+              ? "grassland"
+              : "desert",
+    feature:
+      debug.tectonicPressure > 0.82
+        ? tile.feature === "volcano" ? "volcano" : "mountains"
+        : debug.tectonicPressure > 0.6
+          ? "hills"
+          : "none",
+  };
+}
+
+// --- IPC message builder ---
+
+function buildInitMapEvent(
+  snapshot: GeneratedWorldSnapshot,
+  layer: PlaygroundLayer,
+  selectedHexId: string | null,
+  showCornerMarkers: boolean,
+  curvedHorizon: boolean,
+  curvatureFactor: number,
+): InitMapEvent {
+  const mapData = Object.fromEntries(
+    Object.values(snapshot.map).map((tile) => {
+      const debug = snapshot.debug[tile.hex_id]!;
+      return [tile.hex_id, transformTileForLayer(tile, layer, debug)];
+    }),
+  );
+
+  return {
+    type: "INIT_MAP",
+    width: snapshot.width,
+    height: snapshot.height,
+    mapData,
+    units: [],
+    worldgen: snapshot.worldgen,
+    wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
+    edgeOverlay: selectedHexId
+      ? { focusHexId: selectedHexId, showAllEdges: true, showCornerMarkers }
+      : undefined,
+  };
+}
+
+// --- Debug panel helpers ---
+
+function formatRatio(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatFloat(value: number): string {
+  return value.toFixed(2);
+}
+
+function summarizeOwnedEdges(tile: Tile | null): string {
+  if (!tile) return "none";
+  return (
+    Object.entries(tile.edges ?? {})
+      .filter(([, edgeType]) => edgeType !== "flat")
+      .map(([edge, edgeType]) => `${edge}:${edgeType}`)
+      .join(", ")
+  ) || "none";
+}
+
+const LAYER_LEGENDS: Record<PlaygroundLayer, string> = {
+  terrain: "Natural terrain, features, rivers, cliffs, and placed resources.",
+  elevation: "Water bands show basin depth; tundra and snow indicate rising relief and peaks.",
+  moisture: "Desert is dry, plains are semi-dry, grassland is wet, and forested tiles are saturated.",
+  temperature: "Snow is coldest, tundra is cool, plains/grassland are temperate, and desert is hottest.",
+  tectonic: "Cool tones are stable crust; warm tones and hills/mountains mark plate pressure and uplift.",
+  hydrology: "Snow peaks mark river sources, green woods mark confluences, beige land marks dry uplands, and coast/lake markers show terminations.",
+  ownership: "Neutral terrain view for reading shared-edge rivers and cliffs with minimal color noise.",
+};
+
+const PANEL_CLASS =
+  "rounded-2xl border border-white/10 bg-slate-950/84 p-3 text-slate-50 shadow-xl shadow-slate-950/60 backdrop-blur-xl font-mono text-xs leading-relaxed";
+
 export default function PlayPage() {
-  const state = useGameStore((store) => store.state);
-  const selectedUnitId = useGameStore((store) => store.selectedUnitId);
   const worldgen = useGameStore((store) => store.worldgen);
-  const selectHex = useGameStore((store) => store.selectHex);
-  const selectUnit = useGameStore((store) => store.selectUnit);
   const resetGame = useGameStore((store) => store.resetGame);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+
   const [engineConnected, setEngineConnected] = useState(false);
   const [showDebugInspector, setShowDebugInspector] = useState(false);
+  const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
+  const [showCornerMarkers, setShowCornerMarkers] = useState(true);
+  const [curvedHorizon, setCurvedHorizon] = useState(false);
+  const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
+  const snapshot = useMemo(
+    () => generateWorldSnapshot(worldgen.mapSize, worldgen.mapSize, worldgen),
+    [worldgen],
+  );
+
+  // Reset selection to first spawn recommendation when map changes
+  useEffect(() => {
+    setSelectedHexId(snapshot.spawnRecommendations[0]?.hexId ?? null);
+  }, [snapshot]);
+
+  // URL-driven worldgen sync on mount
   useEffect(() => {
     const nextWorldgen = parseWorldgenSettingsFromSearch(window.location.search);
     if (!nextWorldgen) return;
@@ -150,24 +334,26 @@ export default function PlayPage() {
       || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
       || (nextWorldgen.isWrapped !== undefined && nextWorldgen.isWrapped !== worldgen.isWrapped)
       || (nextWorldgen.riverDensity !== undefined && nextWorldgen.riverDensity !== worldgen.riverDensity)
+      || (nextWorldgen.mapSize !== undefined && nextWorldgen.mapSize !== worldgen.mapSize)
     );
 
     if (shouldReset) {
       resetGame(nextWorldgen);
     }
-  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed]);
+  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
 
+  // Send INIT_MAP to engine when state changes
   useEffect(() => {
     if (!engineConnected || !iframeRef.current?.contentWindow) return;
 
     iframeRef.current.contentWindow.postMessage(
-      buildInitMapEvent(state),
+      buildInitMapEvent(snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor),
       getTargetOrigin(DEFAULT_ENGINE_URL),
     );
-  }, [engineConnected, state]);
+  }, [engineConnected, snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor]);
 
+  // Listen for HEX_CLICKED from engine
   useEffect(() => {
-    const activePlayerId = state.players[state.activePlayerIndex]?.player_id ?? null;
     const engineOrigin = getTargetOrigin(DEFAULT_ENGINE_URL);
 
     function handleEngineMessage(event: MessageEvent) {
@@ -175,34 +361,42 @@ export default function PlayPage() {
       if (engineOrigin !== "*" && event.origin !== engineOrigin) return;
       if (!isHexClickedMessage(event.data)) return;
 
-      const nextHexId = `${event.data.coord.q},${event.data.coord.r}`;
-      const unitsAtHex = state.units.filter((unit) => unit.position === nextHexId);
-      const preferredUnit = unitsAtHex.find(
-        (unit) => unit.owner_id === activePlayerId,
-      );
-
-      selectHex(nextHexId);
-      if (preferredUnit) {
-        selectUnit(preferredUnit.unit_id);
-      } else if (
-        selectedUnitId
-        && !state.units.some((unit) => unit.unit_id === selectedUnitId)
-      ) {
-        selectUnit(null);
-      }
+      setSelectedHexId(`${event.data.coord.q},${event.data.coord.r}`);
     }
 
     window.addEventListener("message", handleEngineMessage);
     return () => window.removeEventListener("message", handleEngineMessage);
-  }, [
-    selectHex,
-    selectUnit,
-    selectedUnitId,
-    state.activePlayerIndex,
-    state.players,
-    state.units,
-  ]);
+  }, []);
 
+  // Forward arrow key events to the engine iframe
+  useEffect(() => {
+    const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+    const INTERACTIVE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
+
+    function forward(phase: 'keydown' | 'keyup') {
+      return (e: KeyboardEvent) => {
+        if (!ARROW_KEYS.has(e.key)) return;
+        const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
+        if (INTERACTIVE_TAGS.has(tag)) return;
+        e.preventDefault();
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'INPUT_KEY', key: e.key, phase },
+          getTargetOrigin(DEFAULT_ENGINE_URL),
+        );
+      };
+    }
+
+    const onDown = forward('keydown');
+    const onUp = forward('keyup');
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, []);
+
+  // Dev: debug inspector URL param
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;
 
@@ -216,6 +410,10 @@ export default function PlayPage() {
     window.addEventListener("popstate", syncDebugState);
     return () => window.removeEventListener("popstate", syncDebugState);
   }, []);
+
+  const focusedTile = selectedHexId ? snapshot.map[selectedHexId] ?? null : null;
+  const focusedDebug = selectedHexId ? snapshot.debug[selectedHexId] ?? null : null;
+  const { summary } = snapshot;
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-50">
@@ -233,6 +431,7 @@ export default function PlayPage() {
 
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/20 via-transparent to-slate-950/35 pointer-events-none" />
 
+      {/* Return to Portal */}
       <div className="absolute left-4 top-4 z-30 pointer-events-none md:left-6 md:top-6">
         <Link
           href="/"
@@ -242,9 +441,70 @@ export default function PlayPage() {
         </Link>
       </div>
 
-      <HUD engineConnected={engineConnected} />
-      <CityDetailPanel />
-      <UnitActionToolbar />
+      {/* Left-side info panels */}
+      <div className="pointer-events-none absolute left-4 top-16 z-20 flex w-80 flex-col gap-3 md:left-6 md:top-20">
+        {/* Seed Playground panel */}
+        <div className={PANEL_CLASS}>
+          <div className="mb-1 font-bold tracking-wider">Seed Playground</div>
+          <div>{snapshot.worldgen.mapType} · seed {snapshot.worldgen.seed} · rivers {formatFloat(snapshot.worldgen.riverDensity)} · {snapshot.width}×{snapshot.height}</div>
+          <div>layer: {layer}</div>
+          <div className="mt-1 font-bold tracking-wider">Wrapped World</div>
+          <div>wrap: {snapshot.worldgen.isWrapped ? "on" : "off"} · seam: east-west</div>
+          <div>curvature: {curvedHorizon ? "on" : "off"}{curvedHorizon ? ` · factor ${curvatureFactor.toFixed(4)}` : ""}</div>
+          <div>camera: standardized · arrows move · wheel zoom</div>
+          <div>land {formatRatio(summary.landRatio)} · clusters {summary.landClusters}</div>
+          <div>center land {formatRatio(summary.centerLandRatio)} · edge water {formatRatio(summary.edgeWaterRatio)}</div>
+          <div>rivers {summary.riverEdges} · lakes {summary.lakeTiles} · cliffs {summary.cliffEdges}</div>
+          <div>sources {summary.riverSources} · avg len {formatFloat(summary.averageRiverLength)}</div>
+          <div>mouths {summary.riverWaterTerminations} · confluences {summary.riverConfluenceTerminations} · outlets {summary.riverOutletTerminations} · lake sinks {summary.riverLakeTerminations}</div>
+          <div>avg temp {formatFloat(summary.averageTemperature)} · avg moisture {formatFloat(summary.averageMoisture)}</div>
+          <div className="mt-1 opacity-70">Click a tile to inspect its worldgen values.</div>
+          <div>spawn picks: {snapshot.spawnRecommendations.slice(0, 4).map((c) => c.hexId).join(" · ")}</div>
+        </div>
+
+        {/* Layer Legend panel */}
+        <div className={PANEL_CLASS}>
+          <div className="mb-1 font-bold tracking-wider">Layer Legend</div>
+          <div className="opacity-90">{LAYER_LEGENDS[layer]}</div>
+        </div>
+      </div>
+
+      {/* Tile Inspector panel — bottom left */}
+      <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-80 md:bottom-6 md:left-6">
+        <div className={PANEL_CLASS}>
+          <div className="mb-1 font-bold tracking-wider">Tile Inspector</div>
+          {(!focusedTile || !focusedDebug) && (
+            <div className="opacity-70">Select a tile to inspect.</div>
+          )}
+          {focusedTile && focusedDebug && (
+            <>
+              <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · {focusedTile.feature}</div>
+              <div>resource: {focusedTile.resource ?? "none"} · elevation {formatFloat(focusedDebug.elevation)}</div>
+              <div>temperature {formatFloat(focusedDebug.temperature)} · moisture {formatFloat(focusedDebug.moisture)}</div>
+              <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
+              <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
+              <div>river dist: {formatFloat(focusedDebug.riverDistanceToWater)} · source score {focusedDebug.riverSourceScore === null ? "none" : formatFloat(focusedDebug.riverSourceScore)}</div>
+              <div>river path: {focusedDebug.riverPathLength === null ? "none" : focusedDebug.riverPathLength} · termination {focusedDebug.riverTermination ?? "none"}</div>
+              <div>spawn score: {focusedDebug.spawnScore === null ? "blocked" : formatFloat(focusedDebug.spawnScore)}</div>
+              <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Controls sidebar */}
+      <MapgenSidebar
+        snapshot={snapshot}
+        layer={layer}
+        onLayerChange={setLayer}
+        showCornerMarkers={showCornerMarkers}
+        onShowCornerMarkersChange={setShowCornerMarkers}
+        curvedHorizon={curvedHorizon}
+        onCurvedHorizonChange={setCurvedHorizon}
+        curvatureFactor={curvatureFactor}
+        onCurvatureFactorChange={setCurvatureFactor}
+      />
+
       {showDebugInspector && DevGameStateInspector ? <DevGameStateInspector /> : null}
     </main>
   );

@@ -7,6 +7,7 @@ export interface WorldgenSettings {
   readonly seed?: number;
   readonly isWrapped?: boolean;
   readonly riverDensity?: number;
+  readonly mapSize?: number;
 }
 export type TerrainFeature =
   | "none"

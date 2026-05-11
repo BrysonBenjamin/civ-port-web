@@ -67,6 +67,7 @@ export function isPortalToEngineMessage(
   return (
     value.type === 'INIT_MAP' ||
     value.type === 'INPUT_CLICK' ||
+    value.type === 'INPUT_KEY' ||
     value.type === 'UNIT_MOVE' ||
     value.type === 'FOCUS_UNIT'
   );
@@ -90,6 +91,8 @@ export function sceneDataFromInitMapEvent(message: InitMapEvent): EngineSceneDat
     mapData: message.mapData,
     units: message.units,
     worldgen: message.worldgen,
+    ...(message.wrappedWorld ? { wrappedWorld: message.wrappedWorld } : {}),
+    ...(message.edgeOverlay ? { edgeOverlay: message.edgeOverlay } : {}),
   };
 }
 
@@ -124,6 +127,8 @@ export function validateInitMapEventForRender(value: unknown): InitMapValidation
     mapData: value.mapData as InitMapEvent['mapData'],
     units: value.units as InitMapEvent['units'],
     worldgen: value.worldgen as InitMapEvent['worldgen'],
+    ...(isRecord(value.wrappedWorld) ? { wrappedWorld: value.wrappedWorld as EngineSceneData['wrappedWorld'] } : {}),
+    ...(isRecord(value.edgeOverlay) ? { edgeOverlay: value.edgeOverlay as EngineSceneData['edgeOverlay'] } : {}),
   };
 
   try {
@@ -146,6 +151,8 @@ export function buildInitMapEvent(sceneData: EngineSceneData): InitMapEvent {
     mapData: sceneData.mapData,
     units: sceneData.units,
     worldgen: sceneData.worldgen,
+    ...(sceneData.wrappedWorld ? { wrappedWorld: sceneData.wrappedWorld } : {}),
+    ...(sceneData.edgeOverlay ? { edgeOverlay: sceneData.edgeOverlay } : {}),
   };
 }
 
@@ -197,6 +204,8 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
       return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
+    case 'INPUT_KEY':
+      return `INPUT_KEY ${message.key} ${message.phase}`;
     case 'UNIT_MOVE':
       return `UNIT_MOVE ${message.unitId} -> ${message.targetHexId}`;
     case 'FOCUS_UNIT':

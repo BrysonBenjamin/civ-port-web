@@ -1,11 +1,46 @@
-import { startTransition, useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import EngineViewport from './shared/EngineViewport';
-import type { EngineSceneData, UnitFocusRequest } from './shared/types';
+import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset, UnitFocusRequest } from './shared/types';
+import { computeWorldBoundsFromMapData } from '../constants';
 import {
   applyPortalMessageToSceneData,
   isPortalToEngineMessage,
   validateInitMapEventForRender,
 } from './shared/portalMessages';
+
+const CAMERA_YAW_DEGREES = -30;
+
+function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset | null {
+  const bounds = computeWorldBoundsFromMapData(sceneData.mapData);
+  if (!bounds) return null;
+
+  const radius = Math.max(bounds.worldWidth, bounds.worldHeight);
+  const cameraTarget: [number, number, number] = [bounds.centerX, 0.15, bounds.centerZ];
+  const verticalOffset = Math.max(24, radius * 0.72);
+  const depthOffset = Math.max(20, radius * 0.66);
+  const yaw = CAMERA_YAW_DEGREES * (Math.PI / 180);
+  const cameraPosition: [number, number, number] = [
+    bounds.centerX + Math.sin(yaw) * depthOffset,
+    verticalOffset,
+    bounds.centerZ + Math.cos(yaw) * depthOffset,
+  ];
+  const cameraPolicy: EngineCameraPolicy = {
+    mode: 'standardizedWrapped',
+    horizontalSpeed: Math.max(14, radius * 0.18),
+    verticalSpeed: Math.max(12, radius * 0.15),
+    verticalClampMargin: Math.max(3.5, radius * 0.08),
+    fixedOffset: [
+      cameraPosition[0] - cameraTarget[0],
+      cameraPosition[1] - cameraTarget[1],
+      cameraPosition[2] - cameraTarget[2],
+    ],
+    wrapEastWest: sceneData.worldgen?.isWrapped ?? false,
+    maxDistanceFactor: 1.65,
+    followDamping: 9,
+  };
+
+  return { cameraPosition, cameraTarget, cameraPolicy };
+}
 
 function logProductionMessage(message: string, payload?: unknown) {
   console.warn(`[Engine][production] ${message}`, payload);
@@ -94,6 +129,11 @@ export function ProductionRoot() {
     return () => window.removeEventListener('message', handler);
   }, [sceneData]);
 
+  const viewportPreset = useMemo(
+    () => (sceneData ? buildViewportPreset(sceneData) : null),
+    [sceneData],
+  );
+
   if (!sceneData) {
     return <ProductionLoadingState />;
   }
@@ -103,6 +143,9 @@ export function ProductionRoot() {
       sceneData={sceneData}
       selectedUnitId={selectedUnitId}
       focusRequest={focusRequest}
+      cameraPosition={viewportPreset?.cameraPosition}
+      fallbackCameraTarget={viewportPreset?.cameraTarget}
+      cameraPolicy={viewportPreset?.cameraPolicy}
     />
   );
 }
