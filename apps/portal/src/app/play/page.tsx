@@ -309,7 +309,6 @@ export default function PlayPage() {
   const [engineConnected, setEngineConnected] = useState(false);
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
-  const [showCornerMarkers, setShowCornerMarkers] = useState(true);
   const [curvedHorizon, setCurvedHorizon] = useState(false);
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
@@ -345,7 +344,7 @@ export default function PlayPage() {
   const sendInitMap = useCallback(() => {
     if (!iframeRef.current?.contentWindow) return;
     iframeRef.current.contentWindow.postMessage(
-      buildInitMapEvent(snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor),
+      buildInitMapEvent(snapshot, layer, selectedHexId, false, curvedHorizon, curvatureFactor),
       getTargetOrigin(DEFAULT_ENGINE_URL),
     );
   }, [snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor]);
@@ -501,8 +500,6 @@ export default function PlayPage() {
         snapshot={snapshot}
         layer={layer}
         onLayerChange={setLayer}
-        showCornerMarkers={showCornerMarkers}
-        onShowCornerMarkersChange={setShowCornerMarkers}
         curvedHorizon={curvedHorizon}
         onCurvedHorizonChange={setCurvedHorizon}
         curvatureFactor={curvatureFactor}

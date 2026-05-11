@@ -74,8 +74,6 @@ interface MapgenSidebarProps {
   snapshot: GeneratedWorldSnapshot;
   layer: PlaygroundLayer;
   onLayerChange: (v: PlaygroundLayer) => void;
-  showCornerMarkers: boolean;
-  onShowCornerMarkersChange: (v: boolean) => void;
   curvedHorizon: boolean;
   onCurvedHorizonChange: (v: boolean) => void;
   curvatureFactor: number;
@@ -87,8 +85,6 @@ export function MapgenSidebar({
   snapshot,
   layer,
   onLayerChange,
-  showCornerMarkers,
-  onShowCornerMarkersChange,
   curvedHorizon,
   onCurvedHorizonChange,
   curvatureFactor,
@@ -272,16 +268,6 @@ export function MapgenSidebar({
 
           <div className="grid gap-2 border-t border-white/8 pt-3">
             <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Wrapped World</p>
-
-            <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
-              <span>Corner Markers</span>
-              <input
-                type="checkbox"
-                checked={showCornerMarkers}
-                onChange={(e) => onShowCornerMarkersChange(e.target.checked)}
-                className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
-              />
-            </label>
 
             <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
               <span>Curved Horizon</span>

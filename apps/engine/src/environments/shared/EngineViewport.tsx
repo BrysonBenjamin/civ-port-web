@@ -1038,7 +1038,6 @@ export default function EngineViewport({
           {...(cameraPolicy?.mode === 'standardizedWrapped' ? {} : { target: cameraTarget })}
           minDistance={orbitDistanceLimits.minDistance}
           maxDistance={orbitDistanceLimits.maxDistance}
-          enabled={cameraPolicy?.mode !== 'standardizedWrapped'}
           enablePan={cameraPolicy?.mode !== 'standardizedWrapped'}
           enableRotate={cameraPolicy?.mode !== 'standardizedWrapped'}
         />
