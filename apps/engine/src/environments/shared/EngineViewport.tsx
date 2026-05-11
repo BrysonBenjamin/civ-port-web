@@ -963,6 +963,7 @@ export default function EngineViewport({
                 cloudMaskTexture={inkCloudMaskTexture ?? undefined}
                 worldOffset={{ x: band.x, z: band.z }}
                 curvature={curvature ?? undefined}
+                overlayBuffer={sceneData.overlayColors}
                 onSplatReady={(uniforms) => {
                   splatUniformsRef.current = uniforms;
                   if (splatThresholds) {

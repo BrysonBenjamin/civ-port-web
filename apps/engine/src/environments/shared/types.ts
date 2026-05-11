@@ -46,4 +46,5 @@ export interface EngineSceneData {
   worldgen?: Required<WorldgenSettings>;
   edgeOverlay?: EngineEdgeOverlayConfig;
   wrappedWorld?: EngineWrappedWorldConfig;
+  overlayColors?: Float32Array;
 }
