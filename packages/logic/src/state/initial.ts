@@ -44,8 +44,9 @@ import {
   type WorldgenSettings,
 } from "@civ/types";
 
-const DEFAULT_MAP_WIDTH = 10;
-const DEFAULT_MAP_HEIGHT = 10;
+const DEFAULT_MAP_SIZE = 48;
+const DEFAULT_MAP_WIDTH = DEFAULT_MAP_SIZE;
+const DEFAULT_MAP_HEIGHT = DEFAULT_MAP_SIZE;
 const DEFAULT_RANDOM_SEED = 42;
 const DEFAULT_RIVER_DENSITY = 1;
 const OCEAN_HEIGHT_THRESHOLD = 0.36;
@@ -124,6 +125,7 @@ export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
   seed: DEFAULT_RANDOM_SEED,
   isWrapped: false,
   riverDensity: DEFAULT_RIVER_DENSITY,
+  mapSize: DEFAULT_MAP_SIZE,
 };
 
 const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
@@ -314,6 +316,7 @@ function resolveWorldgenSettings(
     seed: settings.seed ?? DEFAULT_WORLDGEN_SETTINGS.seed,
     isWrapped: settings.isWrapped ?? DEFAULT_WORLDGEN_SETTINGS.isWrapped,
     riverDensity: settings.riverDensity ?? DEFAULT_WORLDGEN_SETTINGS.riverDensity,
+    mapSize: settings.mapSize ?? DEFAULT_WORLDGEN_SETTINGS.mapSize,
   };
 }
 
@@ -2276,9 +2279,10 @@ export function createInitialState(
   settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
 ): GameState {
   const resolvedWorldgen = resolveWorldgenSettings(settings);
+  const mapSize = resolvedWorldgen.mapSize;
   const snapshot = generateWorldSnapshot(
-    DEFAULT_MAP_WIDTH,
-    DEFAULT_MAP_HEIGHT,
+    mapSize,
+    mapSize,
     resolvedWorldgen,
   );
   const map = Object.fromEntries(
@@ -2287,8 +2291,8 @@ export function createInitialState(
   const [playerOneSpawn, playerTwoSpawn] = selectSpawnAssignments(
     snapshot.map,
     snapshot.debug,
-    DEFAULT_MAP_WIDTH,
-    DEFAULT_MAP_HEIGHT,
+    mapSize,
+    mapSize,
     resolvedWorldgen.isWrapped,
   );
 

@@ -65,8 +65,9 @@ function WorldSeedCard({
       seed: parsedSeed,
       riverDensity: parsedRiverDensity,
       isWrapped: draftWrapped,
+      mapSize: worldgen.mapSize,
     };
-  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed]);
+  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed, worldgen.mapSize]);
   const isDirty = nextWorldgen !== null && (
     nextWorldgen.mapType !== worldgen.mapType
     || nextWorldgen.seed !== worldgen.seed

@@ -29,12 +29,20 @@ export type InitMapEvent = {
   mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
   worldgen?: Required<WorldgenSettings>;
+  wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
+  edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
 };
 
 export type InputClickEvent = {
   type: "INPUT_CLICK";
   clientX: number;
   clientY: number;
+};
+
+export type InputKeyEvent = {
+  type: "INPUT_KEY";
+  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+  phase: "keydown" | "keyup";
 };
 
 export type UnitMoveEvent = {
@@ -51,6 +59,7 @@ export type FocusUnitEvent = {
 export type PortalToEngineMessage =
   | InitMapEvent
   | InputClickEvent
+  | InputKeyEvent
   | UnitMoveEvent
   | FocusUnitEvent;
 

@@ -636,13 +636,44 @@ function StandardizedCameraController({
     };
   }, []);
 
+  useEffect(() => {
+    function handleMessage(event: MessageEvent) {
+      const d = event.data;
+      if (!d || d.type !== 'INPUT_KEY') return;
+      const pressed = d.phase === 'keydown';
+      switch (d.key) {
+        case 'ArrowLeft':  keyStateRef.current.left  = pressed; break;
+        case 'ArrowRight': keyStateRef.current.right = pressed; break;
+        case 'ArrowUp':    keyStateRef.current.up    = pressed; break;
+        case 'ArrowDown':  keyStateRef.current.down  = pressed; break;
+      }
+    }
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
   useFrame((_, delta) => {
     if (!frame) return;
 
     const controls = controlsRef.current;
+    if (!controls) return;
+
+    if (!actualScalarsRef.current || !desiredScalarsRef.current) {
+      const projected = projectCameraPosition(
+        { x: controls.target.x, z: controls.target.z },
+        frame,
+      );
+      const initScalars = {
+        horizontal: normalizeHorizontalScalar(projected.horizontal, frame, wrapEastWest).value,
+        vertical: clampVerticalScalar(projected.vertical, frame, verticalClampMargin),
+      };
+      actualScalarsRef.current = { ...initScalars };
+      desiredScalarsRef.current = { ...initScalars };
+      return;
+    }
+
     const actualScalars = actualScalarsRef.current;
     const desiredScalars = desiredScalarsRef.current;
-    if (!controls || !actualScalars || !desiredScalars) return;
 
     const horizontalIntent = (keyStateRef.current.right ? 1 : 0) - (keyStateRef.current.left ? 1 : 0);
     const verticalIntent = (keyStateRef.current.down ? 1 : 0) - (keyStateRef.current.up ? 1 : 0);
