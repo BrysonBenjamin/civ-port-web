@@ -1,23 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { InitMapEvent } from "@civ/protocol";
 import type { GeneratedWorldSnapshot } from "@civ/logic";
-
-const DEFAULT_ENGINE_URL =
-  process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
-
-function buildProductionEngineUrl(engineUrl: string): string {
-  return `${engineUrl}${engineUrl.includes("?") ? "&" : "?"}env=production`;
-}
-
-function getTargetOrigin(engineUrl: string): string {
-  try {
-    return new URL(engineUrl, window.location.origin).origin;
-  } catch {
-    return "*";
-  }
-}
+import { useEngine } from "./EngineProvider";
 
 interface LandingEngineProps {
   snapshot?: GeneratedWorldSnapshot | null;
@@ -28,12 +14,23 @@ export default function LandingEngine({
   snapshot,
   isExiting = false,
 }: LandingEngineProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [engineConnected, setEngineConnected] = useState(false);
+  const { connected, sendToEngine, setIframeClass } = useEngine();
+
+  // Keep iframe as non-interactive background; apply scale-out on exit
+  useEffect(() => {
+    setIframeClass(
+      `pointer-events-none transition-transform duration-500 ease-in ${isExiting ? "scale-110" : "scale-100"}`,
+    );
+  }, [isExiting, setIframeClass]);
+
+  // Reset to default when landing page unmounts
+  useEffect(() => {
+    return () => setIframeClass("pointer-events-none");
+  }, [setIframeClass]);
 
   // Send INIT_MAP when engine is ready and snapshot is provided
   useEffect(() => {
-    if (!engineConnected || !snapshot || !iframeRef.current?.contentWindow) return;
+    if (!connected || !snapshot) return;
     const msg: InitMapEvent = {
       type: "INIT_MAP",
       width: snapshot.width,
@@ -43,38 +40,21 @@ export default function LandingEngine({
       worldgen: snapshot.worldgen,
       wrappedWorld: { curvatureEnabled: false },
     };
-    iframeRef.current.contentWindow.postMessage(
-      msg,
-      getTargetOrigin(DEFAULT_ENGINE_URL),
-    );
-  }, [engineConnected, snapshot]);
+    sendToEngine(msg);
+  }, [connected, snapshot, sendToEngine]);
 
-  // Forward arrow keys to the engine iframe
+  // Forward arrow keys to the engine
   useEffect(() => {
-    const ARROW_KEYS = new Set([
-      "ArrowLeft",
-      "ArrowRight",
-      "ArrowUp",
-      "ArrowDown",
-    ]);
-    const INTERACTIVE_TAGS = new Set([
-      "INPUT",
-      "SELECT",
-      "TEXTAREA",
-      "BUTTON",
-    ]);
+    const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+    const INTERACTIVE_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
 
     function forward(phase: "keydown" | "keyup") {
       return (e: KeyboardEvent) => {
         if (!ARROW_KEYS.has(e.key)) return;
-        const tag =
-          (document.activeElement as HTMLElement | null)?.tagName ?? "";
+        const tag = (document.activeElement as HTMLElement | null)?.tagName ?? "";
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        iframeRef.current?.contentWindow?.postMessage(
-          { type: "INPUT_KEY", key: e.key, phase },
-          getTargetOrigin(DEFAULT_ENGINE_URL),
-        );
+        sendToEngine({ type: "INPUT_KEY", key: e.key, phase });
       };
     }
 
@@ -86,15 +66,7 @@ export default function LandingEngine({
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
     };
-  }, []);
+  }, [sendToEngine]);
 
-  return (
-    <iframe
-      ref={iframeRef}
-      src={buildProductionEngineUrl(DEFAULT_ENGINE_URL)}
-      className={`fixed inset-0 w-screen h-screen border-0 pointer-events-none z-0 transition-transform duration-500 ease-in ${isExiting ? "scale-110" : "scale-100"}`}
-      onLoad={() => setEngineConnected(true)}
-      title="Game Engine"
-    />
-  );
+  return null;
 }

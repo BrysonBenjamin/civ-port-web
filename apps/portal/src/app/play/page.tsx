@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { WorldgenSettings, GeneratedWorldSnapshot, WorldgenDebugTile, Tile } from "@civ/logic";
 import { generateWorldSnapshot } from "@civ/logic";
-import type { EngineToPortalMessage, InitMapEvent } from "@civ/protocol";
+import type { InitMapEvent } from "@civ/protocol";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
-import { WebGPUGate } from "@/components/WebGPUGate";
+import { useEngine } from "@/components/EngineProvider";
 import { useGameStore } from "@/store/useGameStore";
 
-const DEFAULT_ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
 const DevGameStateInspector = process.env.NODE_ENV === "development"
   ? dynamic(
       () => import("@/components/dev/GameStateInspector").then((mod) => mod.GameStateInspector),
@@ -18,19 +17,9 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
     )
   : null;
 
-function buildProductionEngineUrl(engineUrl: string): string {
-  return `${engineUrl}${engineUrl.includes("?") ? "&" : "?"}env=production`;
-}
+type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
 
-function getTargetOrigin(engineUrl: string): string {
-  try {
-    return new URL(engineUrl, window.location.origin).origin;
-  } catch {
-    return "*";
-  }
-}
-
-function isHexClickedMessage(message: unknown): message is Extract<EngineToPortalMessage, { type: "HEX_CLICKED" }> {
+function isHexClickedMessage(message: unknown): message is HexClickedMessage {
   if (!message || typeof message !== "object") return false;
   const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
   return (
@@ -275,9 +264,8 @@ const PANEL_CLASS =
 export default function PlayPage() {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
 
-  const [engineConnected, setEngineConnected] = useState(false);
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
   const [curvedHorizon, setCurvedHorizon] = useState(false);
@@ -312,37 +300,31 @@ export default function PlayPage() {
     }
   }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
 
+  // Make iframe interactive while play page is mounted
+  useEffect(() => {
+    setIframeClass("pointer-events-auto");
+    return () => setIframeClass("pointer-events-none");
+  }, [setIframeClass]);
+
   const sendInitMap = useCallback(() => {
-    if (!iframeRef.current?.contentWindow) return;
-    iframeRef.current.contentWindow.postMessage(
-      buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor),
-      getTargetOrigin(DEFAULT_ENGINE_URL),
-    );
-  }, [snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
+    sendToEngine(buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor));
+  }, [sendToEngine, snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
 
   // Send INIT_MAP to engine when state changes
   useEffect(() => {
-    if (!engineConnected) return;
+    if (!connected) return;
     sendInitMap();
-  }, [engineConnected, sendInitMap]);
+  }, [connected, sendInitMap]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
-    const engineOrigin = getTargetOrigin(DEFAULT_ENGINE_URL);
+    return onEngineMessage((data) => {
+      if (!isHexClickedMessage(data)) return;
+      setSelectedHexId(`${data.coord.q},${data.coord.r}`);
+    });
+  }, [onEngineMessage]);
 
-    function handleEngineMessage(event: MessageEvent) {
-      if (event.source !== iframeRef.current?.contentWindow) return;
-      if (engineOrigin !== "*" && event.origin !== engineOrigin) return;
-      if (!isHexClickedMessage(event.data)) return;
-
-      setSelectedHexId(`${event.data.coord.q},${event.data.coord.r}`);
-    }
-
-    window.addEventListener("message", handleEngineMessage);
-    return () => window.removeEventListener("message", handleEngineMessage);
-  }, []);
-
-  // Forward arrow key events to the engine iframe
+  // Forward arrow key events to the engine
   useEffect(() => {
     const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
     const INTERACTIVE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
@@ -353,10 +335,7 @@ export default function PlayPage() {
         const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        iframeRef.current?.contentWindow?.postMessage(
-          { type: 'INPUT_KEY', key: e.key, phase },
-          getTargetOrigin(DEFAULT_ENGINE_URL),
-        );
+        sendToEngine({ type: 'INPUT_KEY', key: e.key, phase });
       };
     }
 
@@ -368,7 +347,7 @@ export default function PlayPage() {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
     };
-  }, []);
+  }, [sendToEngine]);
 
   // Dev: debug inspector URL param
   useEffect(() => {
@@ -392,16 +371,6 @@ export default function PlayPage() {
   return (
     <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-50">
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.14),_transparent_34%),linear-gradient(180deg,_rgba(15,23,42,0.22),_rgba(2,6,23,0.92))]" />
-
-      <WebGPUGate>
-        <iframe
-          ref={iframeRef}
-          title="Game of Civ Engine"
-          src={buildProductionEngineUrl(DEFAULT_ENGINE_URL)}
-          onLoad={() => setEngineConnected(true)}
-          className="absolute inset-0 h-full w-full border-0"
-        />
-      </WebGPUGate>
 
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/20 via-transparent to-slate-950/35 pointer-events-none" />
 
