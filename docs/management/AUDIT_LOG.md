@@ -251,3 +251,18 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Added a shared `isWrapped` worldgen flag, made logic and worldgen helpers seam-aware, rendered wrapped world bands in the engine, and kept curved-horizon controls engine-local through sandbox scene metadata instead of protocol state.
 **Reasoning:** East-west wrapping had to become a single cross-layer rule to avoid mismatches between gameplay adjacency and renderer continuity, but curvature is a presentation concern only; splitting those concerns keeps ADR-001 deterministic logic and ADR-003's display-only engine boundary intact while still enabling the Civ-style horizon effect under ADR-006 and ADR-007.
 **Debt introduced (if any):** None.
+
+### [2026-05-11] T-X010 — StandardizedCameraController Lazy-Init Fix
+**Decision:** Fixed `useFrame` scalar initialization to seed from `fallbackCameraTarget` (the actual map-center coordinates) instead of `controls.target` (always `[0,0,0]` at OrbitControls mount time). The lazy-init block also now immediately repositions the camera via `controls.target.set` + `camera.position.set` + `controls.update` so the view is correct on the very next frame, not just the scalars.
+**Reasoning:** The init `useEffect` races R3F's RAF loop; `controlsRef.current` can be null when the effect fires, leaving scalars permanently null and `useFrame` skipping every frame. Moving initialization into `useFrame` itself (guarded by `!actualScalars`) makes it self-healing regardless of scheduling order — ADR-012 documents this as the canonical robustness pattern. The `controls.target` seed bug was a separate correctness issue independent of the timing race.
+**Debt introduced (if any):** None.
+
+### [2026-05-11] T-X010 — Shadow Map Reduction (2048 → 1024)
+**Decision:** Reduced directional light shadow map from `2048×2048` to `1024×1024`.
+**Reasoning:** At 2048, the shadow pass rendered the 2304-tile `instancedMesh` in a separate depth pass each frame, contributing ~60ms RAF violations. For a near-top-down strategy view with a distant sun angle, 1024 retains visually adequate shadow quality while cutting shadow-pass cost by 4×. A further improvement would be disabling shadows entirely — tracked in backlog.
+**Debt introduced (if any):** None.
+
+### [2026-05-11] T-X011 — Holographic Debug Layer Overlay
+**Decision:** Replaced per-layer tile-type swapping with a `Float32Array(count * 4)` overlay buffer sent as `InitMapEvent.overlayColors`, read by a second `StorageInstancedBufferAttribute` in `TileGrid`, and blended in TSL using `mix(terrainColor, overlayRgb, overlayAlpha × topSurfaceBlend)`.
+**Reasoning:** The tile-swap approach destroyed terrain readability during layer inspection and required layer-aware terrain-model knowledge in the portal. The overlay composites over real geometry, keeping terrain legible, and is trivially extensible to future layers (rivers, yields, fog) by adding new entries to `computeLayerOverlayColors`. The `topSurfaceBlend` mask (smoothstep on world-space normal Y) ensures cliff sides stay clean — this was already computed in the TSL graph at zero additional cost. See D-010 for known remaining debts (sync compute, shader recompile, IPC clone).
+**Debt introduced (if any):** D-010 — overlay compute, shader recompile, and IPC clone costs scale poorly for large maps.
