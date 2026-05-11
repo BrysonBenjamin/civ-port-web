@@ -23,10 +23,14 @@ export default function LandingEngine({
     );
   }, [isExiting, setIframeClass]);
 
-  // Reset to default when landing page unmounts
+  // On unmount: keep the current transform class so the play page can inherit it and
+  // animate it back to scale-100 rather than snapping. Just drop pointer-events.
   useEffect(() => {
-    return () => setIframeClass("pointer-events-none");
-  }, [setIframeClass]);
+    return () => {
+      const scaleClass = isExiting ? "scale-110" : "scale-100";
+      setIframeClass(`pointer-events-none transition-transform duration-300 ease-out ${scaleClass}`);
+    };
+  }, [isExiting, setIframeClass]);
 
   // Send INIT_MAP when engine is ready and snapshot is provided
   useEffect(() => {

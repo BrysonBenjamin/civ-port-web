@@ -264,7 +264,7 @@ const PANEL_CLASS =
 export default function PlayPage() {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
-  const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
+  const { connected, lastSentSeed, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
 
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
@@ -272,15 +272,18 @@ export default function PlayPage() {
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
+  // Read URL seed synchronously on first render, before the store URL-sync effect fires.
+  // This lets the INIT_MAP guard compare against the correct seed even on the first render.
+  const [urlSeedOnMount] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const s = new URLSearchParams(window.location.search).get("seed");
+    return s !== null && s !== "" ? Number(s) : null;
+  });
+
   const snapshot = useMemo(
     () => generateWorldSnapshot(worldgen.mapSize, worldgen.mapSize, worldgen),
     [worldgen],
   );
-
-  // Reset selection to first spawn recommendation when map changes
-  useEffect(() => {
-    setSelectedHexId(snapshot.spawnRecommendations[0]?.hexId ?? null);
-  }, [snapshot]);
 
   // URL-driven worldgen sync on mount
   useEffect(() => {
@@ -300,21 +303,26 @@ export default function PlayPage() {
     }
   }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
 
-  // Make iframe interactive while play page is mounted
+  // Take over the iframe: transition it back to scale-100 and make it interactive
   useEffect(() => {
-    setIframeClass("pointer-events-auto");
-    return () => setIframeClass("pointer-events-none");
+    setIframeClass("pointer-events-auto transition-transform duration-300 ease-out scale-100");
+    return () => setIframeClass("pointer-events-none scale-100");
   }, [setIframeClass]);
 
   const sendInitMap = useCallback(() => {
     sendToEngine(buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor));
   }, [sendToEngine, snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
 
-  // Send INIT_MAP to engine when state changes
+  // Send INIT_MAP — skip if the engine already has this map at default view settings
+  // (e.g. navigated here from the landing page which already sent INIT_MAP with this seed)
   useEffect(() => {
     if (!connected) return;
+    const effectiveSeed = urlSeedOnMount ?? worldgen.seed;
+    const engineAlreadyHasMap = lastSentSeed !== null && lastSentSeed === effectiveSeed;
+    const isDefaultView = layer === "terrain" && !selectedHexId && !curvedHorizon;
+    if (engineAlreadyHasMap && isDefaultView) return;
     sendInitMap();
-  }, [connected, sendInitMap]);
+  }, [connected, sendInitMap, lastSentSeed, worldgen.seed, urlSeedOnMount, layer, selectedHexId, curvedHorizon]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
