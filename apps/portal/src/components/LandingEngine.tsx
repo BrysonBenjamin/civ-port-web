@@ -39,10 +39,11 @@ export interface LandingEngineHandle {
 
 interface LandingEngineProps {
   onStats: (stats: LandingEngineStats) => void;
+  isExiting?: boolean;
 }
 
 const LandingEngine = forwardRef<LandingEngineHandle, LandingEngineProps>(
-  function LandingEngine({ onStats }, ref) {
+  function LandingEngine({ onStats, isExiting = false }, ref) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [engineConnected, setEngineConnected] = useState(false);
     const [seed, setSeed] = useState(() =>
@@ -140,7 +141,7 @@ const LandingEngine = forwardRef<LandingEngineHandle, LandingEngineProps>(
       <iframe
         ref={iframeRef}
         src={buildProductionEngineUrl(DEFAULT_ENGINE_URL)}
-        className="fixed inset-0 w-screen h-screen border-0 pointer-events-none z-0"
+        className={`fixed inset-0 w-screen h-screen border-0 pointer-events-none z-0 transition-transform duration-500 ease-in ${isExiting ? "scale-110" : "scale-100"}`}
         onLoad={() => setEngineConnected(true)}
         title="Game Engine"
       />

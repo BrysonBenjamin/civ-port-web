@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LandingEngine, {
   type LandingEngineHandle,
@@ -8,13 +9,25 @@ import LandingEngine, {
 } from "@/components/LandingEngine";
 
 export default function Home() {
+  const router = useRouter();
   const engineRef = useRef<LandingEngineHandle>(null);
   const [stats, setStats] = useState<LandingEngineStats | null>(null);
   const [fps, setFps] = useState(0);
+  const [isExiting, setIsExiting] = useState(false);
 
   const handleStats = useCallback((s: LandingEngineStats) => {
     setStats(s);
   }, []);
+
+  const handleEnter = useCallback(() => {
+    if (isExiting) return;
+    setIsExiting(true);
+    const seed = stats?.seed;
+    setTimeout(() => {
+      const params = seed != null ? `?seed=${seed}` : "";
+      router.push(`/play${params}`);
+    }, 460);
+  }, [isExiting, stats, router]);
 
   useEffect(() => {
     let frames = 0;
@@ -36,14 +49,18 @@ export default function Home() {
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-black">
-      {/* Engine background */}
-      <LandingEngine ref={engineRef} onStats={handleStats} />
+      {/* Engine background — zooms in on exit */}
+      <LandingEngine ref={engineRef} onStats={handleStats} isExiting={isExiting} />
 
-      {/* Dim overlay */}
-      <div className="fixed inset-0 bg-black/35 pointer-events-none z-10" />
+      {/* Dim overlay — dissolves on exit to reveal raw map */}
+      <div
+        className={`fixed inset-0 bg-black/35 pointer-events-none z-10 transition-opacity duration-[450ms] ease-in ${isExiting ? "opacity-0" : "opacity-100"}`}
+      />
 
-      {/* Debug overlay — top right */}
-      <div className="fixed top-6 right-6 z-20 font-[family-name:var(--font-geist-mono)] text-xs text-white/50 leading-relaxed text-right tabular-nums">
+      {/* Debug overlay — slides right and fades */}
+      <div
+        className={`fixed top-6 right-6 z-20 font-[family-name:var(--font-geist-mono)] text-xs text-white/50 leading-relaxed text-right tabular-nums transition-[opacity,transform] duration-200 ease-out ${isExiting ? "opacity-0 translate-x-3 pointer-events-none" : "opacity-100"}`}
+      >
         <div className="text-white/25 mb-1 tracking-[0.2em]">[ENGINE STATUS]</div>
         <div>WORKERS   : {stats?.workers ?? "—"}</div>
         <div>TILES     : {stats ? stats.tiles.toLocaleString() : "—"}</div>
@@ -52,8 +69,10 @@ export default function Home() {
         <div>FPS       : {fps}</div>
       </div>
 
-      {/* Hero — dead center */}
-      <div className="fixed inset-0 flex flex-col items-center justify-center text-center px-6 z-20">
+      {/* Hero — slides up and fades */}
+      <div
+        className={`fixed inset-0 flex flex-col items-center justify-center text-center px-6 z-20 transition-[opacity,transform] duration-300 ease-out ${isExiting ? "opacity-0 -translate-y-5 pointer-events-none" : "opacity-100"}`}
+      >
         <h1 className="font-[family-name:var(--font-geist-sans)] font-bold text-6xl md:text-7xl lg:text-8xl tracking-tighter text-white leading-[0.95] uppercase">
           Civilization, rebuilt
           <br />
@@ -64,32 +83,37 @@ export default function Home() {
         </p>
         <button
           onClick={() => engineRef.current?.regenerate()}
-          className="mt-10 border border-white/60 px-8 py-3 font-[family-name:var(--font-geist-mono)] text-sm tracking-[0.2em] uppercase text-white hover:bg-white hover:text-black transition-colors duration-100 cursor-pointer"
+          disabled={isExiting}
+          className="mt-10 border border-white/60 px-8 py-3 font-[family-name:var(--font-geist-mono)] text-sm tracking-[0.2em] uppercase text-white hover:bg-white hover:text-black transition-colors duration-100 cursor-pointer disabled:cursor-default"
         >
           [ Generate World Seed ]
         </button>
+        <button
+          onClick={handleEnter}
+          disabled={isExiting}
+          className="mt-4 font-[family-name:var(--font-geist-mono)] text-xs text-white/40 hover:text-white/80 transition-colors tracking-widest uppercase cursor-pointer disabled:cursor-default"
+        >
+          → enter session
+        </button>
       </div>
 
-      {/* Bottom-left nav */}
+      {/* Bottom-left nav — fades */}
       <Link
         href="/play"
-        className="fixed bottom-6 left-6 z-20 font-[family-name:var(--font-geist-mono)] text-xs text-white/35 hover:text-white/70 transition-colors tracking-wide"
+        onClick={(e) => { e.preventDefault(); handleEnter(); }}
+        className={`fixed bottom-6 left-6 z-20 font-[family-name:var(--font-geist-mono)] text-xs text-white/35 hover:text-white/70 transition-[opacity,colors] duration-200 tracking-wide ${isExiting ? "opacity-0 pointer-events-none" : ""}`}
       >
         [Architecture Console]
       </Link>
 
-      {/* Bottom-right social */}
-      <div className="fixed bottom-6 right-6 z-20 flex gap-5 font-[family-name:var(--font-geist-mono)] text-xs text-white/35">
-        <a
-          href="#"
-          className="hover:text-white/70 transition-colors tracking-wide"
-        >
+      {/* Bottom-right social — fades */}
+      <div
+        className={`fixed bottom-6 right-6 z-20 flex gap-5 font-[family-name:var(--font-geist-mono)] text-xs text-white/35 transition-opacity duration-200 ${isExiting ? "opacity-0 pointer-events-none" : ""}`}
+      >
+        <a href="#" className="hover:text-white/70 transition-colors tracking-wide">
           [X / Twitter]
         </a>
-        <a
-          href="#"
-          className="hover:text-white/70 transition-colors tracking-wide"
-        >
+        <a href="#" className="hover:text-white/70 transition-colors tracking-wide">
           [GitHub]
         </a>
       </div>
