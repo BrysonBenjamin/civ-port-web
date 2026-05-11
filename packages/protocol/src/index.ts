@@ -31,6 +31,8 @@ export type InitMapEvent = {
   worldgen?: Required<WorldgenSettings>;
   wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
   edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
+  /** Per-tile RGBA overlay packed as Float32Array (4 floats/tile, same row-major order as the map buffer). Alpha 0 = no overlay. */
+  overlayColors?: Float32Array;
 };
 
 export type InputClickEvent = {

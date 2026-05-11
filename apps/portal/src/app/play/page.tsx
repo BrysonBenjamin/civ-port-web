@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WorldgenSettings, GeneratedWorldSnapshot, WorldgenDebugTile, BaseTerrainType, TerrainFeature, Tile } from "@civ/logic";
+import type { WorldgenSettings, GeneratedWorldSnapshot, WorldgenDebugTile, Tile } from "@civ/logic";
 import { generateWorldSnapshot } from "@civ/logic";
 import type { EngineToPortalMessage, InitMapEvent } from "@civ/protocol";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
@@ -89,152 +89,91 @@ function parseWorldgenSettingsFromSearch(search: string): WorldgenSettings | nul
   };
 }
 
-// --- Layer transformation (ported from WorldgenSeedPlaygroundScenario) ---
+// --- Per-tile overlay color for debug layers ---
 
-function resolveBandTerrain(value: number): BaseTerrainType {
-  if (value < 0.2) return "snow";
-  if (value < 0.38) return "tundra";
-  if (value < 0.56) return "plains";
-  if (value < 0.74) return "grassland";
-  return "desert";
-}
+type RGBA = [number, number, number, number];
+const OVERLAY_ALPHA = 0.74;
 
-function transformTileForLayer(tile: Tile, layer: PlaygroundLayer, debug: WorldgenDebugTile): Tile {
-  if (layer === "terrain") {
-    return tile;
-  }
-
-  if (layer === "ownership") {
-    return {
-      ...tile,
-      baseTerrain: tile.baseTerrain === "ocean"
-        ? "ocean"
-        : tile.baseTerrain === "coast"
-          ? "coast"
-          : tile.baseTerrain === "lake"
-            ? "lake"
-            : "plains",
-      feature: tile.feature === "mountains" || tile.feature === "volcano" ? tile.feature : "none",
-    };
-  }
-
-  if (layer === "hydrology") {
-    if (tile.baseTerrain === "ocean" || tile.baseTerrain === "coast" || tile.baseTerrain === "lake") {
-      return { ...tile, feature: "none" };
-    }
-
-    if (debug.riverSourceScore !== null) {
-      return { ...tile, baseTerrain: "snow", feature: "mountains" };
-    }
-
-    if (debug.riverTermination === "confluence") {
-      return { ...tile, baseTerrain: "grassland", feature: "woods" };
-    }
-
-    if (debug.riverTermination === "outlet") {
-      return { ...tile, baseTerrain: "desert", feature: "none" };
-    }
-
-    if (debug.riverTermination === "lake") {
-      return { ...tile, baseTerrain: "lake", feature: "none" };
-    }
-
-    if (debug.riverTermination === "water") {
-      return { ...tile, baseTerrain: "coast", feature: "none" };
-    }
-
-    if (debug.hasRiver) {
-      return {
-        ...tile,
-        baseTerrain: debug.riverDistanceToWater <= 2 ? "grassland" : "plains",
-        feature: tile.feature === "hills" ? "hills" : "none",
-      };
-    }
-
-    return {
-      ...tile,
-      baseTerrain: debug.riverDistanceToWater <= 2 ? "tundra" : "snow",
-      feature: "none",
-    };
-  }
+function getTileOverlayColor(tile: Tile, debug: WorldgenDebugTile, layer: PlaygroundLayer): RGBA {
+  const isWater = tile.baseTerrain === "ocean" || tile.baseTerrain === "coast" || tile.baseTerrain === "lake";
 
   if (layer === "elevation") {
-    if (debug.heightValue < 0.36) {
-      return { ...tile, baseTerrain: "ocean", feature: "none" };
-    }
-    if (debug.heightValue < 0.43) {
-      return { ...tile, baseTerrain: "coast", feature: "none" };
-    }
-    if (debug.elevation > 0.84) {
-      return { ...tile, baseTerrain: "snow", feature: tile.feature === "volcano" ? "volcano" : "mountains" };
-    }
-    if (debug.elevation > 0.56) {
-      return { ...tile, baseTerrain: "tundra", feature: "hills" };
-    }
-    return { ...tile, baseTerrain: resolveBandTerrain(debug.heightValue), feature: "none" };
+    if (debug.heightValue < 0.36) return [0.08, 0.15, 0.52, OVERLAY_ALPHA];
+    if (debug.heightValue < 0.43) return [0.20, 0.50, 0.82, OVERLAY_ALPHA];
+    if (debug.elevation < 0.30)   return [0.35, 0.65, 0.32, OVERLAY_ALPHA];
+    if (debug.elevation < 0.56)   return [0.72, 0.72, 0.22, OVERLAY_ALPHA];
+    if (debug.elevation < 0.75)   return [0.82, 0.48, 0.12, OVERLAY_ALPHA];
+    return [0.92, 0.92, 0.92, OVERLAY_ALPHA];
   }
 
   if (layer === "moisture") {
-    const feature: TerrainFeature =
-      debug.moisture > 0.82
-        ? "rainforest"
-        : debug.moisture > 0.68
-          ? "woods"
-          : debug.moisture > 0.54
-            ? "marsh"
-            : "none";
-
-    return {
-      ...tile,
-      baseTerrain:
-        debug.moisture < 0.24
-          ? "desert"
-          : debug.moisture < 0.44
-            ? "plains"
-            : debug.moisture < 0.64
-              ? "grassland"
-              : debug.moisture < 0.82
-                ? "tundra"
-                : "grassland",
-      feature,
-    };
+    if (isWater) return [0.20, 0.45, 0.78, 0.45];
+    if (debug.moisture < 0.24) return [0.82, 0.35, 0.10, OVERLAY_ALPHA];
+    if (debug.moisture < 0.44) return [0.82, 0.72, 0.18, OVERLAY_ALPHA];
+    if (debug.moisture < 0.64) return [0.42, 0.72, 0.28, OVERLAY_ALPHA];
+    if (debug.moisture < 0.82) return [0.18, 0.55, 0.20, OVERLAY_ALPHA];
+    return [0.08, 0.38, 0.12, OVERLAY_ALPHA];
   }
 
   if (layer === "temperature") {
-    return {
-      ...tile,
-      baseTerrain: resolveBandTerrain(debug.temperature),
-      feature:
-        debug.temperature > 0.76
-          ? "none"
-          : debug.temperature > 0.56
-            ? "woods"
-            : debug.temperature < 0.2
-              ? "ice"
-              : "none",
-    };
+    if (isWater) return [0.15, 0.38, 0.72, 0.45];
+    if (debug.temperature < 0.20) return [0.88, 0.93, 0.98, OVERLAY_ALPHA];
+    if (debug.temperature < 0.38) return [0.45, 0.68, 0.88, OVERLAY_ALPHA];
+    if (debug.temperature < 0.56) return [0.28, 0.65, 0.28, OVERLAY_ALPHA];
+    if (debug.temperature < 0.74) return [0.82, 0.75, 0.18, OVERLAY_ALPHA];
+    return [0.85, 0.18, 0.10, OVERLAY_ALPHA];
   }
 
-  // tectonic
-  return {
-    ...tile,
-    baseTerrain:
-      debug.tectonicPressure < 0.18
-        ? "snow"
-        : debug.tectonicPressure < 0.34
-          ? "tundra"
-          : debug.tectonicPressure < 0.52
-            ? "plains"
-            : debug.tectonicPressure < 0.7
-              ? "grassland"
-              : "desert",
-    feature:
-      debug.tectonicPressure > 0.82
-        ? tile.feature === "volcano" ? "volcano" : "mountains"
-        : debug.tectonicPressure > 0.6
-          ? "hills"
-          : "none",
-  };
+  if (layer === "tectonic") {
+    if (isWater) return [0.12, 0.22, 0.55, 0.45];
+    if (debug.tectonicPressure < 0.18) return [0.10, 0.20, 0.55, OVERLAY_ALPHA];
+    if (debug.tectonicPressure < 0.34) return [0.12, 0.50, 0.62, OVERLAY_ALPHA];
+    if (debug.tectonicPressure < 0.52) return [0.28, 0.62, 0.28, OVERLAY_ALPHA];
+    if (debug.tectonicPressure < 0.70) return [0.82, 0.52, 0.10, OVERLAY_ALPHA];
+    return [0.82, 0.12, 0.08, OVERLAY_ALPHA];
+  }
+
+  if (layer === "hydrology") {
+    if (tile.baseTerrain === "ocean" || tile.baseTerrain === "coast") return [0.18, 0.42, 0.75, 0.45];
+    if (tile.baseTerrain === "lake") return [0.10, 0.68, 0.82, OVERLAY_ALPHA];
+    if (debug.riverSourceScore !== null) return [0.00, 0.88, 0.88, 0.90];
+    if (debug.riverTermination === "confluence") return [0.18, 0.82, 0.35, OVERLAY_ALPHA];
+    if (debug.riverTermination === "outlet")     return [0.62, 0.22, 0.82, OVERLAY_ALPHA];
+    if (debug.riverTermination === "water" || debug.riverTermination === "lake") return [0.12, 0.72, 0.82, OVERLAY_ALPHA];
+    if (debug.hasRiver) return [0.18, 0.48, 0.88, OVERLAY_ALPHA];
+    if (debug.riverDistanceToWater <= 2) return [0.35, 0.62, 0.42, 0.50];
+    return [0.42, 0.38, 0.32, 0.30];
+  }
+
+  if (layer === "ownership") {
+    if (isWater) return [0.22, 0.45, 0.75, 0.42];
+    if (tile.feature === "mountains" || tile.feature === "volcano") return [0.62, 0.62, 0.62, 0.52];
+    return [0.78, 0.72, 0.55, 0.42];
+  }
+
+  return [0, 0, 0, 0];
+}
+
+function computeLayerOverlayColors(snapshot: GeneratedWorldSnapshot, layer: PlaygroundLayer): Float32Array | null {
+  if (layer === "terrain") return null;
+
+  const tiles = Object.values(snapshot.map).sort((a, b) => {
+    const [aq, ar] = a.hex_id.split(",").map(Number) as [number, number];
+    const [bq, br] = b.hex_id.split(",").map(Number) as [number, number];
+    return (ar - br) || (aq - bq);
+  });
+
+  const buf = new Float32Array(tiles.length * 4);
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i]!;
+    const debug = snapshot.debug[tile.hex_id]!;
+    const [r, g, b, a] = getTileOverlayColor(tile, debug, layer);
+    buf[i * 4 + 0] = r;
+    buf[i * 4 + 1] = g;
+    buf[i * 4 + 2] = b;
+    buf[i * 4 + 3] = a;
+  }
+  return buf;
 }
 
 // --- IPC message builder ---
@@ -243,28 +182,21 @@ function buildInitMapEvent(
   snapshot: GeneratedWorldSnapshot,
   layer: PlaygroundLayer,
   selectedHexId: string | null,
-  showCornerMarkers: boolean,
   curvedHorizon: boolean,
   curvatureFactor: number,
 ): InitMapEvent {
-  const mapData = Object.fromEntries(
-    Object.values(snapshot.map).map((tile) => {
-      const debug = snapshot.debug[tile.hex_id]!;
-      return [tile.hex_id, transformTileForLayer(tile, layer, debug)];
-    }),
-  );
-
   return {
     type: "INIT_MAP",
     width: snapshot.width,
     height: snapshot.height,
-    mapData,
+    mapData: snapshot.map,
     units: [],
     worldgen: snapshot.worldgen,
     wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
     edgeOverlay: selectedHexId
-      ? { focusHexId: selectedHexId, showAllEdges: true, showCornerMarkers }
+      ? { focusHexId: selectedHexId, showAllEdges: true }
       : undefined,
+    overlayColors: computeLayerOverlayColors(snapshot, layer) ?? undefined,
   };
 }
 
@@ -288,14 +220,53 @@ function summarizeOwnedEdges(tile: Tile | null): string {
   ) || "none";
 }
 
-const LAYER_LEGENDS: Record<PlaygroundLayer, string> = {
-  terrain: "Natural terrain, features, rivers, cliffs, and placed resources.",
-  elevation: "Water bands show basin depth; tundra and snow indicate rising relief and peaks.",
-  moisture: "Desert is dry, plains are semi-dry, grassland is wet, and forested tiles are saturated.",
-  temperature: "Snow is coldest, tundra is cool, plains/grassland are temperate, and desert is hottest.",
-  tectonic: "Cool tones are stable crust; warm tones and hills/mountains mark plate pressure and uplift.",
-  hydrology: "Snow peaks mark river sources, green woods mark confluences, beige land marks dry uplands, and coast/lake markers show terminations.",
-  ownership: "Neutral terrain view for reading shared-edge rivers and cliffs with minimal color noise.",
+type LayerSwatch = { color: string; label: string };
+
+const LAYER_SWATCHES: Record<PlaygroundLayer, LayerSwatch[]> = {
+  terrain: [],
+  elevation: [
+    { color: "#142285", label: "Deep ocean" },
+    { color: "#3380d0", label: "Shallow water" },
+    { color: "#598f52", label: "Lowland" },
+    { color: "#b8b838", label: "Mid elevation" },
+    { color: "#d07a1e", label: "Highlands" },
+    { color: "#eaeaea", label: "Peaks" },
+  ],
+  moisture: [
+    { color: "#d25919", label: "Arid" },
+    { color: "#d0b82e", label: "Dry" },
+    { color: "#6bb847", label: "Semi-wet" },
+    { color: "#2e8c33", label: "Wet" },
+    { color: "#14601e", label: "Saturated" },
+  ],
+  temperature: [
+    { color: "#e0eefa", label: "Frigid" },
+    { color: "#72ace0", label: "Cold" },
+    { color: "#47a647", label: "Temperate" },
+    { color: "#d0c02e", label: "Warm" },
+    { color: "#d92e19", label: "Hot" },
+  ],
+  tectonic: [
+    { color: "#1a338c", label: "Stable crust" },
+    { color: "#1e7f9e", label: "Low pressure" },
+    { color: "#479e47", label: "Medium" },
+    { color: "#d0851a", label: "High pressure" },
+    { color: "#d01e14", label: "Extreme uplift" },
+  ],
+  hydrology: [
+    { color: "#00e0e0", label: "River source" },
+    { color: "#2e7be0", label: "River path" },
+    { color: "#2ead6b", label: "Confluence" },
+    { color: "#9e38d0", label: "Outlet" },
+    { color: "#1abdd0", label: "Lake/water sink" },
+    { color: "#5a9e6b", label: "Near water" },
+    { color: "#6b614f", label: "Dry upland" },
+  ],
+  ownership: [
+    { color: "#c7b88c", label: "Land" },
+    { color: "#3872bf", label: "Water" },
+    { color: "#9e9e9e", label: "Mountains" },
+  ],
 };
 
 const PANEL_CLASS =
@@ -344,7 +315,7 @@ export default function PlayPage() {
   const sendInitMap = useCallback(() => {
     if (!iframeRef.current?.contentWindow) return;
     iframeRef.current.contentWindow.postMessage(
-      buildInitMapEvent(snapshot, layer, selectedHexId, false, curvedHorizon, curvatureFactor),
+      buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor),
       getTargetOrigin(DEFAULT_ENGINE_URL),
     );
   }, [snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
@@ -467,8 +438,22 @@ export default function PlayPage() {
 
         {/* Layer Legend panel */}
         <div className={PANEL_CLASS}>
-          <div className="mb-1 font-bold tracking-wider">Layer Legend</div>
-          <div className="opacity-90">{LAYER_LEGENDS[layer]}</div>
+          <div className="mb-2 font-bold tracking-wider">Layer Legend</div>
+          {layer === "terrain" ? (
+            <div className="opacity-70">Natural terrain, features, rivers, cliffs, and placed resources.</div>
+          ) : (
+            <div className="grid gap-1">
+              {LAYER_SWATCHES[layer].map((swatch) => (
+                <div key={swatch.label} className="flex items-center gap-2">
+                  <span
+                    className="inline-block h-3 w-3 shrink-0 rounded-sm border border-white/15"
+                    style={{ background: swatch.color }}
+                  />
+                  <span className="opacity-80">{swatch.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

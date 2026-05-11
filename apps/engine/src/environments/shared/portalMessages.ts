@@ -93,6 +93,7 @@ export function sceneDataFromInitMapEvent(message: InitMapEvent): EngineSceneDat
     worldgen: message.worldgen,
     ...(message.wrappedWorld ? { wrappedWorld: message.wrappedWorld } : {}),
     ...(message.edgeOverlay ? { edgeOverlay: message.edgeOverlay } : {}),
+    ...(message.overlayColors instanceof Float32Array ? { overlayColors: message.overlayColors } : {}),
   };
 }
 
@@ -129,6 +130,7 @@ export function validateInitMapEventForRender(value: unknown): InitMapValidation
     worldgen: value.worldgen as InitMapEvent['worldgen'],
     ...(isRecord(value.wrappedWorld) ? { wrappedWorld: value.wrappedWorld as EngineSceneData['wrappedWorld'] } : {}),
     ...(isRecord(value.edgeOverlay) ? { edgeOverlay: value.edgeOverlay as EngineSceneData['edgeOverlay'] } : {}),
+    ...(value.overlayColors instanceof Float32Array ? { overlayColors: value.overlayColors } : {}),
   };
 
   try {
@@ -153,6 +155,7 @@ export function buildInitMapEvent(sceneData: EngineSceneData): InitMapEvent {
     worldgen: sceneData.worldgen,
     ...(sceneData.wrappedWorld ? { wrappedWorld: sceneData.wrappedWorld } : {}),
     ...(sceneData.edgeOverlay ? { edgeOverlay: sceneData.edgeOverlay } : {}),
+    ...(sceneData.overlayColors ? { overlayColors: sceneData.overlayColors } : {}),
   };
 }
 

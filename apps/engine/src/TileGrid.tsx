@@ -56,6 +56,7 @@ interface TileGridProps {
     focusX: number;
     focusZ: number;
   };
+  overlayBuffer?: Float32Array;
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
   onSplatReady?: (uniforms: SplatUniforms) => void;
 }
@@ -71,6 +72,7 @@ export default function TileGrid({
   cloudMaskTexture,
   worldOffset = { x: 0, z: 0 },
   curvature,
+  overlayBuffer,
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -80,6 +82,13 @@ export default function TileGrid({
   const bufferAttr = useMemo(() => {
     return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
   }, [mapBuffer]);
+
+  const overlayAttr = useMemo(() => {
+    return new THREE.StorageInstancedBufferAttribute(
+      overlayBuffer ?? new Float32Array(count * 4),
+      4,
+    );
+  }, [overlayBuffer, count]);
 
   const materialNode = useMemo(() => {
     try {
@@ -582,10 +591,15 @@ export default function TileGrid({
           ? surfaceColors.fogReferenceColorNode
           : resolvedColorNode;
 
+        const splatVisibleColor = applyVisibilityToColor(resolvedColorNode, fogReferenceNode);
+        const splatOverlayData = storage(overlayAttr, 'vec4', count).element(instanceIndex);
+        const splatOverlayAlpha = mul(splatOverlayData.w, topSurfaceBlend);
+        const splatColorWithOverlay = mix(vec3(splatVisibleColor as any), splatOverlayData.xyz, splatOverlayAlpha);
+
         mat.flatShading = false;
         mat.wireframe = showGrid;
         mat.positionNode = finalPosition;
-        mat.colorNode = applyVisibilityToColor(resolvedColorNode, fogReferenceNode) as any;
+        mat.colorNode = splatColorWithOverlay as any;
         mat.roughnessNode = roughnessNode;
         mat.metalnessNode = metalnessNode;
         mat.aoNode = float(1.0) as any;
@@ -638,11 +652,15 @@ export default function TileGrid({
         : resolvedColorNode;
       const visibleColorNode = applyVisibilityToColor(resolvedColorNode, fogReferenceNode);
 
+      const overlayData = storage(overlayAttr, 'vec4', count).element(instanceIndex);
+      const overlayAlpha = mul(overlayData.w, topSurfaceBlend);
+      const colorWithOverlay = mix(vec3(visibleColorNode as any), overlayData.xyz, overlayAlpha);
+
       const mat = new THREE.MeshStandardNodeMaterial();
       mat.flatShading = false;
       mat.wireframe = showGrid;
       mat.positionNode = finalPosition;
-      mat.colorNode = visibleColorNode as any;
+      mat.colorNode = colorWithOverlay as any;
       mat.roughnessNode = fallbackRoughnessNode;
       mat.metalnessNode = fallbackMetalnessNode;
       mat.aoNode = float(1.0);
@@ -655,6 +673,7 @@ export default function TileGrid({
     }
   }, [
     bufferAttr,
+    overlayAttr,
     cloudMaskTexture,
     count,
     debugView,
