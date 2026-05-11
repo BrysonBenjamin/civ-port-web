@@ -347,7 +347,7 @@ export default function PlayPage() {
       buildInitMapEvent(snapshot, layer, selectedHexId, false, curvedHorizon, curvatureFactor),
       getTargetOrigin(DEFAULT_ENGINE_URL),
     );
-  }, [snapshot, layer, selectedHexId, showCornerMarkers, curvedHorizon, curvatureFactor]);
+  }, [snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
 
   // Send INIT_MAP to engine when state changes
   useEffect(() => {
