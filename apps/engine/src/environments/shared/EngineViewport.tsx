@@ -442,8 +442,8 @@ function SceneLighting({
         castShadow
         shadow-bias={-0.0005}
         shadow-normalBias={0.008}
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
       >
         <orthographicCamera
           attach="shadow-camera"
@@ -660,7 +660,7 @@ function StandardizedCameraController({
 
     if (!actualScalarsRef.current || !desiredScalarsRef.current) {
       const projected = projectCameraPosition(
-        { x: controls.target.x, z: controls.target.z },
+        { x: fallbackCameraTarget[0], z: fallbackCameraTarget[2] },
         frame,
       );
       const initScalars = {
@@ -669,6 +669,15 @@ function StandardizedCameraController({
       };
       actualScalarsRef.current = { ...initScalars };
       desiredScalarsRef.current = { ...initScalars };
+      const initTarget = composeCameraPosition(initScalars, frame);
+      controls.target.set(initTarget.x, focusY, initTarget.z);
+      camera.position.set(
+        initTarget.x + fixedOffset.x,
+        focusY + fixedOffset.y,
+        initTarget.z + fixedOffset.z,
+      );
+      camera.lookAt(controls.target);
+      controls.update();
       return;
     }
 
