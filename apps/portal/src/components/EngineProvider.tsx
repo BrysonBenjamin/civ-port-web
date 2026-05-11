@@ -18,6 +18,7 @@ export function getEngineOrigin(url: string): string {
 
 interface EngineContextValue {
   connected: boolean;
+  lastSentSeed: number | null;
   sendToEngine: (msg: object) => void;
   onEngineMessage: (handler: (data: unknown) => void) => () => void;
   setIframeClass: (className: string) => void;
@@ -36,6 +37,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
+  const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
 
@@ -44,6 +46,11 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const sendToEngine = useCallback((msg: object) => {
+    const m = msg as Record<string, unknown>;
+    if (m["type"] === "INIT_MAP") {
+      const seed = (m["worldgen"] as Record<string, unknown> | undefined)?.["seed"];
+      if (typeof seed === "number") setLastSentSeed(seed);
+    }
     if (connected && iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage(msg, getEngineOrigin(ENGINE_URL));
     } else {
@@ -75,7 +82,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <EngineContext.Provider value={{ connected, sendToEngine, onEngineMessage, setIframeClass }}>
+    <EngineContext.Provider value={{ connected, lastSentSeed, sendToEngine, onEngineMessage, setIframeClass }}>
       {webGpuSupported === false ? (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-slate-950 px-6 text-center">
           <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-3xl">
