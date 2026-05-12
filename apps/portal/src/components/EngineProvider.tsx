@@ -35,6 +35,7 @@ export function useEngine(): EngineContextValue {
 export function EngineProvider({ children }: { children: React.ReactNode }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [connected, setConnected] = useState(false);
+  const [clientReady, setClientReady] = useState(false);
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
@@ -42,6 +43,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
 
   useEffect(() => {
+    setClientReady(true);
     setWebGpuSupported("gpu" in navigator);
   }, []);
 
@@ -104,7 +106,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
           </a>
           <p className="text-xs text-slate-600">Chrome 113+ · Edge 113+ · Chrome on Android 113+</p>
         </div>
-      ) : (
+      ) : clientReady ? (
         <iframe
           ref={iframeRef}
           src={buildUrl(ENGINE_URL)}
@@ -112,7 +114,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
           onLoad={() => setConnected(true)}
           title="Game Engine"
         />
-      )}
+      ) : null}
       {children}
     </EngineContext.Provider>
   );
