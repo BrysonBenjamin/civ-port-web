@@ -264,7 +264,7 @@ const PANEL_CLASS =
 export default function PlayPage() {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
-  const { connected, lastSentSeed, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
+  const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
 
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
@@ -272,36 +272,22 @@ export default function PlayPage() {
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
-  // Read URL seed synchronously on first render, before the store URL-sync effect fires.
-  // This lets the INIT_MAP guard compare against the correct seed even on the first render.
-  const [urlSeedOnMount] = useState<number | null>(() => {
-    if (typeof window === "undefined") return null;
-    const s = new URLSearchParams(window.location.search).get("seed");
-    return s !== null && s !== "" ? Number(s) : null;
-  });
+  // Track whether the URL-driven worldgen has been synced into the store.
+  // INIT_MAP is held until this is true so the first send always uses the correct seed.
+  const [worldgenSynced, setWorldgenSynced] = useState(false);
 
   const snapshot = useMemo(
     () => generateWorldSnapshot(worldgen.mapSize, worldgen.mapSize, worldgen),
     [worldgen],
   );
 
-  // URL-driven worldgen sync on mount
+  // URL-driven worldgen sync on mount — runs once, before the INIT_MAP effect
   useEffect(() => {
     const nextWorldgen = parseWorldgenSettingsFromSearch(window.location.search);
-    if (!nextWorldgen) return;
-
-    const shouldReset = (
-      (nextWorldgen.mapType !== undefined && nextWorldgen.mapType !== worldgen.mapType)
-      || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
-      || (nextWorldgen.isWrapped !== undefined && nextWorldgen.isWrapped !== worldgen.isWrapped)
-      || (nextWorldgen.riverDensity !== undefined && nextWorldgen.riverDensity !== worldgen.riverDensity)
-      || (nextWorldgen.mapSize !== undefined && nextWorldgen.mapSize !== worldgen.mapSize)
-    );
-
-    if (shouldReset) {
-      resetGame(nextWorldgen);
-    }
-  }, [resetGame, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
+    if (nextWorldgen) resetGame(nextWorldgen);
+    setWorldgenSynced(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Take over the iframe: transition it back to scale-100 and make it interactive
   useEffect(() => {
@@ -313,16 +299,11 @@ export default function PlayPage() {
     sendToEngine(buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor));
   }, [sendToEngine, snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
 
-  // Send INIT_MAP — skip if the engine already has this map at default view settings
-  // (e.g. navigated here from the landing page which already sent INIT_MAP with this seed)
+  // Send INIT_MAP once worldgen is synced from URL params and engine is connected
   useEffect(() => {
-    if (!connected) return;
-    const effectiveSeed = urlSeedOnMount ?? worldgen.seed;
-    const engineAlreadyHasMap = lastSentSeed !== null && lastSentSeed === effectiveSeed;
-    const isDefaultView = layer === "terrain" && !selectedHexId && !curvedHorizon;
-    if (engineAlreadyHasMap && isDefaultView) return;
+    if (!connected || !worldgenSynced) return;
     sendInitMap();
-  }, [connected, sendInitMap, lastSentSeed, worldgen.seed, urlSeedOnMount, layer, selectedHexId, curvedHorizon]);
+  }, [connected, worldgenSynced, sendInitMap]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
