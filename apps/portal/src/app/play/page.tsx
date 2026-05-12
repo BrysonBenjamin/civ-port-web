@@ -272,20 +272,15 @@ export default function PlayPage() {
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
-  // Track whether the URL-driven worldgen has been synced into the store.
-  // INIT_MAP is held until this is true so the first send always uses the correct seed.
-  const [worldgenSynced, setWorldgenSynced] = useState(false);
-
   const snapshot = useMemo(
     () => generateWorldSnapshot(worldgen.mapSize, worldgen.mapSize, worldgen),
     [worldgen],
   );
 
-  // URL-driven worldgen sync on mount — runs once, before the INIT_MAP effect
+  // URL-driven worldgen sync on mount — runs once
   useEffect(() => {
     const nextWorldgen = parseWorldgenSettingsFromSearch(window.location.search);
     if (nextWorldgen) resetGame(nextWorldgen);
-    setWorldgenSynced(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -299,11 +294,13 @@ export default function PlayPage() {
     sendToEngine(buildInitMapEvent(snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor));
   }, [sendToEngine, snapshot, layer, selectedHexId, curvedHorizon, curvatureFactor]);
 
-  // Send INIT_MAP once worldgen is synced from URL params and engine is connected
+  // Send INIT_MAP whenever connected and any map setting changes.
+  // Fires on mount (with default worldgen), then again after URL sync updates the store
+  // (snapshot changes → sendInitMap changes → effect re-runs with correct worldgen).
   useEffect(() => {
-    if (!connected || !worldgenSynced) return;
+    if (!connected) return;
     sendInitMap();
-  }, [connected, worldgenSynced, sendInitMap]);
+  }, [connected, sendInitMap]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
@@ -358,10 +355,7 @@ export default function PlayPage() {
   const { summary } = snapshot;
 
   return (
-    <main className="relative min-h-screen overflow-hidden text-slate-50">
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_42%),radial-gradient(circle_at_bottom_right,_rgba(251,191,36,0.14),_transparent_34%),linear-gradient(180deg,_rgba(15,23,42,0.22),_rgba(2,6,23,0.92))]" />
-
-      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/20 via-transparent to-slate-950/35 pointer-events-none" />
+    <main className="relative min-h-screen overflow-hidden text-slate-50 pointer-events-none">
 
       {/* Return to Portal */}
       <div className="absolute left-4 top-4 z-30 pointer-events-none md:left-6 md:top-6">
