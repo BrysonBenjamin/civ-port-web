@@ -6,6 +6,7 @@ import {
   applyPortalMessageToSceneData,
   isPortalToEngineMessage,
   validateInitMapEventForRender,
+  validateWorldgenPreviewEventForRender,
 } from './shared/portalMessages';
 
 const CAMERA_YAW_DEGREES = -30;
@@ -66,7 +67,7 @@ function ProductionLoadingState() {
           textTransform: 'uppercase',
         }}
       >
-        Waiting for INIT_MAP
+        Waiting for worldgen scene
       </div>
     </div>
   );
@@ -79,14 +80,20 @@ export function ProductionRoot() {
   const focusRequestIdRef = useRef(0);
 
   useEffect(() => {
+    let readyPing: number | null = null;
+
     const handler = (event: MessageEvent<unknown>) => {
       if (!isPortalToEngineMessage(event.data)) return;
       const message = event.data;
+      console.warn('[ProductionRoot] portal->engine', message.type);
 
-      if (message.type === 'INIT_MAP') {
-        const validation = validateInitMapEventForRender(message);
+      if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
+        const validation = message.type === 'INIT_MAP'
+          ? validateInitMapEventForRender(message)
+          : validateWorldgenPreviewEventForRender(message);
         if (!validation.ok) {
-          logProductionMessage(`Ignoring invalid INIT_MAP. ${validation.reason}`, message);
+          console.warn('[ProductionRoot] invalid scene', validation.reason);
+          logProductionMessage(`Ignoring invalid ${message.type}. ${validation.reason}`, message);
           return;
         }
 
@@ -100,7 +107,7 @@ export function ProductionRoot() {
 
       if (!sceneData) {
         logProductionMessage(
-          `Ignoring ${message.type} before INIT_MAP bootstraps the scene.`,
+          `Ignoring ${message.type} before the scene is ready.`,
           message,
         );
         return;
@@ -126,7 +133,18 @@ export function ProductionRoot() {
     };
 
     window.addEventListener('message', handler);
-    return () => window.removeEventListener('message', handler);
+    window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
+    if (!sceneData) {
+      readyPing = window.setInterval(() => {
+        window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
+      }, 100);
+    }
+    return () => {
+      window.removeEventListener('message', handler);
+      if (readyPing !== null) {
+        window.clearInterval(readyPing);
+      }
+    };
   }, [sceneData]);
 
   const viewportPreset = useMemo(

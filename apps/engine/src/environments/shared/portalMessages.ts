@@ -6,20 +6,34 @@ import type {
   HexUnhoveredEvent,
   InitMapEvent,
   PortalToEngineMessage,
+  WorldgenPreviewEvent,
+  WorldgenPreviewKind,
   UnitMoveEvent,
+  WorldgenScenePayload,
 } from '@civ/protocol';
 import { generateMapBuffer } from '@civ/math';
+import {
+  WORLDGEN_OVERLAY_LAYER_IDS,
+  WORLDGEN_STAGE_NAMES,
+} from '@civ/types';
 import type { EngineSceneData } from './types';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function isInitMapEvent(value: unknown): value is InitMapEvent {
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function isWorldgenPreviewKind(value: unknown): value is WorldgenPreviewKind {
+  return value === 'worldgen' || value === 'stage';
+}
+
+function isWorldgenScenePayload(value: unknown): value is WorldgenScenePayload {
   if (!isRecord(value)) return false;
 
   return (
-    value.type === 'INIT_MAP' &&
     typeof value.width === 'number' &&
     typeof value.height === 'number' &&
     isRecord(value.mapData) &&
@@ -33,12 +47,42 @@ export function isInitMapEvent(value: unknown): value is InitMapEvent {
         typeof value.worldgen.isWrapped === 'boolean' &&
         typeof value.worldgen.riverDensity === 'number'
       )
+    ) &&
+    (
+      value.wrappedWorld === undefined ||
+      isRecord(value.wrappedWorld)
+    ) &&
+    (
+      value.edgeOverlay === undefined ||
+      isRecord(value.edgeOverlay)
+    ) &&
+    (
+      value.overlayColors === undefined ||
+      value.overlayColors instanceof Float32Array
     )
   );
 }
 
-function isPositiveInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+export function isInitMapEvent(value: unknown): value is InitMapEvent {
+  return isRecord(value) && value.type === 'INIT_MAP' && isWorldgenScenePayload(value);
+}
+
+export function isWorldgenPreviewEvent(value: unknown): value is WorldgenPreviewEvent {
+  if (!isRecord(value) || value.type !== 'WORLDGEN_PREVIEW' || !isWorldgenScenePayload(value)) {
+    return false;
+  }
+
+  return (
+    isWorldgenPreviewKind(value.previewKind) &&
+    (
+      value.overlayLayerId === undefined ||
+      WORLDGEN_OVERLAY_LAYER_IDS.includes(value.overlayLayerId as typeof WORLDGEN_OVERLAY_LAYER_IDS[number])
+    ) &&
+    (
+      value.stage === undefined ||
+      WORLDGEN_STAGE_NAMES.includes(value.stage as typeof WORLDGEN_STAGE_NAMES[number])
+    )
+  );
 }
 
 export function isUnitMoveEvent(value: unknown): value is UnitMoveEvent {
@@ -66,6 +110,7 @@ export function isPortalToEngineMessage(
   if (!isRecord(value) || typeof value.type !== 'string') return false;
   return (
     value.type === 'INIT_MAP' ||
+    value.type === 'WORLDGEN_PREVIEW' ||
     value.type === 'INPUT_CLICK' ||
     value.type === 'INPUT_KEY' ||
     value.type === 'UNIT_MOVE' ||
@@ -84,7 +129,7 @@ export function isEngineToPortalMessage(
   );
 }
 
-export function sceneDataFromInitMapEvent(message: InitMapEvent): EngineSceneData {
+function sceneDataFromWorldgenScenePayload(message: WorldgenScenePayload): EngineSceneData {
   return {
     width: message.width,
     height: message.height,
@@ -97,29 +142,53 @@ export function sceneDataFromInitMapEvent(message: InitMapEvent): EngineSceneDat
   };
 }
 
-export type InitMapValidationResult =
+export type WorldgenSceneValidationResult =
   | { ok: true; sceneData: EngineSceneData }
   | { ok: false; reason: string };
 
-export function validateInitMapEventForRender(value: unknown): InitMapValidationResult {
-  if (!isRecord(value) || value.type !== 'INIT_MAP') {
-    return { ok: false, reason: 'Message was not an INIT_MAP payload.' };
+function validateWorldgenSceneMessageForRender(
+  value: unknown,
+  expectedType: 'INIT_MAP' | 'WORLDGEN_PREVIEW',
+): WorldgenSceneValidationResult {
+  if (!isRecord(value) || value.type !== expectedType) {
+    return { ok: false, reason: `Message was not an ${expectedType} payload.` };
   }
 
   if (!isPositiveInteger(value.width)) {
-    return { ok: false, reason: 'INIT_MAP width must be a positive integer.' };
+    return { ok: false, reason: `${expectedType} width must be a positive integer.` };
   }
 
   if (!isPositiveInteger(value.height)) {
-    return { ok: false, reason: 'INIT_MAP height must be a positive integer.' };
+    return { ok: false, reason: `${expectedType} height must be a positive integer.` };
   }
 
   if (!isRecord(value.mapData) || Array.isArray(value.mapData)) {
-    return { ok: false, reason: 'INIT_MAP mapData must be an object keyed by hex id.' };
+    return { ok: false, reason: `${expectedType} mapData must be an object keyed by hex id.` };
   }
 
   if (!Array.isArray(value.units)) {
-    return { ok: false, reason: 'INIT_MAP units must be an array.' };
+    return { ok: false, reason: `${expectedType} units must be an array.` };
+  }
+
+  if (expectedType === 'WORLDGEN_PREVIEW') {
+    if (!isWorldgenPreviewKind(value.previewKind)) {
+      return { ok: false, reason: 'WORLDGEN_PREVIEW previewKind must be "worldgen" or "stage".' };
+    }
+
+    if (value.previewKind === 'stage' && value.stage === undefined) {
+      return { ok: false, reason: 'WORLDGEN_PREVIEW stage previews must include a stage id.' };
+    }
+
+    if (
+      value.overlayLayerId !== undefined &&
+      !WORLDGEN_OVERLAY_LAYER_IDS.includes(value.overlayLayerId as typeof WORLDGEN_OVERLAY_LAYER_IDS[number])
+    ) {
+      return { ok: false, reason: 'WORLDGEN_PREVIEW overlayLayerId must be one of the known layer ids.' };
+    }
+
+    if (value.stage !== undefined && !WORLDGEN_STAGE_NAMES.includes(value.stage as typeof WORLDGEN_STAGE_NAMES[number])) {
+      return { ok: false, reason: 'WORLDGEN_PREVIEW stage must be one of the known stage ids.' };
+    }
   }
 
   const sceneData: EngineSceneData = {
@@ -138,25 +207,19 @@ export function validateInitMapEventForRender(value: unknown): InitMapValidation
   } catch (error) {
     return {
       ok: false,
-      reason: `INIT_MAP failed buffer generation: ${error instanceof Error ? error.message : 'Unknown error.'}`,
+      reason: `${expectedType} failed buffer generation: ${error instanceof Error ? error.message : 'Unknown error.'}`,
     };
   }
 
   return { ok: true, sceneData };
 }
 
-export function buildInitMapEvent(sceneData: EngineSceneData): InitMapEvent {
-  return {
-    type: 'INIT_MAP',
-    width: sceneData.width,
-    height: sceneData.height,
-    mapData: sceneData.mapData,
-    units: sceneData.units,
-    worldgen: sceneData.worldgen,
-    ...(sceneData.wrappedWorld ? { wrappedWorld: sceneData.wrappedWorld } : {}),
-    ...(sceneData.edgeOverlay ? { edgeOverlay: sceneData.edgeOverlay } : {}),
-    ...(sceneData.overlayColors ? { overlayColors: sceneData.overlayColors } : {}),
-  };
+export function validateInitMapEventForRender(value: unknown): WorldgenSceneValidationResult {
+  return validateWorldgenSceneMessageForRender(value, 'INIT_MAP');
+}
+
+export function validateWorldgenPreviewEventForRender(value: unknown): WorldgenSceneValidationResult {
+  return validateWorldgenSceneMessageForRender(value, 'WORLDGEN_PREVIEW');
 }
 
 function applyUnitMove(
@@ -178,7 +241,8 @@ export function applyPortalMessageToSceneData(
 ): EngineSceneData | null {
   switch (message.type) {
     case 'INIT_MAP':
-      return sceneDataFromInitMapEvent(message);
+    case 'WORLDGEN_PREVIEW':
+      return sceneDataFromWorldgenScenePayload(message);
     case 'UNIT_MOVE':
       return current ? applyUnitMove(current, message) : current;
     case 'FOCUS_UNIT':
@@ -190,6 +254,8 @@ export function applyPortalMessageToSceneData(
 
 export function summarizeEngineMessage(message: EngineToPortalMessage): string {
   switch (message.type) {
+    case 'ENGINE_READY':
+      return 'ENGINE_READY';
     case 'HEX_CLICKED':
       return `HEX_CLICKED @ ${message.coord.q},${message.coord.r}`;
     case 'HEX_HOVERED':
@@ -205,6 +271,8 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
   switch (message.type) {
     case 'INIT_MAP':
       return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
+    case 'WORLDGEN_PREVIEW':
+      return `WORLDGEN_PREVIEW ${message.previewKind} ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.stage ? ` [stage=${message.stage}]` : ''}${message.overlayLayerId ? ` [layer=${message.overlayLayerId}]` : ''}${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'INPUT_KEY':

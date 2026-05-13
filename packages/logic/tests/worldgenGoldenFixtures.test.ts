@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { generateWorldSnapshot } from "../src/worldgen";
+
+const FIXTURES = [
+  {
+    name: "pangaea-baseline",
+    width: 24,
+    height: 24,
+    worldgen: { mapType: "pangaea" as const, seed: 42, mapSize: 24 },
+  },
+  {
+    name: "continents-baseline",
+    width: 24,
+    height: 24,
+    worldgen: { mapType: "continents" as const, seed: 42, mapSize: 24 },
+  },
+  {
+    name: "continents-wrapped",
+    width: 24,
+    height: 24,
+    worldgen: { mapType: "continents" as const, seed: 42, isWrapped: true, mapSize: 24 },
+  },
+  {
+    name: "pangaea-river-dense",
+    width: 24,
+    height: 24,
+    worldgen: { mapType: "pangaea" as const, seed: 42, riverDensity: 1.8, mapSize: 24 },
+  },
+] as const;
+
+function buildRiverDiagnostics(snapshot: ReturnType<typeof generateWorldSnapshot>) {
+  const pathPreview = snapshot.riverPaths.slice(0, 8).map((path) => {
+    const firstSegment = path.segments[0] ?? null;
+    const lastSegment = path.segments[path.segments.length - 1] ?? null;
+
+    return {
+      sourceHexId: path.sourceHexId,
+      sourceVertexId: path.sourceVertexId,
+      sourceRainfallScore: Number(path.sourceRainfallScore.toFixed(3)),
+      edgeCount: path.edgeCount,
+      termination: path.termination,
+      terminationHexId: path.terminationHexId,
+      firstSegment: firstSegment
+        ? {
+            ownerHexId: firstSegment.edge.ownerHexId,
+            edge: firstSegment.edge.edge,
+            fromVertexId: firstSegment.fromVertexId,
+            toVertexId: firstSegment.toVertexId,
+          }
+        : null,
+      lastSegment: lastSegment
+        ? {
+            ownerHexId: lastSegment.edge.ownerHexId,
+            edge: lastSegment.edge.edge,
+            fromVertexId: lastSegment.fromVertexId,
+            toVertexId: lastSegment.toVertexId,
+          }
+        : null,
+    };
+  });
+
+  const tilePreview = Object.values(snapshot.debug)
+    .filter((tile) => tile.hasRiver || tile.riverSourceScore !== null || tile.riverTermination !== null)
+    .sort((a, b) => {
+      const scoreDiff = (b.riverSourceScore ?? -1) - (a.riverSourceScore ?? -1);
+      if (scoreDiff !== 0) return scoreDiff;
+
+      const lengthDiff = (b.riverPathLength ?? -1) - (a.riverPathLength ?? -1);
+      if (lengthDiff !== 0) return lengthDiff;
+
+      return a.hexId.localeCompare(b.hexId);
+    })
+    .slice(0, 12)
+    .map((tile) => ({
+      hexId: tile.hexId,
+      baseTerrain: tile.baseTerrain,
+      feature: tile.feature,
+      hasRiver: tile.hasRiver,
+      riverSourceScore: tile.riverSourceScore,
+      riverPathLength: tile.riverPathLength,
+      riverFlowProgress: tile.riverFlowProgress,
+      riverPathSourceHexId: tile.riverPathSourceHexId,
+      riverTermination: tile.riverTermination,
+      riverDistanceToWater: tile.riverDistanceToWater,
+    }));
+
+  return {
+    pathCount: snapshot.riverPaths.length,
+    pathPreview,
+    tilePreview,
+  };
+}
+
+describe("golden worldgen fixtures", () => {
+  it.each(FIXTURES)("captures a stable regression fixture for %s", ({ width, height, worldgen }) => {
+    const snapshot = generateWorldSnapshot(width, height, worldgen);
+
+    expect({
+      worldgen: snapshot.worldgen,
+      summary: snapshot.summary,
+      riverPathCount: snapshot.riverPaths.length,
+      spawnRecommendations: snapshot.spawnRecommendations,
+      riverDiagnostics: buildRiverDiagnostics(snapshot),
+    }).toMatchSnapshot();
+  });
+});

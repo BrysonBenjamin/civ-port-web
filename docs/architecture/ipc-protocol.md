@@ -14,6 +14,7 @@ export type IpcMessage =
   | HexHoveredEvent    // Engine → Portal
   | HexUnhoveredEvent  // Engine → Portal
   | InitMapEvent       // Portal → Engine
+  | WorldgenPreviewEvent // Portal → Engine
   | InputClickEvent    // Portal → Engine
   | UnitMoveEvent      // Portal → Engine
   | FocusUnitEvent;    // Portal → Engine
@@ -47,6 +48,30 @@ type InitMapEvent = {
 buffer locally via `generateMapBuffer(width, height, mapData)`. The production
 environment stays in a loading state until an `INIT_MAP` payload passes this
 validation path; malformed payloads are ignored with a small console warning.
+
+---
+
+### `WORLDGEN_PREVIEW`
+
+Refreshes the renderer with a deterministic worldgen preview without implying
+that the message is a full bootstrap. The payload mirrors `INIT_MAP`, but the
+engine can distinguish preview refreshes from first-load setup and log them
+separately.
+
+```typescript
+type WorldgenPreviewEvent = {
+  type: "WORLDGEN_PREVIEW";
+  previewKind: "worldgen" | "stage";
+  overlayLayerId?: "terrain" | "elevation" | "moisture" | "temperature" | "tectonic" | "hydrology" | "ownership";
+  stage?: "landmass" | "climate" | "hydrology" | "assembly";
+  // ...same scene payload fields as INIT_MAP
+};
+```
+
+**Engine handler:** `ProductionRoot.tsx` / `SandboxRoot.tsx` — validate the
+scene payload, rebuild the local scene data, and keep the render path identical
+to `INIT_MAP` while preserving preview-specific intent in logs and debugging
+tools.
 
 ---
 
@@ -144,6 +169,7 @@ type HexUnhoveredEvent = {
 ```
 ┌─────────────────────────┐      postMessage      ┌──────────────────────────┐
 │    Portal (port 3000)   │ ──── INIT_MAP ──────► │   Engine (port 5173)     │
+│    apps/portal          │ ─ WORLDGEN_PREVIEW ─► │   apps/engine            │
 │    apps/portal          │ ──── INPUT_CLICK ───► │   apps/engine            │
 │                         │ ──── UNIT_MOVE ─────► │                          │
 │                         │ ──── FOCUS_UNIT ────► │                          │

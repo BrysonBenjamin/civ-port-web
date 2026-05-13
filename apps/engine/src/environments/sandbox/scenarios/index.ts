@@ -11,6 +11,7 @@ import type { EngineTileSnapshot } from '@civ/protocol';
 import { BiomeInspectorScenario } from './terrain/BiomeInspectorScenario';
 import { HexOverlayPreviewScenario } from './terrain/HexOverlayPreviewScenario';
 import { RiverEdgeViewerScenario } from './terrain/RiverEdgeViewerScenario';
+import { WorldgenStageReplayScenario } from './terrain/WorldgenStageReplayScenario';
 import { WorldgenSeedPlaygroundScenario } from './terrain/WorldgenSeedPlaygroundScenario';
 
 const ZERO_YIELDS = {
@@ -94,7 +95,7 @@ function clampVisibility(value: number): number {
 }
 
 export interface SandboxScenarioDefinition {
-  id: 'all-desert' | 'hex-overlay-preview' | 'large-island' | 'single-tile-explorer' | 'river-edge-viewer' | 'unit-stress-test' | 'worldgen-seed-playground';
+  id: 'all-desert' | 'hex-overlay-preview' | 'large-island' | 'single-tile-explorer' | 'river-edge-viewer' | 'unit-stress-test' | 'worldgen-seed-playground' | 'worldgen-stage-replay';
   label: string;
   description: string;
   performanceNote: string;
@@ -290,6 +291,15 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
     performanceNote:
       'Primary inspection surface for seeded worldgen balancing, resource distribution, and shared-edge validation.',
     component: WorldgenSeedPlaygroundScenario,
+  },
+  {
+    id: 'worldgen-stage-replay',
+    label: 'Worldgen Stage Replay',
+    description:
+      'Replay intermediate landmass, climate, hydrology, and assembly stages with shared overlay controls.',
+    performanceNote:
+      'Best for pass-level inspection when you need to compare the intermediate stage output against the final synthesized world.',
+    component: WorldgenStageReplayScenario,
   },
   {
     id: 'unit-stress-test',

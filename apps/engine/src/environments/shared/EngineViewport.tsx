@@ -486,6 +486,10 @@ interface StandardizedCameraControllerProps {
   cameraPosition: [number, number, number];
   fallbackCameraTarget: [number, number, number];
   cameraPolicy: EngineCameraPolicy;
+  orbitDistanceLimits: {
+    minDistance: number;
+    maxDistance: number;
+  };
   controlsRef: RefObject<OrbitControlsHandle | null>;
   focusRequest?: UnitFocusRequest | null;
   sceneData: EngineSceneData | null;
@@ -496,6 +500,7 @@ function StandardizedCameraController({
   cameraPosition,
   fallbackCameraTarget,
   cameraPolicy,
+  orbitDistanceLimits,
   controlsRef,
   focusRequest,
   sceneData,
@@ -510,6 +515,8 @@ function StandardizedCameraController({
   });
   const actualScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
   const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
+  const actualZoomDistanceRef = useRef(0);
+  const desiredZoomDistanceRef = useRef(0);
 
   const frame = useMemo(
     () => (
@@ -533,6 +540,7 @@ function StandardizedCameraController({
     ];
     return new THREE.Vector3(offsetX, offsetY, offsetZ);
   }, [cameraPolicy.fixedOffset, cameraPosition, fallbackCameraTarget]);
+  const offsetDirection = useMemo(() => fixedOffset.clone().normalize(), [fixedOffset]);
 
   useEffect(() => {
     if (!frame) return;
@@ -557,11 +565,13 @@ function StandardizedCameraController({
 
     actualScalarsRef.current = normalizedScalars;
     desiredScalarsRef.current = normalizedScalars;
+    actualZoomDistanceRef.current = fixedOffset.length();
+    desiredZoomDistanceRef.current = fixedOffset.length();
     controls.target.set(initialPlanar.x, focusY, initialPlanar.z);
     camera.position.set(
-      initialPlanar.x + fixedOffset.x,
-      focusY + fixedOffset.y,
-      initialPlanar.z + fixedOffset.z,
+      initialPlanar.x + offsetDirection.x * actualZoomDistanceRef.current,
+      focusY + offsetDirection.y * actualZoomDistanceRef.current,
+      initialPlanar.z + offsetDirection.z * actualZoomDistanceRef.current,
     );
     camera.lookAt(controls.target);
     controls.update();
@@ -572,6 +582,7 @@ function StandardizedCameraController({
     fixedOffset,
     focusY,
     frame,
+    offsetDirection,
     verticalClampMargin,
     wrapEastWest,
   ]);
@@ -639,18 +650,35 @@ function StandardizedCameraController({
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
       const d = event.data;
-      if (!d || d.type !== 'INPUT_KEY') return;
-      const pressed = d.phase === 'keydown';
-      switch (d.key) {
-        case 'ArrowLeft':  keyStateRef.current.left  = pressed; break;
-        case 'ArrowRight': keyStateRef.current.right = pressed; break;
-        case 'ArrowUp':    keyStateRef.current.up    = pressed; break;
-        case 'ArrowDown':  keyStateRef.current.down  = pressed; break;
+      if (!d || typeof d !== 'object') return;
+
+      if ((d as { type?: unknown }).type === 'INPUT_KEY') {
+        const message = d as { key?: string; phase?: string };
+        const pressed = message.phase === 'keydown';
+        switch (message.key) {
+          case 'ArrowLeft':  keyStateRef.current.left  = pressed; break;
+          case 'ArrowRight': keyStateRef.current.right = pressed; break;
+          case 'ArrowUp':    keyStateRef.current.up    = pressed; break;
+          case 'ArrowDown':  keyStateRef.current.down  = pressed; break;
+        }
+        return;
+      }
+
+      if ((d as { type?: unknown }).type === 'INPUT_WHEEL') {
+        const message = d as { deltaY?: unknown };
+        if (typeof message.deltaY !== 'number') return;
+        const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
+        const nextDistance = desiredZoomDistanceRef.current + Math.sign(message.deltaY) * step;
+        desiredZoomDistanceRef.current = clamp(
+          nextDistance,
+          orbitDistanceLimits.minDistance,
+          orbitDistanceLimits.maxDistance,
+        );
       }
     }
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, []);
+  }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
 
   useFrame((_, delta) => {
     if (!frame) return;
@@ -669,12 +697,14 @@ function StandardizedCameraController({
       };
       actualScalarsRef.current = { ...initScalars };
       desiredScalarsRef.current = { ...initScalars };
+      actualZoomDistanceRef.current = fixedOffset.length();
+      desiredZoomDistanceRef.current = fixedOffset.length();
       const initTarget = composeCameraPosition(initScalars, frame);
       controls.target.set(initTarget.x, focusY, initTarget.z);
       camera.position.set(
-        initTarget.x + fixedOffset.x,
-        focusY + fixedOffset.y,
-        initTarget.z + fixedOffset.z,
+        initTarget.x + offsetDirection.x * actualZoomDistanceRef.current,
+        focusY + offsetDirection.y * actualZoomDistanceRef.current,
+        initTarget.z + offsetDirection.z * actualZoomDistanceRef.current,
       );
       camera.lookAt(controls.target);
       controls.update();
@@ -724,14 +754,15 @@ function StandardizedCameraController({
     const smoothing = 1 - Math.exp(-followDamping * delta);
     actualScalars.horizontal += (nextDesired.horizontal - actualScalars.horizontal) * smoothing;
     actualScalars.vertical += (nextDesired.vertical - actualScalars.vertical) * smoothing;
+    actualZoomDistanceRef.current += (desiredZoomDistanceRef.current - actualZoomDistanceRef.current) * smoothing;
 
     const nextTarget = composeCameraPosition(actualScalars, frame);
-    const deltaX = nextTarget.x - controls.target.x;
-    const deltaZ = nextTarget.z - controls.target.z;
-
     controls.target.set(nextTarget.x, focusY, nextTarget.z);
-    camera.position.x += deltaX;
-    camera.position.z += deltaZ;
+    camera.position.set(
+      nextTarget.x + offsetDirection.x * actualZoomDistanceRef.current,
+      focusY + offsetDirection.y * actualZoomDistanceRef.current,
+      nextTarget.z + offsetDirection.z * actualZoomDistanceRef.current,
+    );
     controls.update();
   });
 
@@ -1026,6 +1057,7 @@ export default function EngineViewport({
             cameraPosition={cameraPosition}
             fallbackCameraTarget={fallbackCameraTarget}
             cameraPolicy={cameraPolicy}
+            orbitDistanceLimits={orbitDistanceLimits}
             controlsRef={orbitControlsRef}
             focusRequest={focusRequest}
             sceneData={sceneData}
@@ -1039,6 +1071,7 @@ export default function EngineViewport({
           {...(cameraPolicy?.mode === 'standardizedWrapped' ? {} : { target: cameraTarget })}
           minDistance={orbitDistanceLimits.minDistance}
           maxDistance={orbitDistanceLimits.maxDistance}
+          enableZoom={cameraPolicy?.mode !== 'standardizedWrapped'}
           enablePan={cameraPolicy?.mode !== 'standardizedWrapped'}
           enableRotate={cameraPolicy?.mode !== 'standardizedWrapped'}
         />

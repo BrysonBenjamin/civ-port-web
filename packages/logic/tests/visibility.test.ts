@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isWaterTerrain } from "@civ/types";
-import { createInitialState } from "../src/state/initial";
+import { createInitialState } from "../src/state/bootstrap";
 import { runVisibilitySystem } from "../src/systems/visibilitySystem";
 import { hexDistance, parseHexKey } from "../src/utils/hexMath";
 import type { GameState, Player, Tile, Unit } from "../src/types";

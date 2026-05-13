@@ -3,6 +3,7 @@ import { folder, useControls } from 'leva';
 import { generateWorldSnapshot } from '@civ/logic';
 import { axialToWorld } from '@civ/math';
 import type { EngineToPortalMessage } from '@civ/protocol';
+import { WORLDGEN_OVERLAY_LAYERS, type WorldgenOverlayLayerId } from '@civ/types';
 import type {
   BaseTerrainType,
   MapGenerationType,
@@ -14,29 +15,20 @@ import { isEngineToPortalMessage } from '../../../shared/portalMessages';
 import type { EngineSceneData } from '../../../shared/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 
-type PlaygroundLayer =
-  | 'terrain'
-  | 'elevation'
-  | 'moisture'
-  | 'temperature'
-  | 'tectonic'
-  | 'hydrology'
-  | 'ownership';
+type PlaygroundLayer = WorldgenOverlayLayerId;
 
 const MAP_TYPE_OPTIONS: Record<string, MapGenerationType> = {
   Pangaea: 'pangaea',
   Continents: 'continents',
 };
 
-const LAYER_OPTIONS: Record<string, PlaygroundLayer> = {
-  Terrain: 'terrain',
-  Elevation: 'elevation',
-  Moisture: 'moisture',
-  Temperature: 'temperature',
-  Tectonic: 'tectonic',
-  Hydrology: 'hydrology',
-  Ownership: 'ownership',
-};
+const LAYER_OPTIONS: Record<string, PlaygroundLayer> = Object.fromEntries(
+  WORLDGEN_OVERLAY_LAYERS.map((layer) => [layer.label, layer.id]),
+) as Record<string, PlaygroundLayer>;
+
+const LAYER_DESCRIPTION_BY_ID: Record<PlaygroundLayer, string> = Object.fromEntries(
+  WORLDGEN_OVERLAY_LAYERS.map((layer) => [layer.id, layer.description]),
+) as Record<PlaygroundLayer, string>;
 
 const panelStyle = {
   position: 'absolute',
@@ -139,6 +131,38 @@ function transformTileForLayer(
         ...tile,
         baseTerrain: 'coast',
         feature: 'none',
+      };
+    }
+
+    if (debug.riverFlowProgress !== null) {
+      if (debug.riverFlowProgress < 0.22) {
+        return {
+          ...tile,
+          baseTerrain: 'snow',
+          feature: 'mountains',
+        };
+      }
+
+      if (debug.riverFlowProgress < 0.5) {
+        return {
+          ...tile,
+          baseTerrain: 'tundra',
+          feature: tile.feature === 'hills' ? 'hills' : 'woods',
+        };
+      }
+
+      if (debug.riverFlowProgress < 0.8) {
+        return {
+          ...tile,
+          baseTerrain: 'grassland',
+          feature: tile.feature === 'hills' ? 'hills' : 'woods',
+        };
+      }
+
+      return {
+        ...tile,
+        baseTerrain: 'plains',
+        feature: tile.feature === 'hills' ? 'hills' : 'none',
       };
     }
 
@@ -352,6 +376,7 @@ export function WorldgenSeedPlaygroundScenario() {
     () => generateWorldSnapshot(mapSize, mapSize, { mapType, seed, riverDensity, isWrapped }),
     [isWrapped, mapSize, mapType, riverDensity, seed],
   );
+  const riverPathPreview = snapshot.riverPaths.slice(0, 4);
   const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -421,7 +446,7 @@ export function WorldgenSeedPlaygroundScenario() {
         <div>land {formatRatio(snapshot.summary.landRatio)} · clusters {snapshot.summary.landClusters}</div>
         <div>center land {formatRatio(snapshot.summary.centerLandRatio)} · edge water {formatRatio(snapshot.summary.edgeWaterRatio)}</div>
         <div>rivers {snapshot.summary.riverEdges} · lakes {snapshot.summary.lakeTiles} · cliffs {snapshot.summary.cliffEdges}</div>
-        <div>sources {snapshot.summary.riverSources} · avg len {formatFloat(snapshot.summary.averageRiverLength)}</div>
+        <div>sources {snapshot.summary.riverSources} · paths {snapshot.riverPaths.length} · avg len {formatFloat(snapshot.summary.averageRiverLength)}</div>
         <div>mouths {snapshot.summary.riverWaterTerminations} · confluences {snapshot.summary.riverConfluenceTerminations} · outlets {snapshot.summary.riverOutletTerminations} · lake sinks {snapshot.summary.riverLakeTerminations}</div>
         <div>avg temp {formatFloat(snapshot.summary.averageTemperature)} · avg moisture {formatFloat(snapshot.summary.averageMoisture)}</div>
         <div style={{ marginTop: 8, opacity: 0.8 }}>
@@ -434,13 +459,21 @@ export function WorldgenSeedPlaygroundScenario() {
 
       <div style={{ ...panelStyle, right: 16, top: 16, width: 340 }}>
         <div style={{ marginBottom: 8, fontWeight: 700 }}>Layer Legend</div>
-        {layer === 'terrain' && <div>Natural terrain, features, rivers, cliffs, and placed resources.</div>}
-        {layer === 'elevation' && <div>Water bands show basin depth; tundra and snow indicate rising relief and peaks.</div>}
-        {layer === 'moisture' && <div>Desert is dry, plains are semi-dry, grassland is wet, and forested tiles are saturated.</div>}
-        {layer === 'temperature' && <div>Snow is coldest, tundra is cool, plains/grassland are temperate, and desert is hottest.</div>}
-        {layer === 'tectonic' && <div>Cool tones are stable crust; warm tones and hills/mountains mark plate pressure and uplift.</div>}
-        {layer === 'hydrology' && <div>Snow peaks mark river sources, green woods mark confluences, beige land marks dry uplands, and coast/lake markers show terminations.</div>}
-        {layer === 'ownership' && <div>Neutral terrain view for reading shared-edge rivers and cliffs with minimal color noise.</div>}
+        <div>{LAYER_DESCRIPTION_BY_ID[layer]}</div>
+
+        <div style={{ marginTop: 12, fontWeight: 700 }}>River Paths</div>
+        <div style={{ display: 'grid', gap: 8, marginTop: 8, maxHeight: '24vh', overflow: 'auto' }}>
+          {riverPathPreview.length === 0 && <div style={{ opacity: 0.75 }}>No accepted river paths yet.</div>}
+          {riverPathPreview.map((path) => (
+            <div key={`${path.sourceHexId}:${path.terminationHexId}`} style={{ padding: 8, borderRadius: 10, background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(242, 239, 227, 0.08)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span>{path.sourceHexId} → {path.terminationHexId}</span>
+                <span style={{ opacity: 0.7 }}>{path.termination}</span>
+              </div>
+              <div style={{ opacity: 0.72, marginTop: 4 }}>len {path.edgeCount} · source {path.sourceRainfallScore.toFixed(2)}</div>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div style={{ ...panelStyle, left: 16, bottom: 16, width: 360 }}>
@@ -454,7 +487,8 @@ export function WorldgenSeedPlaygroundScenario() {
             <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
             <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
             <div>river dist: {formatFloat(focusedDebug.riverDistanceToWater)} · source score {focusedDebug.riverSourceScore === null ? 'none' : formatFloat(focusedDebug.riverSourceScore)}</div>
-            <div>river path: {focusedDebug.riverPathLength === null ? 'none' : focusedDebug.riverPathLength} · termination {focusedDebug.riverTermination ?? 'none'}</div>
+            <div>river path: {focusedDebug.riverPathLength === null ? 'none' : focusedDebug.riverPathLength} · flow {focusedDebug.riverFlowProgress === null ? 'none' : formatRatio(focusedDebug.riverFlowProgress)} · termination {focusedDebug.riverTermination ?? 'none'}</div>
+            <div>flow source: {focusedDebug.riverPathSourceHexId ?? 'none'}</div>
             <div>spawn score: {focusedDebug.spawnScore === null ? 'blocked' : formatFloat(focusedDebug.spawnScore)}</div>
             <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
             <div>

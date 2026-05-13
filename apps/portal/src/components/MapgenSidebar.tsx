@@ -1,31 +1,47 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { MapGenerationType, WorldgenSettings, GeneratedWorldSnapshot } from "@civ/logic";
+import { useDeferredValue, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import type { GeneratedWorldSnapshot, MapGenerationType, WorldgenSettings, WorldgenStageName } from "@civ/logic";
+import { generateWorldSnapshot, WORLDGEN_PRESET_DEFINITIONS } from "@civ/logic";
+import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, type WorldgenOverlayLayerId } from "@civ/types";
+import { buildWorldgenComparisonData } from "@/lib/worldgenComparison";
+import {
+  buildWorldgenSearchParams,
+  buildWorldgenShareUrl,
+  WORLDGEN_SEARCH_UPDATED_EVENT,
+} from "@/lib/worldgenShare";
 import { useGameStore } from "@/store/useGameStore";
+import {
+  buildWorldgenRecipeTextFromWorldgen,
+  createSavedWorldgenGenerator,
+  duplicateSavedWorldgenGenerator,
+  findMatchingWorldgenPreset,
+  getStageDescription,
+  getWorldgenRecipeCaptureStages,
+  loadSavedWorldgenGenerators,
+  parseWorldgenRecipeText,
+  saveSavedWorldgenGenerators,
+  WORLDGEN_STUDIO_MODE_STORAGE_KEY,
+  type WorldgenSavedGenerator,
+  type WorldgenStudioMode,
+  updateSavedWorldgenGeneratorName,
+} from "@/lib/worldgenStudio";
+import {
+  deriveWorldgenViewportDimensions,
+  normalizeWorldgenViewportSettings,
+  WORLDGEN_PLAY_MAX_HEIGHT,
+  WORLDGEN_PLAY_MIN_HEIGHT,
+} from "@/lib/worldgenViewport";
 
-export type PlaygroundLayer =
-  | "terrain"
-  | "elevation"
-  | "moisture"
-  | "temperature"
-  | "tectonic"
-  | "hydrology"
-  | "ownership";
+export type PlaygroundLayer = WorldgenOverlayLayerId;
 
-const MAP_SIZE_MIN = 16;
-const MAP_SIZE_MAX = 80;
+const STUDIO_CARD_CLASS = "rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/50 backdrop-blur-xl";
+
+const MAP_SIZE_MIN = WORLDGEN_PLAY_MIN_HEIGHT;
+const MAP_SIZE_MAX = WORLDGEN_PLAY_MAX_HEIGHT;
 const MAP_SIZE_STEP = 4;
 
-const LAYER_OPTIONS: { value: PlaygroundLayer; label: string }[] = [
-  { value: "terrain", label: "Terrain" },
-  { value: "elevation", label: "Elevation" },
-  { value: "moisture", label: "Moisture" },
-  { value: "temperature", label: "Temperature" },
-  { value: "tectonic", label: "Tectonic" },
-  { value: "hydrology", label: "Hydrology" },
-  { value: "ownership", label: "Ownership" },
-];
+const LAYER_OPTIONS = WORLDGEN_OVERLAY_LAYERS;
 
 const TERRAIN_LABELS: Record<string, string> = {
   plains: "Plains",
@@ -49,17 +65,14 @@ const TERRAIN_ACCENTS: Record<string, string> = {
   snow: "text-white",
 };
 
-function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>): void {
+function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>, recipeText?: string): void {
   const params = new URLSearchParams(window.location.search);
-  params.set("mapType", nextWorldgen.mapType);
-  params.set("seed", String(nextWorldgen.seed));
-  params.set("riverDensity", String(nextWorldgen.riverDensity));
-  params.set("mapSize", String(nextWorldgen.mapSize));
+  for (const key of ["v", "mapType", "seed", "riverDensity", "mapSize", "wrapped", "recipe"]) {
+    params.delete(key);
+  }
 
-  if (nextWorldgen.isWrapped) {
-    params.set("wrapped", "1");
-  } else {
-    params.delete("wrapped");
+  for (const [key, value] of buildWorldgenSearchParams(nextWorldgen, recipeText ? { recipe: recipeText } : {}).entries()) {
+    params.set(key, value);
   }
 
   const query = params.toString();
@@ -68,27 +81,87 @@ function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>): void {
     "",
     query ? `${window.location.pathname}?${query}` : window.location.pathname,
   );
+  window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
 }
 
 interface MapgenSidebarProps {
   snapshot: GeneratedWorldSnapshot;
   layer: PlaygroundLayer;
   onLayerChange: (v: PlaygroundLayer) => void;
+  developerHudEnabled: boolean;
+  onDeveloperHudEnabledChange: (v: boolean) => void;
   curvedHorizon: boolean;
   onCurvedHorizonChange: (v: boolean) => void;
   curvatureFactor: number;
   onCurvatureFactorChange: (v: number) => void;
+  stageInspectionEnabled: boolean;
+  onStageInspectionEnabledChange: (v: boolean) => void;
+  inspectionStage: WorldgenStageName;
+  onInspectionStageChange: (v: WorldgenStageName) => void;
   onResetCamera: () => void;
+}
+
+interface StudioSectionProps {
+  badge?: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  description?: string;
+  title: string;
+}
+
+function StudioSection({
+  badge,
+  children,
+  defaultOpen = false,
+  description,
+  title,
+}: StudioSectionProps) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  return (
+    <section className={STUDIO_CARD_CLASS}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-[0.3em] text-slate-400">{title}</p>
+          {description ? (
+            <p className="mt-2 text-xs text-slate-500">{description}</p>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          {badge ? (
+            <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] uppercase tracking-[0.2em] text-slate-500">
+              {badge}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setIsOpen((value) => !value)}
+            className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-slate-300 transition hover:border-sky-300/35 hover:text-white"
+          >
+            {isOpen ? "Hide" : "Show"}
+          </button>
+        </div>
+      </div>
+
+      {isOpen ? <div className="mt-4">{children}</div> : null}
+    </section>
+  );
 }
 
 export function MapgenSidebar({
   snapshot,
   layer,
   onLayerChange,
+  developerHudEnabled,
+  onDeveloperHudEnabledChange,
   curvedHorizon,
   onCurvedHorizonChange,
   curvatureFactor,
   onCurvatureFactorChange,
+  stageInspectionEnabled,
+  onStageInspectionEnabledChange,
+  inspectionStage,
+  onInspectionStageChange,
   onResetCamera,
 }: MapgenSidebarProps) {
   const worldgen = useGameStore((store) => store.worldgen);
@@ -99,6 +172,23 @@ export function MapgenSidebar({
   const [draftRiverDensity, setDraftRiverDensity] = useState(String(worldgen.riverDensity));
   const [draftWrapped, setDraftWrapped] = useState(worldgen.isWrapped);
   const [draftMapSize, setDraftMapSize] = useState(worldgen.mapSize);
+  const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [comparisonEnabled, setComparisonEnabled] = useState(false);
+  const [comparisonMapType, setComparisonMapType] = useState<MapGenerationType>(worldgen.mapType);
+  const [comparisonSeed, setComparisonSeed] = useState(String(worldgen.seed + 1));
+  const [comparisonRiverDensity, setComparisonRiverDensity] = useState(String(worldgen.riverDensity));
+  const [comparisonWrapped, setComparisonWrapped] = useState(worldgen.isWrapped);
+  const [comparisonMapSize, setComparisonMapSize] = useState(worldgen.mapSize);
+  const [studioMode, setStudioMode] = useState<WorldgenStudioMode>("basic");
+  const [savedGenerators, setSavedGenerators] = useState<WorldgenSavedGenerator[]>([]);
+  const [savedGeneratorName, setSavedGeneratorName] = useState("Current World");
+  const [recipeImportText, setRecipeImportText] = useState("");
+  const [recipeFeedback, setRecipeFeedback] = useState<{ kind: "idle" | "success" | "error"; message: string }>({
+    kind: "idle",
+    message: "",
+  });
+  const [generationStatus, setGenerationStatus] = useState<"idle" | "queued" | "applying">("idle");
+  const [isApplying, startTransition] = useTransition();
 
   useEffect(() => {
     setDraftMapType(worldgen.mapType);
@@ -107,6 +197,19 @@ export function MapgenSidebar({
     setDraftWrapped(worldgen.isWrapped);
     setDraftMapSize(worldgen.mapSize);
   }, [worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
+
+  useEffect(() => {
+    setStudioMode(window.localStorage.getItem(WORLDGEN_STUDIO_MODE_STORAGE_KEY) === "expert" ? "expert" : "basic");
+    setSavedGenerators(loadSavedWorldgenGenerators());
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(WORLDGEN_STUDIO_MODE_STORAGE_KEY, studioMode);
+  }, [studioMode]);
+
+  useEffect(() => {
+    saveSavedWorldgenGenerators(savedGenerators);
+  }, [savedGenerators]);
 
   const parsedSeed = Number(draftSeed);
   const parsedRiverDensity = Number(draftRiverDensity);
@@ -124,6 +227,14 @@ export function MapgenSidebar({
       mapSize: draftMapSize,
     };
   }, [draftMapSize, draftMapType, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed]);
+  const currentViewport = useMemo(
+    () => deriveWorldgenViewportDimensions(worldgen.mapSize),
+    [worldgen.mapSize],
+  );
+  const draftViewport = useMemo(
+    () => deriveWorldgenViewportDimensions(draftMapSize),
+    [draftMapSize],
+  );
 
   const isDirty = nextWorldgen !== null && (
     nextWorldgen.mapType !== worldgen.mapType
@@ -131,6 +242,224 @@ export function MapgenSidebar({
     || nextWorldgen.riverDensity !== worldgen.riverDensity
     || nextWorldgen.isWrapped !== worldgen.isWrapped
     || nextWorldgen.mapSize !== worldgen.mapSize
+  );
+  const currentPresetId = useMemo(() => findMatchingWorldgenPreset(worldgen), [worldgen]);
+  const currentRecipeText = useMemo(
+    () => buildWorldgenRecipeTextFromWorldgen(worldgen, {
+      captureStages: stageInspectionEnabled ? WORLDGEN_STAGE_NAMES : [],
+    }),
+    [stageInspectionEnabled, worldgen],
+  );
+  useEffect(() => {
+    if (shareStatus === "idle") return;
+
+    const timeout = window.setTimeout(() => setShareStatus("idle"), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [shareStatus]);
+
+  useEffect(() => {
+    if (recipeFeedback.kind === "idle") return;
+
+    const timeout = window.setTimeout(() => {
+      setRecipeFeedback({ kind: "idle", message: "" });
+    }, 2600);
+    return () => window.clearTimeout(timeout);
+  }, [recipeFeedback]);
+
+  const shareUrl = useMemo(() => {
+    if (typeof window === "undefined") return "";
+    return buildWorldgenShareUrl(worldgen, {
+      baseUrl: window.location.origin,
+      pathname: "/play",
+      recipe: currentRecipeText,
+    });
+  }, [currentRecipeText, worldgen]);
+
+  const nextRecipeText = useMemo(() => {
+    if (!nextWorldgen) return "";
+    return buildWorldgenRecipeTextFromWorldgen(nextWorldgen, {
+      captureStages: stageInspectionEnabled ? WORLDGEN_STAGE_NAMES : [],
+    });
+  }, [nextWorldgen, stageInspectionEnabled]);
+
+  function applyWorldgen(next: Required<WorldgenSettings>, recipeText: string): void {
+    setGenerationStatus("applying");
+    startTransition(() => {
+      const normalizedNext = normalizeWorldgenViewportSettings(next);
+      resetGame(normalizedNext);
+      replaceWorldgenSearch(normalizedNext, recipeText);
+      setGenerationStatus("idle");
+    });
+  }
+
+  function applyPreset(presetId: string): void {
+    const preset = WORLDGEN_PRESET_DEFINITIONS.find((definition) => definition.id === presetId);
+    if (!preset) return;
+
+    const baseWorldgen = nextWorldgen ?? worldgen;
+    const nextPresetWorldgen: Required<WorldgenSettings> = {
+      ...baseWorldgen,
+      ...preset.worldgen,
+      seed: baseWorldgen.seed,
+      mapSize: baseWorldgen.mapSize,
+    };
+
+    applyWorldgen(
+      nextPresetWorldgen,
+      buildWorldgenRecipeTextFromWorldgen(nextPresetWorldgen, {
+        captureStages: stageInspectionEnabled ? WORLDGEN_STAGE_NAMES : [],
+        presetId: preset.id,
+      }),
+    );
+  }
+
+  function importRecipeText(): void {
+    const parsed = parseWorldgenRecipeText(recipeImportText);
+    if (!parsed.ok) {
+      setRecipeFeedback({
+        kind: "error",
+        message: parsed.issues.map((issue) => `${issue.path.length > 0 ? issue.path.join(".") : "<root>"}: ${issue.message}`).join("; "),
+      });
+      return;
+    }
+
+    setRecipeFeedback({
+      kind: "success",
+      message: "Recipe imported.",
+    });
+    const captureStages = getWorldgenRecipeCaptureStages(parsed.recipe);
+    if (captureStages.length > 0) {
+      onStageInspectionEnabledChange(true);
+      onInspectionStageChange(captureStages[captureStages.length - 1] ?? "assembly");
+    }
+    setRecipeImportText(parsed.canonicalText);
+    applyWorldgen(parsed.recipe.worldgen, parsed.canonicalText);
+  }
+
+  function saveCurrentGenerator(): void {
+    if (!savedGeneratorName.trim()) {
+      setRecipeFeedback({ kind: "error", message: "Saved generator name cannot be empty." });
+      return;
+    }
+
+    const generator = createSavedWorldgenGenerator(savedGeneratorName.trim(), currentRecipeText);
+    setSavedGenerators((entries) => [generator, ...entries]);
+    setRecipeFeedback({ kind: "success", message: "Generator saved locally." });
+  }
+
+  function applySavedGenerator(generator: WorldgenSavedGenerator): void {
+    const parsed = parseWorldgenRecipeText(generator.recipeText);
+    if (!parsed.ok) {
+      setRecipeFeedback({
+        kind: "error",
+        message: `Saved generator \"${generator.name}\" is invalid and could not be applied.`,
+      });
+      return;
+    }
+
+    const captureStages = getWorldgenRecipeCaptureStages(parsed.recipe);
+    if (captureStages.length) {
+      onStageInspectionEnabledChange(true);
+      onInspectionStageChange(captureStages[captureStages.length - 1] ?? "assembly");
+    }
+
+    applyWorldgen(parsed.recipe.worldgen, parsed.canonicalText);
+  }
+
+  function duplicateSavedGeneratorEntry(generator: WorldgenSavedGenerator): void {
+    const duplicate = duplicateSavedWorldgenGenerator(generator);
+    setSavedGenerators((entries) => [duplicate, ...entries]);
+  }
+
+  function renameSavedGeneratorEntry(generator: WorldgenSavedGenerator): void {
+    const nextName = window.prompt("Rename saved generator", generator.name);
+    if (!nextName || !nextName.trim()) {
+      return;
+    }
+
+    setSavedGenerators((entries) => entries.map((entry) => (
+      entry.id === generator.id
+        ? updateSavedWorldgenGeneratorName(entry, nextName.trim())
+        : entry
+    )));
+  }
+
+  function deleteSavedGeneratorEntry(generator: WorldgenSavedGenerator): void {
+    setSavedGenerators((entries) => entries.filter((entry) => entry.id !== generator.id));
+  }
+
+  useEffect(() => {
+    if (studioMode !== "expert") {
+      setGenerationStatus("idle");
+      return;
+    }
+
+    if (!nextWorldgen || !isDirty) {
+      setGenerationStatus("idle");
+      return;
+    }
+
+    setGenerationStatus("queued");
+    const timeout = window.setTimeout(() => {
+      applyWorldgen(nextWorldgen, nextRecipeText);
+    }, 260);
+
+    return () => window.clearTimeout(timeout);
+  }, [isDirty, nextRecipeText, nextWorldgen, studioMode]);
+
+  const parsedComparisonSeed = Number(comparisonSeed);
+  const parsedComparisonRiverDensity = Number(comparisonRiverDensity);
+  const isComparisonSeedValid = Number.isInteger(parsedComparisonSeed) && Number.isFinite(parsedComparisonSeed) && parsedComparisonSeed > 0;
+  const isComparisonRiverDensityValid = Number.isFinite(parsedComparisonRiverDensity) && parsedComparisonRiverDensity > 0;
+
+  const comparisonWorldgen = useMemo<Required<WorldgenSettings> | null>(() => {
+    if (!comparisonEnabled || !isComparisonSeedValid || !isComparisonRiverDensityValid) return null;
+
+    return {
+      mapType: comparisonMapType,
+      seed: parsedComparisonSeed,
+      riverDensity: parsedComparisonRiverDensity,
+      isWrapped: comparisonWrapped,
+      mapSize: normalizeWorldgenViewportSettings({
+        ...worldgen,
+        mapType: comparisonMapType,
+        seed: parsedComparisonSeed,
+        riverDensity: parsedComparisonRiverDensity,
+        isWrapped: comparisonWrapped,
+        mapSize: comparisonMapSize,
+      }).mapSize,
+    };
+  }, [
+    comparisonEnabled,
+    comparisonMapSize,
+    comparisonMapType,
+    comparisonWrapped,
+    isComparisonRiverDensityValid,
+    isComparisonSeedValid,
+    parsedComparisonRiverDensity,
+    parsedComparisonSeed,
+  ]);
+  const deferredComparisonWorldgen = useDeferredValue(comparisonWorldgen);
+
+  const comparisonSnapshot = useMemo(
+    () => (deferredComparisonWorldgen
+      ? (() => {
+          const viewport = deriveWorldgenViewportDimensions(deferredComparisonWorldgen.mapSize);
+          return generateWorldSnapshot(
+            viewport.width,
+            viewport.height,
+            deferredComparisonWorldgen,
+          );
+        })()
+      : null),
+    [deferredComparisonWorldgen],
+  );
+
+  const comparisonData = useMemo(
+    () => (comparisonSnapshot
+      ? buildWorldgenComparisonData(snapshot.summary, comparisonSnapshot.summary)
+      : null),
+    [comparisonSnapshot, snapshot.summary],
   );
 
   const { summary } = snapshot;
@@ -143,13 +472,70 @@ export function MapgenSidebar({
     return { total, sorted };
   }, [summary]);
 
+  const riverPathPreview = snapshot.riverPaths.slice(0, 4);
+
   function randomizeSeed() {
     setDraftSeed(String(Math.floor(Math.random() * 999999) + 1));
   }
 
+  async function copyShareLink() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = shareUrl;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error("copy failed");
+      }
+
+      setShareStatus("copied");
+    } catch {
+      setShareStatus("error");
+    }
+  }
+
+  async function copyCurrentRecipe() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(currentRecipeText);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = currentRecipeText;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error("copy failed");
+      }
+
+      setRecipeFeedback({ kind: "success", message: "Recipe copied to clipboard." });
+    } catch {
+      setRecipeFeedback({ kind: "error", message: "Clipboard copy failed." });
+    }
+  }
+
+  function resetComparisonToCurrent() {
+    setComparisonMapType(worldgen.mapType);
+    setComparisonSeed(String(worldgen.seed));
+    setComparisonRiverDensity(String(worldgen.riverDensity));
+    setComparisonWrapped(worldgen.isWrapped);
+    setComparisonMapSize(worldgen.mapSize);
+    setComparisonEnabled(true);
+  }
+
   return (
-    <aside className="pointer-events-auto absolute right-4 top-4 bottom-4 z-20 flex w-80 flex-col gap-4 overflow-y-auto md:right-6 md:top-6 md:bottom-6">
-      <section className="rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+    <div className="grid gap-4">
+      <section className={STUDIO_CARD_CLASS}>
         <p className="text-xs uppercase tracking-[0.35em] text-sky-200/80">
           Playground
         </p>
@@ -160,11 +546,93 @@ export function MapgenSidebar({
           Tweak settings and regenerate to explore the map generator.
         </p>
         <p className="mt-3 rounded-2xl border border-white/8 bg-white/[0.04] px-3 py-2 text-xs uppercase tracking-[0.16em] text-slate-400">
-          {worldgen.mapType} · {worldgen.mapSize}×{worldgen.mapSize} · seed {worldgen.seed} · {worldgen.isWrapped ? "wrap on" : "wrap off"}
+          {worldgen.mapType} · {currentViewport.width}×{currentViewport.height} · seed {worldgen.seed} · {worldgen.isWrapped ? "wrap on" : "wrap off"}
         </p>
+
+        <div className="mt-3 flex rounded-full border border-white/8 bg-white/[0.03] p-1 text-xs uppercase tracking-[0.2em]">
+          <button
+            type="button"
+            onClick={() => setStudioMode("basic")}
+            className={`flex-1 rounded-full px-3 py-2 transition ${studioMode === "basic" ? "bg-sky-300 text-slate-950" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Basic
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioMode("expert")}
+            className={`flex-1 rounded-full px-3 py-2 transition ${studioMode === "expert" ? "bg-sky-300 text-slate-950" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Expert
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-500">
+          <span className="rounded-full border border-white/8 bg-white/[0.03] px-2 py-1">
+            {currentPresetId ? `preset ${currentPresetId}` : "custom world"}
+          </span>
+          <span className="rounded-full border border-white/8 bg-white/[0.03] px-2 py-1">
+            {generationStatus === "queued" ? "expert edit queued" : generationStatus === "applying" || isApplying ? "generating" : "ready"}
+          </span>
+        </div>
       </section>
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+      <StudioSection
+        badge={`${WORLDGEN_PRESET_DEFINITIONS.length} presets`}
+        defaultOpen={false}
+        description="Apply a curated world shape, then keep tuning seed and size as needed."
+        title="Preset Library"
+      >
+        <div className="grid gap-3">
+          {WORLDGEN_PRESET_DEFINITIONS.map((preset) => {
+            const isActive = preset.id === currentPresetId;
+            return (
+              <div
+                key={preset.id}
+                className={`grid gap-2 rounded-[24px] border p-4 transition ${isActive ? "border-sky-300/45 bg-sky-300/10" : "border-white/8 bg-white/[0.03]"}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-50">{preset.label}</p>
+                    <p className="mt-1 text-xs text-slate-500">{preset.description}</p>
+                  </div>
+                  {isActive ? (
+                    <span className="rounded-full border border-sky-300/40 bg-sky-300/10 px-2 py-1 text-[10px] uppercase tracking-[0.18em] text-sky-200">
+                      Active
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                  <span className="rounded-full border border-white/8 bg-slate-950/40 px-2 py-1">
+                    {preset.worldgen.mapType}
+                  </span>
+                  <span className="rounded-full border border-white/8 bg-slate-950/40 px-2 py-1">
+                    rivers {preset.worldgen.riverDensity ?? 1}
+                  </span>
+                  <span className="rounded-full border border-white/8 bg-slate-950/40 px-2 py-1">
+                    {preset.worldgen.isWrapped ? "wrap on" : "wrap off"}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => applyPreset(preset.id)}
+                    className="rounded-2xl border border-white/10 bg-white/[0.05] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                  >
+                    Use Preset
+                  </button>
+                  <span className="text-[11px] text-slate-500">
+                    {isActive ? "Matches the active world shape." : "Will update the current draft."}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </StudioSection>
+
+      <section className={STUDIO_CARD_CLASS}>
         <p className="text-xs uppercase tracking-[0.3em] text-slate-400">
           World Settings
         </p>
@@ -185,7 +653,7 @@ export function MapgenSidebar({
           <div className="grid gap-2">
             <div className="flex items-center justify-between">
               <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Map Size</span>
-              <span className="text-xs text-slate-300">{draftMapSize}×{draftMapSize}</span>
+              <span className="text-xs text-slate-300">{draftViewport.width}×{draftViewport.height}</span>
             </div>
             <input
               type="range"
@@ -197,8 +665,8 @@ export function MapgenSidebar({
               className="w-full accent-sky-300"
             />
             <div className="flex justify-between text-xs text-slate-500">
-              <span>{MAP_SIZE_MIN}×{MAP_SIZE_MIN}</span>
-              <span>{MAP_SIZE_MAX}×{MAP_SIZE_MAX}</span>
+              <span>{deriveWorldgenViewportDimensions(MAP_SIZE_MIN).width}×{MAP_SIZE_MIN}</span>
+              <span>{deriveWorldgenViewportDimensions(MAP_SIZE_MAX).width}×{MAP_SIZE_MAX}</span>
             </div>
           </div>
 
@@ -251,9 +719,19 @@ export function MapgenSidebar({
               className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
             >
               {LAYER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
               ))}
             </select>
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
+            <span>Developer HUD</span>
+            <input
+              type="checkbox"
+              checked={developerHudEnabled}
+              onChange={(e) => onDeveloperHudEnabledChange(e.target.checked)}
+              className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
+            />
           </label>
 
           <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
@@ -309,42 +787,485 @@ export function MapgenSidebar({
           </p>
         )}
 
-        <button
-          type="button"
-          disabled={!nextWorldgen || !isDirty}
-          onClick={() => {
-            if (!nextWorldgen) return;
-            resetGame(nextWorldgen);
-            replaceWorldgenSearch(nextWorldgen);
-          }}
-          className="mt-4 w-full rounded-2xl bg-sky-300 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-        >
-          Regenerate World
-        </button>
+        <div className="mt-4 grid gap-3">
+          <button
+            type="button"
+            disabled={!nextWorldgen || (!isDirty && studioMode !== "expert")}
+            onClick={() => {
+              if (!nextWorldgen) return;
+              applyWorldgen(nextWorldgen, nextRecipeText);
+            }}
+            className="w-full rounded-2xl bg-sky-300 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+          >
+            {studioMode === "expert" ? "Apply Now" : "Regenerate World"}
+          </button>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-3 text-xs text-slate-400">
+            <span>
+              {generationStatus === "queued" && "Expert edits will apply after a short pause."}
+              {generationStatus === "applying" && "Applying generator changes."}
+              {generationStatus === "idle" && (isDirty ? "Ready to regenerate." : "Generator is up to date.")}
+            </span>
+            {isApplying && <span className="text-sky-200">Working</span>}
+          </div>
+
+          <div className="grid gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Share Current World</p>
+                <p className="mt-1 text-xs text-slate-500">Copies a canonical link for the rendered worldgen settings.</p>
+              </div>
+              <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] uppercase tracking-[0.2em] text-slate-500">
+                v1
+              </span>
+            </div>
+
+            <input
+              readOnly
+              value={shareUrl}
+              className="rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 font-mono text-[11px] text-slate-200 outline-none"
+            />
+
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={copyShareLink}
+                className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+              >
+                Copy Link
+              </button>
+              <span className={`text-xs ${shareStatus === "copied" ? "text-emerald-300" : shareStatus === "error" ? "text-rose-300" : "text-slate-500"}`}>
+                {shareStatus === "copied" && "Copied to clipboard"}
+                {shareStatus === "error" && "Clipboard copy failed"}
+                {shareStatus === "idle" && "Ready to share"}
+              </span>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section className="rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
-        <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Camera</p>
-        <p className="mt-2 text-xs text-slate-500">
-          Arrow keys pan · scroll wheel zooms · drag disabled
-        </p>
+      {studioMode === "expert" && (
+        <>
+          <StudioSection
+            badge={`${currentRecipeText.length.toLocaleString()} chars`}
+            defaultOpen={false}
+            description="The canonical recipe always mirrors the current worldgen state."
+            title="Recipe Import / Export"
+          >
+            <div className="grid gap-3">
+              <textarea
+                readOnly
+                value={currentRecipeText}
+                className="h-40 rounded-[24px] border border-white/10 bg-slate-950/70 px-4 py-3 font-mono text-[11px] leading-relaxed text-slate-200 outline-none"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={copyCurrentRecipe}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                >
+                  Copy Recipe
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecipeImportText(currentRecipeText)}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                >
+                  Load Into Import Box
+                </button>
+                <button
+                  type="button"
+                  onClick={saveCurrentGenerator}
+                  className="rounded-2xl bg-sky-300 px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-950 transition hover:bg-sky-200"
+                >
+                  Save Current
+                </button>
+              </div>
+
+              <label className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Import Recipe JSON</span>
+                <textarea
+                  value={recipeImportText}
+                  onChange={(e) => setRecipeImportText(e.target.value)}
+                  placeholder="Paste a canonical worldgen recipe here."
+                  className="h-40 rounded-[24px] border border-white/10 bg-white/[0.04] px-4 py-3 font-mono text-[11px] leading-relaxed text-slate-100 outline-none transition focus:border-sky-300/45"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white">
+                  <span>Upload JSON</span>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      setRecipeImportText(await file.text());
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={importRecipeText}
+                  className="rounded-2xl bg-sky-300 px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-950 transition hover:bg-sky-200"
+                >
+                  Import Recipe
+                </button>
+              </div>
+
+              <p
+                className={`text-xs ${recipeFeedback.kind === "success" ? "text-emerald-300" : recipeFeedback.kind === "error" ? "text-rose-300" : "text-slate-500"}`}
+              >
+                {recipeFeedback.message || "Imported recipes are validated and canonicalized before being applied."}
+              </p>
+            </div>
+          </StudioSection>
+
+          <StudioSection
+            badge={`${savedGenerators.length} saved`}
+            defaultOpen={false}
+            description="Keep named worldgen recipes locally and reapply them later."
+            title="Saved Generators"
+          >
+            <div className="grid gap-3">
+              <label className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Generator Name</span>
+                <input
+                  value={savedGeneratorName}
+                  onChange={(e) => setSavedGeneratorName(e.target.value)}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+                />
+              </label>
+
+              <div className="grid gap-2">
+                {savedGenerators.length === 0 ? (
+                  <div className="rounded-2xl border border-white/8 bg-white/[0.03] px-3 py-3 text-xs text-slate-500">
+                    No saved generators yet.
+                  </div>
+                ) : savedGenerators.map((generator) => (
+                  <div key={generator.id} className="grid gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-50">{generator.name}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Updated {new Date(generator.updatedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <span className="rounded-full border border-white/10 bg-slate-950/50 px-2 py-1 text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                        {generator.recipeText.length.toLocaleString()} chars
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => applySavedGenerator(generator)}
+                        className="rounded-2xl bg-sky-300 px-3 py-2 text-xs uppercase tracking-[0.18em] text-slate-950 transition hover:bg-sky-200"
+                      >
+                        Apply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecipeImportText(generator.recipeText)}
+                        className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs uppercase tracking-[0.18em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                      >
+                        Load
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateSavedGeneratorEntry(generator)}
+                        className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs uppercase tracking-[0.18em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                      >
+                        Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => renameSavedGeneratorEntry(generator)}
+                        className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs uppercase tracking-[0.18em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteSavedGeneratorEntry(generator)}
+                        className="rounded-2xl border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs uppercase tracking-[0.18em] text-rose-200 transition hover:border-rose-300/35 hover:text-rose-100"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </StudioSection>
+
+          <StudioSection
+            badge={stageInspectionEnabled ? "on" : "off"}
+            defaultOpen={false}
+            description="Capture and preview intermediate worldgen stages without leaving the studio."
+            title="Stage Inspection"
+          >
+            <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
+              <span>Capture stage previews</span>
+              <input
+                type="checkbox"
+                checked={stageInspectionEnabled}
+                onChange={(e) => onStageInspectionEnabledChange(e.target.checked)}
+                className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
+              />
+            </label>
+
+            <div className="mt-4 grid gap-2">
+              {WORLDGEN_STAGE_NAMES.map((stage) => {
+                const active = inspectionStage === stage;
+                return (
+                  <button
+                    type="button"
+                    key={stage}
+                    onClick={() => {
+                      onStageInspectionEnabledChange(true);
+                      onInspectionStageChange(stage);
+                    }}
+                    className={`grid gap-1 rounded-[22px] border px-4 py-3 text-left transition ${active ? "border-sky-300/45 bg-sky-300/10" : "border-white/8 bg-white/[0.03] hover:border-sky-300/25"}`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium text-slate-100">{stage}</span>
+                      {active && <span className="text-[10px] uppercase tracking-[0.18em] text-sky-200">Selected</span>}
+                    </div>
+                    <span className="text-xs text-slate-500">{getStageDescription(stage)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </StudioSection>
+
+          <StudioSection
+            defaultOpen={false}
+            description="Quick evaluation of whether a node graph would outperform grouped controls plus recipes."
+            title="Node Editor Spike"
+          >
+            <div className="grid gap-3">
+              <div className="rounded-[24px] border border-white/8 bg-white/[0.03] px-4 py-3 text-xs text-slate-300">
+                Preset → Settings → Capture → Preview
+              </div>
+              <div className="grid gap-2 text-xs text-slate-500">
+                <p>Recommendation: do not ship a node editor yet.</p>
+                <p>Grouped expert controls and canonical recipe import/export already cover the authoring workflow.</p>
+                <p>A node graph would add complexity faster than it would add expressive value right now.</p>
+              </div>
+            </div>
+          </StudioSection>
+        </>
+      )}
+
+      <StudioSection
+        defaultOpen={false}
+        description="Directed source-to-sink paths, ordered from the wettest uplands to each termination."
+        title="Hydrology Graph"
+      >
+        <div className="grid gap-2">
+          <div className="rounded-2xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+            paths {snapshot.riverPaths.length} · sources {summary.riverSources} · avg len {summary.averageRiverLength.toFixed(2)}
+          </div>
+
+          {riverPathPreview.length === 0 ? (
+            <div className="rounded-2xl border border-white/8 bg-white/[0.03] px-3 py-3 text-xs text-slate-500">
+              No accepted river paths yet.
+            </div>
+          ) : riverPathPreview.map((path) => (
+            <div key={`${path.sourceHexId}:${path.terminationHexId}`} className="rounded-2xl border border-white/8 bg-white/[0.03] px-3 py-3 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-slate-100">{path.sourceHexId} → {path.terminationHexId}</span>
+                <span className="uppercase tracking-[0.18em] text-slate-500">{path.termination}</span>
+              </div>
+              <div className="mt-1 text-slate-500">
+                len {path.edgeCount} · source {path.sourceRainfallScore.toFixed(2)} · vertex {path.sourceVertexId}
+              </div>
+            </div>
+          ))}
+        </div>
+      </StudioSection>
+
+      <StudioSection
+        badge={comparisonEnabled ? "on" : "off"}
+        defaultOpen={false}
+        description="Compare the rendered map against a second deterministic generator configuration."
+        title="World Comparison"
+      >
+        <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
+          <span>Enable comparison world</span>
+          <input
+            type="checkbox"
+            checked={comparisonEnabled}
+            onChange={(e) => setComparisonEnabled(e.target.checked)}
+            className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
+          />
+        </label>
+
+        {comparisonEnabled ? (
+          <>
+            <div className="mt-4 grid gap-3">
+              <div className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Comparison Seed</span>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={comparisonSeed}
+                    onChange={(e) => setComparisonSeed(e.target.value)}
+                    className="min-w-0 flex-1 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+                  />
+                  <button
+                    type="button"
+                    onClick={resetComparisonToCurrent}
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs uppercase tracking-[0.2em] text-slate-300 transition hover:border-sky-300/35 hover:text-white"
+                  >
+                    Match Current
+                  </button>
+                </div>
+              </div>
+
+              <label className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Comparison Map Type</span>
+                <select
+                  value={comparisonMapType}
+                  onChange={(e) => setComparisonMapType(e.target.value as MapGenerationType)}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+                >
+                  <option value="pangaea">Pangaea</option>
+                  <option value="continents">Continents</option>
+                </select>
+              </label>
+
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Comparison Map Size</span>
+                  <span className="text-xs text-slate-300">{deriveWorldgenViewportDimensions(comparisonMapSize).width}×{deriveWorldgenViewportDimensions(comparisonMapSize).height}</span>
+                </div>
+                <input
+                  type="range"
+                  min={MAP_SIZE_MIN}
+                  max={MAP_SIZE_MAX}
+                  step={MAP_SIZE_STEP}
+                  value={comparisonMapSize}
+                  onChange={(e) => setComparisonMapSize(Number(e.target.value))}
+                  className="w-full accent-sky-300"
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Comparison River Density</span>
+                  <span className="text-xs text-slate-300">{parsedComparisonRiverDensity.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={2.5}
+                  step={0.1}
+                  value={comparisonRiverDensity}
+                  onChange={(e) => setComparisonRiverDensity(e.target.value)}
+                  className="w-full accent-sky-300"
+                />
+              </div>
+
+              <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
+                <span>Comparison Wrap East-West</span>
+                <input
+                  type="checkbox"
+                  checked={comparisonWrapped}
+                  onChange={(e) => setComparisonWrapped(e.target.checked)}
+                  className="h-4 w-4 rounded border-white/20 bg-slate-950 text-sky-300"
+                />
+              </label>
+            </div>
+
+            {!isComparisonSeedValid || !isComparisonRiverDensityValid ? (
+              <p className="mt-3 text-xs text-rose-300">
+                Comparison seed must be a positive integer. Comparison river density must be positive.
+              </p>
+            ) : comparisonWorldgen && comparisonData ? (
+              <div className="mt-4 grid gap-4">
+                <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                  <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] gap-2 text-[10px] uppercase tracking-[0.2em] text-slate-500">
+                    <span>Summary</span>
+                    <span>Current</span>
+                    <span>Comparison</span>
+                    <span>Delta</span>
+                  </div>
+                  <div className="mt-2 grid gap-2">
+                    {comparisonData.summaryRows.map((row) => (
+                      <div
+                        key={row.label}
+                        className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] items-center gap-2 rounded-2xl border border-white/6 bg-slate-950/40 px-3 py-2 text-xs"
+                      >
+                        <span className="text-slate-200">{row.label}</span>
+                        <span className="text-slate-300">{row.current}</span>
+                        <span className="text-slate-300">{row.comparison}</span>
+                        <span className={`font-mono ${row.delta.startsWith("+") ? "text-emerald-300" : row.delta.startsWith("-") ? "text-rose-300" : "text-slate-400"}`}>
+                          {row.delta}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {comparisonData.resourceRows.length > 0 && (
+                  <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Resource Mix</p>
+                    <div className="mt-2 grid gap-2">
+                      {comparisonData.resourceRows.map((row) => (
+                        <div
+                          key={row.label}
+                          className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] items-center gap-2 rounded-2xl border border-white/6 bg-slate-950/40 px-3 py-2 text-xs"
+                        >
+                          <span className="text-slate-200">{row.label}</span>
+                          <span className="text-slate-300">{row.current}</span>
+                          <span className="text-slate-300">{row.comparison}</span>
+                          <span className={`font-mono ${row.delta.startsWith("+") ? "text-emerald-300" : row.delta.startsWith("-") ? "text-rose-300" : "text-slate-400"}`}>
+                            {row.delta}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-rose-300">
+                Comparison settings must use a positive seed and river density.
+              </p>
+            )}
+          </>
+        ) : null}
+      </StudioSection>
+
+      <StudioSection
+        defaultOpen={false}
+        description="Arrow keys pan · scroll wheel zooms · drag disabled."
+        title="Camera"
+      >
         <button
           type="button"
           onClick={onResetCamera}
-          className="mt-3 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-200 transition hover:border-sky-300/35 hover:text-white"
+          className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-200 transition hover:border-sky-300/35 hover:text-white"
         >
           Force Resync Camera
         </button>
-      </section>
+      </StudioSection>
 
       {mapStats.total > 0 && (
-        <section className="rounded-[28px] border border-white/10 bg-slate-950/78 p-5 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-xl">
+        <StudioSection
+          badge={`${summary.tileCount.toLocaleString()} tiles`}
+          defaultOpen={false}
+          title="Map Stats"
+        >
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs uppercase tracking-[0.3em] text-slate-400">
-              Map Stats
-            </p>
             <p className="text-xs text-slate-400">
-              {summary.tileCount.toLocaleString()} tiles
+              Terrain share and summary rollups for the active generated world.
             </p>
           </div>
 
@@ -389,8 +1310,8 @@ export function MapgenSidebar({
               );
             })}
           </div>
-        </section>
+        </StudioSection>
       )}
-    </aside>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import type {
   EngineToPortalMessage,
   PortalToEngineMessage,
 } from '@civ/protocol';
+import { buildInitMapEvent } from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import {
   DEFAULT_SANDBOX_SCENARIO_ID,
@@ -18,7 +19,6 @@ import {
 } from './sandbox/scenarios/context';
 import {
   applyPortalMessageToSceneData,
-  buildInitMapEvent,
   formatSandboxLogEntry,
   isEngineToPortalMessage,
 } from './shared/portalMessages';
@@ -168,7 +168,7 @@ export function SandboxRoot() {
       setSceneData((current) => applyPortalMessageToSceneData(current, message));
     });
 
-    if (message.type === 'INIT_MAP') {
+    if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
       setSelectedUnitId(null);
       setFocusRequest(null);
     }

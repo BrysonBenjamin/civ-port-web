@@ -266,3 +266,43 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Replaced per-layer tile-type swapping with a `Float32Array(count * 4)` overlay buffer sent as `InitMapEvent.overlayColors`, read by a second `StorageInstancedBufferAttribute` in `TileGrid`, and blended in TSL using `mix(terrainColor, overlayRgb, overlayAlpha × topSurfaceBlend)`.
 **Reasoning:** The tile-swap approach destroyed terrain readability during layer inspection and required layer-aware terrain-model knowledge in the portal. The overlay composites over real geometry, keeping terrain legible, and is trivially extensible to future layers (rivers, yields, fog) by adding new entries to `computeLayerOverlayColors`. The `topSurfaceBlend` mask (smoothstep on world-space normal Y) ensures cliff sides stay clean — this was already computed in the TSL graph at zero additional cost. See D-010 for known remaining debts (sync compute, shader recompile, IPC clone).
 **Debt introduced (if any):** D-010 — overlay compute, shader recompile, and IPC clone costs scale poorly for large maps.
+
+### [2026-05-12] T-L134 / T-L136 / T-P018 / T-P022 — Worldgen Regression, Benchmarks, Sharing, and Comparison
+**Decision:** Added snapshot-backed golden worldgen fixtures, a repeatable benchmark harness for the target map sizes, a canonical share-link flow in `/play`, and a side-by-side worldgen comparison view with summary and resource deltas.
+**Reasoning:** The worldgen stream now has the three support surfaces it needed to stay refactor-safe and user-friendly: deterministic fixtures for regression detection, timing rows for performance baselining, and explicit portal affordances for sharing and comparing generator configurations without manual note-taking.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] T-L115 / T-L116 / T-L117 / T-L118 / T-L119 / T-L120 / T-X009 / T-E110 — Directed River Hydrology Surface
+**Decision:** Added explicit river-path segments and flow progress metadata to the worldgen snapshot, tightened floodplain placement to the finished hydrology graph, and exposed the richer river diagnostics in both the portal play page and the engine sandbox overlay.
+**Reasoning:** The generator already had most of the hydrology behavior in place; the missing piece was a shared directed-flow contract that balancing tools could inspect. Modeling the paths directly lets us keep the logic deterministic while making the portal and sandbox views read the same river graph instead of inferring direction from river edges alone.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] T-L121 / T-L122 / T-L123 / T-L127 — Worldgen Surface, Bootstrap, Pipeline, and Analysis Split
+**Decision:** Split the worldgen contract into dedicated `packages/logic/src/worldgen/` modules, moved starting-state construction into `packages/logic/src/state/bootstrap.ts`, added a named synthesis pipeline for terrain generation, and separated summary/debug/spawn analysis from map synthesis.
+**Reasoning:** The old `initial.ts` file was still acting as the public API, bootstrapper, and reporting layer at once. Breaking those roles apart keeps the stable `@civ/logic` barrel intact, lets `generateHexMap()` skip analysis work when callers only need the map, and preserves deterministic snapshot output while giving future recipe work a cleaner seam to extend.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] T-L124 / T-L125 / T-L126 / T-L128 / T-L133 — Internal Worldgen Runtime Hardening
+**Decision:** Added typed row-major draft buffers for hot worldgen fields, formalized deterministic pass substreams, extracted hydrology into `packages/logic/src/worldgen/hydrology.ts`, added optional stage capture for landmass/climate/hydrology/assembly snapshots, and introduced an authored-map snapshot entrypoint that reuses the downstream analysis stack.
+**Reasoning:** These changes harden the internal runtime without changing the default public snapshot contract. Typed scratch buffers and explicit substreams make the generation pipeline easier to reason about and safer to expand, hydrology now has a dedicated module boundary, stage capture gives tooling a stable inspection surface, and authored maps can now flow through the same debug/summary/spawn tooling as generated maps.
+**Debt introduced (if any):** Snapshot fixtures were updated for the float32-backed draft path, but the generated output remains deterministic and covered by regression tests.
+
+### [2026-05-12] T-L129 / T-L130 / T-L131 / T-L132 / T-L135 — Worldgen Recipe Schema, Compiler, and Regression Surface
+**Decision:** Added a versioned canonical `WorldgenRecipe` schema to the shared types package, implemented deterministic normalization and compilation for recipe payloads, exposed a recipe-driven snapshot entrypoint that reuses the existing generation engine, and added regression coverage for built-in-equivalent, custom capture, and malformed recipes.
+**Reasoning:** The portal and logic layers needed a stable contract above the settings-based generator before preset libraries, import/export, and saved generators can land. Keeping the recipe layer canonical and JSON-safe lets the UI and logic share one shape, while compiling back into the existing snapshot pipeline avoids a parallel execution path and preserves deterministic behavior for current and future consumers.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] T-E111 / T-E112 / T-E113 / T-E114 — Worldgen Preview Contract, Replay Surface, and Buffer Spike
+**Decision:** Added a dedicated `WORLDGEN_PREVIEW` portal→engine message, centralized overlay-layer ids in shared types, introduced a sandbox replay scenario for landmass/climate/hydrology/assembly stages, and spiked the large-preview buffer path instead of introducing a separate transport.
+**Reasoning:** The preview workflow needed an explicit contract so refreshes no longer masquerade as first-load bootstrap. The replay scenario reuses the normal engine viewport and captured stage snapshots, while the shared overlay registry keeps portal and engine tooling aligned on the same ids. The spike numbers showed `generateMapBuffer()` is still tiny compared with worldgen synthesis on large maps (`48x48`: ~71.78ms synthesis vs ~1.02ms buffer packing; `80x80`: ~166.45ms synthesis vs ~1.90ms buffer packing), so a dedicated preview buffer path is not worth the extra complexity yet.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] T-P017 / T-P019 / T-P020 / T-P021 / T-P023 / T-P024 / T-P025 — Mapgen Studio Authoring Surface
+**Decision:** Added a preset library, a basic/expert control split, canonical recipe import/export, local saved generators, intermediate stage inspection, expert-mode regeneration debounce, and a node-editor spike recommendation inside Mapgen Studio.
+**Reasoning:** The portal now has the practical authoring tools needed for the recipe-backed generator contract without inventing a second worldgen path. Presets stay deterministic because they resolve through the same recipe flow, recipe import/export uses the logic-owned parser and canonical JSON, saved generators live as normalized recipes in localStorage, stage inspection reuses the preview/stage contract, and expert-mode debounce keeps large maps responsive while users tune settings. The node-editor spike concluded that grouped expert controls already cover the current authoring problem with less complexity.
+**Debt introduced (if any):** None.
+
+### [2026-05-12] `/play` Map-First Shell Refactor
+**Decision:** Refactored `/play` into a map-first viewport by removing the full-screen atmospheric veil, replacing the permanent left debug rail with a compact world HUD plus contextual legend and tile inspector, and moving studio controls into a collapsed-by-default right dock with local persistence (`civ.play.dock-state.v1`).
+**Reasoning:** The earlier shell made the engine read like a background behind two UI columns. Treating the renderer as the literal base layer keeps the map visually primary, while local panel chrome still preserves readability. The lighter left HUD keeps summary data and inspection available without boxing in the viewport, and the collapsible dock retains the full worldgen tooling without forcing it to dominate every first impression of `/play`.
+**Debt introduced (if any):** Browser automation transport was flaky during the final visual pass, so acceptance here is backed by portal typecheck plus live dev-server verification rather than a captured automation screenshot.

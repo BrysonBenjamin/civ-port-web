@@ -7,6 +7,23 @@ import type { GameState, HexId, Player, Tile, Unit, UnitSlots, YieldModifier } f
 import { hexKey, slotKey, UNIT_TEMPLATES } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
+import { runWorldgenPipeline } from "../worldgen/pipeline";
+import { buildWorldgenAnalysis } from "../worldgen/analysis";
+import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "../worldgen/settings";
+import {
+  cloneWorldgenMap,
+  cloneWorldgenTileSamples,
+  cloneWorldgenRiverPaths,
+  createWorldgenDraftBuffers,
+  materializeWorldgenTileSamples,
+} from "../worldgen/draft";
+import { createWorldgenSubstream, deriveWorldgenSubstreamSeed } from "../worldgen/random";
+import {
+  runCliffPass as runHydrologyCliffPass,
+  runFloodplainPass as runHydrologyFloodplainPass,
+  runHydrologyPass as runHydrologyModulePass,
+  runInlandLakePass as runHydrologyLakePass,
+} from "../worldgen/hydrology";
 import {
   hexDistance,
   hexNeighbours,
@@ -17,8 +34,9 @@ import { validateTileSnapshot } from "../utils/terrainValidation";
 import {
   buildNearestCoastDistanceField,
   clampUnit,
-  createMulberry32,
   createPerlinNoise2D,
+  encodeFeatureType,
+  encodeTerrainType,
   findNearestCoast,
   falloff,
   fractalNoise2D,
@@ -43,12 +61,24 @@ import {
   type ResourceType,
   type WorldgenSettings,
 } from "@civ/types";
+import type {
+  GeneratedRiverPath,
+  GeneratedRiverPathSegment,
+  GeneratedWorldSnapshot,
+  RiverTerminationType,
+  WorldgenDebugTile,
+  WorldgenSpawnRecommendation,
+  WorldgenSummary,
+  WorldgenSynthesisResult,
+  WorldgenStageName,
+  WorldgenStageSnapshot,
+  WorldgenCaptureRequest,
+  AuthoredWorldSnapshotInput,
+} from "../worldgen/types";
 
 const DEFAULT_MAP_SIZE = 48;
 const DEFAULT_MAP_WIDTH = DEFAULT_MAP_SIZE;
 const DEFAULT_MAP_HEIGHT = DEFAULT_MAP_SIZE;
-const DEFAULT_RANDOM_SEED = 42;
-const DEFAULT_RIVER_DENSITY = 1;
 const OCEAN_HEIGHT_THRESHOLD = 0.36;
 const COAST_HEIGHT_THRESHOLD = 0.43;
 const HILLS_SIGNAL_THRESHOLD = 0.65;
@@ -120,14 +150,6 @@ function resolveMinimumLakeInlandDistance(
   );
 }
 
-export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
-  mapType: "pangaea",
-  seed: DEFAULT_RANDOM_SEED,
-  isWrapped: false,
-  riverDensity: DEFAULT_RIVER_DENSITY,
-  mapSize: DEFAULT_MAP_SIZE,
-};
-
 const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
   plains: 1,
   grassland: 1.12,
@@ -193,8 +215,6 @@ interface SpawnAssignment {
   readonly escort: SpawnCandidate;
 }
 
-export type RiverTerminationType = "water" | "confluence" | "outlet" | "lake";
-
 interface RiverCandidate {
   readonly edge: VertexEdgeReference;
   readonly destination: HexVertex;
@@ -216,87 +236,9 @@ interface RiverSourceVertexCandidate {
   readonly sourceScore: number;
 }
 
-interface GeneratedRiverPath {
-  readonly sourceHexId: HexId;
-  readonly sourceVertexId: string;
-  readonly sourceRainfallScore: number;
-  readonly edgeCount: number;
-  readonly termination: RiverTerminationType;
-  readonly terminationHexId: HexId;
-}
-
 interface RiverGenerationResult {
   readonly edgesByHex: Record<HexId, HexEdgeMap>;
   readonly paths: readonly GeneratedRiverPath[];
-}
-
-export interface WorldgenDebugTile {
-  readonly hexId: HexId;
-  readonly coord: HexCoordinate;
-  readonly baseTerrain: BaseTerrainType;
-  readonly feature: TerrainFeature;
-  readonly elevation: number;
-  readonly resource: ResourceType | null;
-  readonly heightValue: number;
-  readonly mountainSignal: number;
-  readonly tectonicPressure: number;
-  readonly volcanicSignal: number;
-  readonly temperature: number;
-  readonly moisture: number;
-  readonly hasRiver: boolean;
-  readonly hasCliff: boolean;
-  readonly riverSourceScore: number | null;
-  readonly riverPathLength: number | null;
-  readonly riverTermination: RiverTerminationType | null;
-  readonly riverDistanceToWater: number;
-  readonly spawnScore: number | null;
-}
-
-export interface WorldgenSpawnRecommendation {
-  readonly hexId: HexId;
-  readonly coord: HexCoordinate;
-  readonly score: number;
-}
-
-export interface WorldgenSummary {
-  readonly tileCount: number;
-  readonly landTiles: number;
-  readonly waterTiles: number;
-  readonly landRatio: number;
-  readonly coastTiles: number;
-  readonly oceanTiles: number;
-  readonly lakeTiles: number;
-  readonly riverEdges: number;
-  readonly riverSources: number;
-  readonly averageRiverLength: number;
-  readonly riverWaterTerminations: number;
-  readonly riverConfluenceTerminations: number;
-  readonly riverOutletTerminations: number;
-  readonly riverLakeTerminations: number;
-  readonly cliffEdges: number;
-  readonly landClusters: number;
-  readonly centerLandRatio: number;
-  readonly edgeWaterRatio: number;
-  readonly warmLandTiles: number;
-  readonly coldLandTiles: number;
-  readonly dryLandTiles: number;
-  readonly wetLandTiles: number;
-  readonly averageTemperature: number;
-  readonly averageMoisture: number;
-  readonly averageTectonicPressure: number;
-  readonly terrainCounts: Record<BaseTerrainType, number>;
-  readonly featureCounts: Partial<Record<TerrainFeature, number>>;
-  readonly resourceCounts: Partial<Record<ResourceType, number>>;
-}
-
-export interface GeneratedWorldSnapshot {
-  readonly width: number;
-  readonly height: number;
-  readonly worldgen: Required<WorldgenSettings>;
-  readonly map: Record<HexId, Tile>;
-  readonly debug: Record<HexId, WorldgenDebugTile>;
-  readonly summary: WorldgenSummary;
-  readonly spawnRecommendations: readonly WorldgenSpawnRecommendation[];
 }
 
 function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
@@ -305,18 +247,6 @@ function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier
     energy: base.energy + bonus.energy,
     data: base.data + bonus.data,
     credits: base.credits + bonus.credits,
-  };
-}
-
-function resolveWorldgenSettings(
-  settings: WorldgenSettings = {},
-): Required<WorldgenSettings> {
-  return {
-    mapType: settings.mapType ?? DEFAULT_WORLDGEN_SETTINGS.mapType,
-    seed: settings.seed ?? DEFAULT_WORLDGEN_SETTINGS.seed,
-    isWrapped: settings.isWrapped ?? DEFAULT_WORLDGEN_SETTINGS.isWrapped,
-    riverDensity: settings.riverDensity ?? DEFAULT_WORLDGEN_SETTINGS.riverDensity,
-    mapSize: settings.mapSize ?? DEFAULT_WORLDGEN_SETTINGS.mapSize,
   };
 }
 
@@ -425,7 +355,7 @@ function hasPlacedResourceWithinRadius(
 }
 
 function buildContinentalPlates(seed: number): Plate[] {
-  const rand = createMulberry32(seed ^ 0x45d9f3b);
+  const rand = createWorldgenSubstream(seed, "landmass:plates");
   const plateCount = 3 + Math.floor(rand() * 2);
   const anchors: Plate[] = [
     { x: -0.58, y: -0.56, radiusX: 0.32, radiusY: 0.52, lift: 0.96 },
@@ -758,7 +688,7 @@ function placeGeneratedResources(
   const placedMap = Object.fromEntries(
     Object.entries(map).map(([hexId, tile]) => [hexId, { ...tile }]),
   ) as Record<HexId, Tile>;
-  const jitter = createMulberry32(seed ^ 0x7f4a7c15);
+  const jitter = createWorldgenSubstream(seed, "hydrology:resources");
   const candidatesByCategory: Record<ResourceCategory, ResourcePlacementCandidate[]> = {
     bonus: [],
     luxury: [],
@@ -1193,20 +1123,21 @@ function generateTileSamples(
   height: number,
   options: Required<WorldgenSettings>,
 ): Record<HexId, GeneratedTileSample> {
-  const samples: Record<HexId, GeneratedTileSample> = {};
-  const macroNoise = createPerlinNoise2D(options.seed ^ 0x1b873593);
-  const reliefNoise = createPerlinNoise2D(options.seed ^ 0x85ebca6b);
-  const moistureNoise = createPerlinNoise2D(options.seed ^ 0xc2b2ae35);
-  const temperatureNoise = createPerlinNoise2D(options.seed ^ 0x27d4eb2f);
-  const volcanicNoise = createPerlinNoise2D(options.seed ^ 0x165667b1);
-  const ridgeNoise = createPerlinNoise2D(options.seed ^ 0x6d2b79f5);
+  const draft = createWorldgenDraftBuffers(width, height, options);
+  const macroNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:macro"));
+  const reliefNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:relief"));
+  const moistureNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "climate:moisture"));
+  const temperatureNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "climate:temperature"));
+  const volcanicNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:volcanic"));
+  const ridgeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:ridge"));
   const plates = options.mapType === "continents"
     ? buildContinentalPlates(options.seed)
     : [];
 
   for (let column = 0; column < width; column++) {
     for (let r = 0; r < height; r++) {
-      const coord = buildMapCoordinate(column, r);
+      const index = (r * width) + column;
+      const coord = draft.coords[index]!;
       const hexId = hexKey(coord);
       const landmass = sampleLandmassField(
         column,
@@ -1274,22 +1205,19 @@ function generateTileSamples(
         moisture,
       );
 
-      samples[hexId] = {
-        hexId,
-        coord,
-        heightValue: landmass.heightValue,
-        mountainSignal,
-        tectonicPressure: landmass.tectonicPressure,
-        volcanicSignal,
-        temperature,
-        moisture,
-        baseTerrain,
-        provisionalFeature,
-      };
+      draft.heightValue[index] = landmass.heightValue;
+      draft.mountainSignal[index] = mountainSignal;
+      draft.tectonicPressure[index] = landmass.tectonicPressure;
+      draft.volcanicSignal[index] = volcanicSignal;
+      draft.temperature[index] = temperature;
+      draft.moisture[index] = moisture;
+      draft.terrainType[index] = encodeTerrainType(baseTerrain);
+      draft.featureType[index] = encodeFeatureType(provisionalFeature);
+
     }
   }
 
-  return redistributeUplands(samples, width, height, options);
+  return redistributeUplands(materializeWorldgenTileSamples(draft), width, height, options);
 }
 
 function redistributeUplands(
@@ -1358,7 +1286,7 @@ function seedInlandLakes(
 ): void {
   const wrapOptions = getWrapOptions(width, options.isWrapped);
   const waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
-  const lakeNoise = createPerlinNoise2D(options.seed ^ 0x51c8d00d);
+  const lakeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "hydrology:lakes"));
   const minInlandDistance = resolveMinimumLakeInlandDistance(width, height, options.mapType);
   const maxLakeSeeds = clampCount(
     Math.round((width * height) / (options.mapType === "pangaea" ? 180 : 220)),
@@ -1831,7 +1759,7 @@ function generateRiverEdges(
 ): RiverGenerationResult {
   const edgesByHex: Record<HexId, HexEdgeMap> = {};
   const paths: GeneratedRiverPath[] = [];
-  const rand = createMulberry32(options.seed ^ 0x9e3779b9);
+  const rand = createWorldgenSubstream(options.seed, "hydrology:river");
   const wrapOptions = getWrapOptions(width, options.isWrapped);
   let waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
   const minimumRiverEdges = resolveMinimumRiverEdgeCount(width, height, options.mapType);
@@ -1847,7 +1775,7 @@ function generateRiverEdges(
     if (vertexTouchesWater(source.vertex, samples)) continue;
 
     const localPathEdges = new Set<string>();
-    const localPathSequence: VertexEdgeReference[] = [];
+  const localPathSequence: GeneratedRiverPathSegment[] = [];
     const visitedVertices = new Set<string>([source.vertex.id]);
     let previousVertex: HexVertex | null = null;
     let cursor = source.vertex;
@@ -1930,7 +1858,12 @@ function generateRiverEdges(
 
       const edgeKey = getEdgeKey(next.edge);
       localPathEdges.add(edgeKey);
-      localPathSequence.push(next.edge);
+      localPathSequence.push({
+        edge: next.edge,
+        fromVertexId: cursor.id,
+        toVertexId: next.destination.id,
+        stepIndex: localPathSequence.length,
+      });
       previousVertex = cursor;
       cursor = next.destination;
 
@@ -1957,11 +1890,11 @@ function generateRiverEdges(
       continue;
     }
 
-    for (const edge of localPathSequence) {
-      const ownerEdges = edgesByHex[edge.ownerHexId] ?? createHexEdges();
-      edgesByHex[edge.ownerHexId] = {
+    for (const segment of localPathSequence) {
+      const ownerEdges = edgesByHex[segment.edge.ownerHexId] ?? createHexEdges();
+      edgesByHex[segment.edge.ownerHexId] = {
         ...ownerEdges,
-        [edge.edge]: "river",
+        [segment.edge.edge]: "river",
       };
     }
 
@@ -1972,6 +1905,7 @@ function generateRiverEdges(
       edgeCount: localPathSequence.length,
       termination: terminationType,
       terminationHexId,
+      segments: [...localPathSequence],
     });
   }
 
@@ -2015,25 +1949,59 @@ function applyCliffEdges(
 function resolveFloodplainHexes(
   samples: Record<HexId, GeneratedTileSample>,
   edgesByHex: Record<HexId, HexEdgeMap>,
+  riverPaths: readonly GeneratedRiverPath[],
   width: number,
   height: number,
   seed: number,
   isWrapped: boolean,
 ): Set<HexId> {
-  const floodplainNoise = createPerlinNoise2D(seed ^ 0x51ed270b);
+  const floodplainNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(seed, "hydrology:floodplains"));
+  const riverProgressByHex = new Map<HexId, number>();
+  const riverTerminationByHex = new Map<HexId, RiverTerminationType>();
+  const riverSourceHexes = new Set<HexId>();
+  const recordRiverProgress = (hexId: HexId, progress: number): void => {
+    const existing = riverProgressByHex.get(hexId);
+    if (existing === undefined || progress > existing) {
+      riverProgressByHex.set(hexId, progress);
+    }
+  };
+
+  for (const path of riverPaths) {
+    recordRiverProgress(path.sourceHexId, 0);
+    riverSourceHexes.add(path.sourceHexId);
+    riverTerminationByHex.set(path.terminationHexId, path.termination);
+
+    const progressDenominator = Math.max(1, path.segments.length - 1);
+    for (const segment of path.segments) {
+      const progress = path.segments.length <= 1 ? 1 : segment.stepIndex / progressDenominator;
+      recordRiverProgress(segment.edge.ownerHexId, progress);
+    }
+
+    recordRiverProgress(path.terminationHexId, 1);
+  }
+
   const eligible = Object.values(samples)
-    .filter((sample) => {
+    .map((sample) => {
       const edges = edgesByHex[sample.hexId] ?? createHexEdges();
-      return (
+      if (
         hasRiverEdge(edges)
         && ["desert", "plains", "grassland"].includes(sample.baseTerrain)
         && isFlatlandSample(sample)
-      );
+        && riverProgressByHex.has(sample.hexId)
+      ) {
+        return {
+          hexId: sample.hexId,
+          flowProgress: riverSourceHexes.has(sample.hexId) ? 0 : (riverProgressByHex.get(sample.hexId) ?? 0),
+        };
+      }
+
+      return null;
     })
-    .map((sample) => sample.hexId);
+    .filter((candidate): candidate is { hexId: HexId; flowProgress: number } => Boolean(candidate))
+    .filter((candidate) => candidate.flowProgress >= 0.18);
   const initial = new Set<HexId>();
 
-  for (const hexId of eligible) {
+  for (const { hexId, flowProgress } of eligible) {
     const sample = samples[hexId]!;
     const noise = fractalNoise2D(floodplainNoise, sample.coord.q + 4.8, sample.coord.r - 7.1, {
       octaves: 2,
@@ -2041,15 +2009,21 @@ function resolveFloodplainHexes(
       lacunarity: 2.05,
       gain: 0.62,
     });
-    const threshold = sample.baseTerrain === "desert" ? 0.34 : 0.42;
-    if (noise >= threshold) {
+    const downstreamBias = flowProgress >= 0.25
+      ? (flowProgress - 0.25) * 0.22
+      : -(0.25 - flowProgress) * 0.14;
+    const terminationBonus = riverTerminationByHex.get(hexId) === "confluence" ? 0.06 : 0;
+    const sinkBonus = riverTerminationByHex.get(hexId) === "lake" ? 0.05 : 0;
+    const sourcePenalty = flowProgress <= 0.12 ? 0.1 : 0;
+    const threshold = sample.baseTerrain === "desert" ? 0.35 : 0.43;
+    if (noise + downstreamBias + terminationBonus + sinkBonus - sourcePenalty >= threshold) {
       initial.add(hexId);
     }
   }
 
   const smoothed = new Set(initial);
 
-  for (const hexId of eligible) {
+  for (const { hexId } of eligible) {
     const sample = samples[hexId]!;
     const selectedNeighbors = getInBoundsNeighbours(sample.coord, width, height, isWrapped)
       .map((neighbor) => hexKey(neighbor))
@@ -2125,42 +2099,115 @@ function resolveFinalFeature(
   return "none";
 }
 
-export function generateWorldSnapshot(
-  width: number,
-  height: number,
-  options: WorldgenSettings = {},
-): GeneratedWorldSnapshot {
-  const resolvedOptions = resolveWorldgenSettings(options);
-  const rawSamples = generateTileSamples(width, height, resolvedOptions);
-  seedInlandLakes(rawSamples, width, height, resolvedOptions);
-  const shorelineSamples = applyShallowCoastlines(
-    rawSamples,
-    width,
-    height,
-    resolvedOptions.isWrapped,
-  );
-  const sampledMap = applyCoastalMoisture(
-    shorelineSamples,
-    width,
-    height,
-    resolvedOptions.isWrapped,
-  );
-  const riverGeneration = generateRiverEdges(sampledMap, width, height, resolvedOptions);
-  const riverEdges = riverGeneration.edgesByHex;
-  applyCliffEdges(sampledMap, riverEdges, width, height, resolvedOptions.isWrapped);
-  const floodplainHexIds = resolveFloodplainHexes(
-    sampledMap,
-    riverEdges,
-    width,
-    height,
-    resolvedOptions.seed,
-    resolvedOptions.isWrapped,
+interface WorldgenSynthesisDraft {
+  readonly width: number;
+  readonly height: number;
+  readonly options: Required<WorldgenSettings>;
+  readonly sampledTiles?: Record<HexId, GeneratedTileSample>;
+  readonly riverGeneration?: RiverGenerationResult;
+  readonly floodplainHexIds?: Set<HexId>;
+  readonly map?: Record<HexId, Tile>;
+}
+
+function runSampleTilesPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  return {
+    ...draft,
+    sampledTiles: generateTileSamples(draft.width, draft.height, draft.options),
+  };
+}
+
+function runInlandLakePass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  const sampledTiles = { ...(draft.sampledTiles ?? {}) };
+  seedInlandLakes(sampledTiles, draft.width, draft.height, draft.options);
+  return {
+    ...draft,
+    sampledTiles,
+  };
+}
+
+function runShallowCoastPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  const sampledTiles = applyShallowCoastlines(
+    draft.sampledTiles ?? {},
+    draft.width,
+    draft.height,
+    draft.options.isWrapped,
   );
 
+  return {
+    ...draft,
+    sampledTiles,
+  };
+}
+
+function runCoastalMoisturePass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  const sampledTiles = applyCoastalMoisture(
+    draft.sampledTiles ?? {},
+    draft.width,
+    draft.height,
+    draft.options.isWrapped,
+  );
+
+  return {
+    ...draft,
+    sampledTiles,
+  };
+}
+
+function runHydrologyPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  const sampledTiles = { ...(draft.sampledTiles ?? {}) };
+  const riverGeneration = generateRiverEdges(sampledTiles, draft.width, draft.height, draft.options);
+
+  return {
+    ...draft,
+    sampledTiles,
+    riverGeneration,
+  };
+}
+
+function runCliffPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  if (!draft.riverGeneration || !draft.sampledTiles) {
+    return draft;
+  }
+
+  applyCliffEdges(
+    draft.sampledTiles,
+    draft.riverGeneration.edgesByHex,
+    draft.width,
+    draft.height,
+    draft.options.isWrapped,
+  );
+
+  return draft;
+}
+
+function runFloodplainPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  if (!draft.sampledTiles || !draft.riverGeneration) {
+    return draft;
+  }
+
+  return {
+    ...draft,
+    floodplainHexIds: resolveFloodplainHexes(
+      draft.sampledTiles,
+      draft.riverGeneration.edgesByHex,
+      draft.riverGeneration.paths,
+      draft.width,
+      draft.height,
+      draft.options.seed,
+      draft.options.isWrapped,
+    ),
+  };
+}
+
+function runMapResolutionPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisDraft {
+  if (!draft.sampledTiles || !draft.riverGeneration || !draft.floodplainHexIds) {
+    return draft;
+  }
+
   const resolvedDetailsByHex: Record<HexId, ResolvedTileData> = {};
-  const provisionalMap = Object.values(sampledMap).reduce<Record<HexId, Tile>>((map, sample) => {
-    const edges = riverEdges[sample.hexId] ?? createHexEdges();
-    const feature = resolveFinalFeature(sample, edges, floodplainHexIds);
+  const provisionalMap = Object.values(draft.sampledTiles).reduce<Record<HexId, Tile>>((map, sample) => {
+    const edges = draft.riverGeneration?.edgesByHex[sample.hexId] ?? createHexEdges();
+    const feature = resolveFinalFeature(sample, edges, draft.floodplainHexIds ?? new Set<HexId>());
     const elevation = resolveGeneratedElevation(sample, feature);
     const validation = validateTileSnapshot({
       baseTerrain: sample.baseTerrain,
@@ -2203,67 +2250,97 @@ export function generateWorldSnapshot(
   const map = placeGeneratedResources(
     provisionalMap,
     resolvedDetailsByHex,
-    width,
-    height,
-    resolvedOptions.seed,
-    resolvedOptions.isWrapped,
+    draft.width,
+    draft.height,
+    draft.options.seed,
+    draft.options.isWrapped,
   );
-  const waterDistances = buildNearestCoastDistanceField(sampledMap, getWrapOptions(width, resolvedOptions.isWrapped));
-  const riverSourceDebug = new Map<HexId, { score: number; pathLength: number }>();
-  const riverTerminationDebug = new Map<HexId, RiverTerminationType>();
 
-  for (const path of riverGeneration.paths) {
-    riverSourceDebug.set(path.sourceHexId, {
-      score: path.sourceRainfallScore,
-      pathLength: path.edgeCount,
-    });
-    riverTerminationDebug.set(path.terminationHexId, path.termination);
+  return {
+    ...draft,
+    map,
+  };
+}
+
+function captureWorldgenStage(
+  capturedStages: WorldgenStageSnapshot[],
+  captureRequest: WorldgenCaptureRequest,
+  stage: WorldgenStageName,
+  draft: WorldgenSynthesisDraft,
+  worldgen: Required<WorldgenSettings>,
+): void {
+  if (!captureRequest.captureStages?.includes(stage)) {
+    return;
   }
 
-  const debug = Object.values(map).reduce<Record<HexId, WorldgenDebugTile>>((debugMap, tile) => {
-    const detail = resolvedDetailsByHex[tile.hex_id]!;
-    const riverSource = riverSourceDebug.get(tile.hex_id) ?? null;
-    debugMap[tile.hex_id] = {
-      hexId: tile.hex_id,
-      coord: tile.coord,
-      baseTerrain: tile.baseTerrain,
-      feature: tile.feature,
-      elevation: tile.elevation ?? detail.elevation,
-      resource: tile.resource ?? null,
-      heightValue: detail.sample.heightValue,
-      mountainSignal: detail.sample.mountainSignal,
-      tectonicPressure: detail.sample.tectonicPressure,
-      volcanicSignal: detail.sample.volcanicSignal,
-      temperature: detail.sample.temperature,
-      moisture: detail.sample.moisture,
-      hasRiver: hasRiverEdge(tile.edges),
-      hasCliff: countEdgeType(createHexEdges(tile.edges), "cliff") > 0,
-      riverSourceScore: riverSource?.score ?? null,
-      riverPathLength: riverSource?.pathLength ?? null,
-      riverTermination: riverTerminationDebug.get(tile.hex_id) ?? null,
-      riverDistanceToWater: findNearestCoast(tile.coord, waterDistances),
-      spawnScore: isSpawnableTile(tile)
-        ? scoreSpawnTile(tile, detail.sample, map, width, height, resolvedOptions.isWrapped)
-        : null,
-    };
-    return debugMap;
-  }, {});
-  const spawnRecommendations = buildSpawnCandidates(map, debug, width, height, resolvedOptions.isWrapped)
-    .slice(0, 6)
-    .map((candidate) => ({
-      hexId: candidate.hexId,
-      coord: candidate.coord,
-      score: candidate.score,
-    }));
+  capturedStages.push({
+    stage,
+    width: draft.width,
+    height: draft.height,
+    worldgen,
+    sampledTiles: draft.sampledTiles ? cloneWorldgenTileSamples(draft.sampledTiles) : undefined,
+    map: draft.map ? cloneWorldgenMap(draft.map) : undefined,
+    riverPaths: draft.riverGeneration ? cloneWorldgenRiverPaths(draft.riverGeneration.paths) : undefined,
+  });
+}
+
+export function generateWorldSynthesis(
+  width: number,
+  height: number,
+  options: WorldgenSettings = {},
+  capture: WorldgenCaptureRequest = {},
+): WorldgenSynthesisResult {
+  const resolvedOptions = resolveWorldgenSettings(options);
+  const capturedStages: WorldgenStageSnapshot[] = [];
+  let draft: WorldgenSynthesisDraft = {
+    width,
+    height,
+    options: resolvedOptions,
+  };
+
+  draft = runSampleTilesPass(draft);
+  draft = runHydrologyLakePass(draft);
+  draft = runShallowCoastPass(draft);
+  captureWorldgenStage(capturedStages, capture, "landmass", draft, resolvedOptions);
+  draft = runCoastalMoisturePass(draft);
+  captureWorldgenStage(capturedStages, capture, "climate", draft, resolvedOptions);
+  draft = runHydrologyModulePass(draft);
+  draft = runHydrologyCliffPass(draft);
+  draft = runHydrologyFloodplainPass(draft);
+  captureWorldgenStage(capturedStages, capture, "hydrology", draft, resolvedOptions);
+  draft = runMapResolutionPass(draft);
+  captureWorldgenStage(capturedStages, capture, "assembly", draft, resolvedOptions);
 
   return {
     width,
     height,
     worldgen: resolvedOptions,
-    map,
-    debug,
-    summary: buildWorldgenSummary(map, debug, riverGeneration.paths, width, height, resolvedOptions.isWrapped),
-    spawnRecommendations,
+    sampledTiles: draft.sampledTiles ?? {},
+    map: draft.map ?? {},
+    riverPaths: draft.riverGeneration?.paths ?? [],
+    ...(capturedStages.length > 0 ? { stages: capturedStages } : {}),
+  };
+}
+
+export function generateWorldSnapshot(
+  width: number,
+  height: number,
+  options: WorldgenSettings = {},
+  capture: WorldgenCaptureRequest = {},
+): GeneratedWorldSnapshot {
+  const synthesis = generateWorldSynthesis(width, height, options, capture);
+  const analysis = buildWorldgenAnalysis(synthesis);
+
+  return {
+    width: synthesis.width,
+    height: synthesis.height,
+    worldgen: synthesis.worldgen,
+    map: synthesis.map,
+    debug: analysis.debug,
+    summary: analysis.summary,
+    riverPaths: synthesis.riverPaths,
+    spawnRecommendations: analysis.spawnRecommendations,
+    ...(synthesis.stages ? { stages: synthesis.stages } : {}),
   };
 }
 
@@ -2272,167 +2349,5 @@ export function generateHexMap(
   height: number,
   options: WorldgenSettings = {},
 ): Record<HexId, Tile> {
-  return generateWorldSnapshot(width, height, options).map;
-}
-
-export function createInitialState(
-  settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
-): GameState {
-  const resolvedWorldgen = resolveWorldgenSettings(settings);
-  const mapSize = resolvedWorldgen.mapSize;
-  const snapshot = generateWorldSnapshot(
-    mapSize,
-    mapSize,
-    resolvedWorldgen,
-  );
-  const map = Object.fromEntries(
-    Object.entries(snapshot.map).map(([hexId, tile]) => [hexId, { ...tile, unitIds: [...tile.unitIds] }]),
-  ) as Record<HexId, Tile>;
-  const [playerOneSpawn, playerTwoSpawn] = selectSpawnAssignments(
-    snapshot.map,
-    snapshot.debug,
-    mapSize,
-    mapSize,
-    resolvedWorldgen.isWrapped,
-  );
-
-  const players: Player[] = [
-    {
-      player_id: "p1",
-      name: "Player 1",
-      color: "#3b82f6",
-      isHuman: true,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
-      visibility: {},
-      techUnlocks: { can_build_farm: true },
-      diplomaticRelations: { p2: 0 },
-      unlockedCards: ["DISCIPLINE", "MARKET_ECONOMY", "GOD_KING"],
-      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
-      unlockedEurekas: [],
-      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      resourceLedger: {},
-    },
-    {
-      player_id: "p2",
-      name: "AI Opponent",
-      color: "#ef4444",
-      isHuman: false,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
-      visibility: {},
-      techUnlocks: { can_build_farm: true },
-      diplomaticRelations: { p1: 0 },
-      unlockedCards: [],
-      activeGovernment: { frameId: "CHIEFDOM", slottedCards: [] },
-      unlockedEurekas: [],
-      scienceProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      cultureProgress: { unlockedNodes: [], activeResearch: null, accumulatedProgress: {} },
-      resourceLedger: {},
-    },
-  ];
-
-  const settlerTemplate = UNIT_TEMPLATES.SETTLER;
-  const warriorTemplate = UNIT_TEMPLATES.WARRIOR;
-
-  const units: Unit[] = [
-    {
-      unit_id: "u1",
-      type_id: "SETTLER",
-      unit_layer: settlerTemplate.unit_layer,
-      owner_id: "p1",
-      position: playerOneSpawn.primary.hexId,
-      movement_remaining: settlerTemplate.max_movement,
-      max_movement: settlerTemplate.max_movement,
-      facing_direction: 0,
-      current_health: settlerTemplate.max_health,
-      max_health: settlerTemplate.max_health,
-      base_strength: settlerTemplate.base_strength,
-      experience_points: 0,
-      tags: [...settlerTemplate.tags],
-    },
-    {
-      unit_id: "u2",
-      type_id: "WARRIOR",
-      unit_layer: warriorTemplate.unit_layer,
-      owner_id: "p1",
-      position: playerOneSpawn.escort.hexId,
-      movement_remaining: warriorTemplate.max_movement,
-      max_movement: warriorTemplate.max_movement,
-      facing_direction: 0,
-      current_health: warriorTemplate.max_health,
-      max_health: warriorTemplate.max_health,
-      base_strength: warriorTemplate.base_strength,
-      experience_points: 0,
-      tags: [...warriorTemplate.tags],
-    },
-    {
-      unit_id: "u3",
-      type_id: "WARRIOR",
-      unit_layer: warriorTemplate.unit_layer,
-      owner_id: "p2",
-      position: playerTwoSpawn.escort.hexId,
-      movement_remaining: warriorTemplate.max_movement,
-      max_movement: warriorTemplate.max_movement,
-      facing_direction: 0,
-      current_health: warriorTemplate.max_health,
-      max_health: warriorTemplate.max_health,
-      base_strength: warriorTemplate.base_strength,
-      experience_points: 0,
-      tags: [...warriorTemplate.tags],
-    },
-    {
-      unit_id: "u4",
-      type_id: "SETTLER",
-      unit_layer: settlerTemplate.unit_layer,
-      owner_id: "p2",
-      position: playerTwoSpawn.primary.hexId,
-      movement_remaining: settlerTemplate.max_movement,
-      max_movement: settlerTemplate.max_movement,
-      facing_direction: 0,
-      current_health: settlerTemplate.max_health,
-      max_health: settlerTemplate.max_health,
-      base_strength: settlerTemplate.base_strength,
-      experience_points: 0,
-      tags: [...settlerTemplate.tags],
-    },
-  ];
-
-  const unitSlots: Record<HexId, UnitSlots> = {};
-  for (const unit of units) {
-    if (map[unit.position]) {
-      map[unit.position] = {
-        ...map[unit.position],
-        unitIds: [...map[unit.position].unitIds, unit.unit_id],
-      };
-    }
-
-    const layerKey = slotKey(unit.unit_layer);
-    unitSlots[unit.position] = {
-      ...(unitSlots[unit.position] ?? {}),
-      [layerKey]: unit.unit_id,
-    };
-  }
-
-  const initialState: GameState = {
-    turn: 1,
-    activePlayerIndex: 0,
-    phase: "playing",
-    era: "ANCIENT",
-    players,
-    religions: {},
-    map,
-    units,
-    cities: [],
-    districts: [],
-    unitSlots,
-    mapSize: { width: DEFAULT_MAP_WIDTH, height: DEFAULT_MAP_HEIGHT },
-    actionHistory: [],
-    globalModifiers: {},
-    activeModifiers: [],
-    log: ["── Turn 1 ──", "Player 1's turn."],
-    worldgen: resolvedWorldgen,
-    randomSeed: resolvedWorldgen.seed,
-  };
-
-  return runVisibilitySystem(initialState);
+  return generateWorldSynthesis(width, height, options).map;
 }

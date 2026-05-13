@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import type { InitMapEvent } from "@civ/protocol";
+import { buildInitMapEvent } from "@civ/protocol";
 import type { GeneratedWorldSnapshot } from "@civ/logic";
 import { useEngine } from "./EngineProvider";
 
@@ -35,16 +35,16 @@ export default function LandingEngine({
   // Send INIT_MAP when engine is ready and snapshot is provided
   useEffect(() => {
     if (!connected || !snapshot) return;
-    const msg: InitMapEvent = {
-      type: "INIT_MAP",
-      width: snapshot.width,
-      height: snapshot.height,
-      mapData: snapshot.map,
-      units: [],
-      worldgen: snapshot.worldgen,
-      wrappedWorld: { curvatureEnabled: false },
-    };
-    sendToEngine(msg);
+    sendToEngine(
+      buildInitMapEvent({
+        width: snapshot.width,
+        height: snapshot.height,
+        mapData: snapshot.map,
+        units: [],
+        worldgen: snapshot.worldgen,
+        wrappedWorld: { curvatureEnabled: false },
+      }),
+    );
   }, [connected, snapshot, sendToEngine]);
 
   // Forward arrow keys to the engine
