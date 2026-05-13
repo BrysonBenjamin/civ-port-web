@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
 
-function buildUrl(url: string): string {
-  return `${url}${url.includes("?") ? "&" : "?"}env=production`;
+function buildUrl(url: string, attempt: number): string {
+  return `${url}${url.includes("?") ? "&" : "?"}env=production&attempt=${attempt}`;
 }
 
 export function getEngineOrigin(url: string): string {
@@ -26,6 +26,10 @@ interface EngineContextValue {
 
 const EngineContext = createContext<EngineContextValue | null>(null);
 
+function getEngineTargetOrigin(): string {
+  return process.env.NODE_ENV === "production" ? getEngineOrigin(ENGINE_URL) : "*";
+}
+
 export function useEngine(): EngineContextValue {
   const ctx = useContext(EngineContext);
   if (!ctx) throw new Error("useEngine must be used inside <EngineProvider>");
@@ -35,9 +39,12 @@ export function useEngine(): EngineContextValue {
 export function EngineProvider({ children }: { children: React.ReactNode }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [connected, setConnected] = useState(false);
+  const [frameLoaded, setFrameLoaded] = useState(false);
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
+  const [frameAttempt, setFrameAttempt] = useState(0);
+  const [engineOffline, setEngineOffline] = useState(false);
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
 
@@ -47,12 +54,15 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
 
   const sendToEngine = useCallback((msg: object) => {
     const m = msg as Record<string, unknown>;
-    if (m["type"] === "INIT_MAP") {
+    if (m["type"] === "INIT_MAP" || m["type"] === "WORLDGEN_PREVIEW") {
       const seed = (m["worldgen"] as Record<string, unknown> | undefined)?.["seed"];
       if (typeof seed === "number") setLastSentSeed(seed);
     }
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[EngineProvider] sendToEngine", m["type"], connected);
+    }
     if (connected && iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(msg, getEngineOrigin(ENGINE_URL));
+      iframeRef.current.contentWindow.postMessage(msg, getEngineTargetOrigin());
     } else {
       pendingRef.current.push(msg);
     }
@@ -60,7 +70,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!connected || !iframeRef.current?.contentWindow) return;
-    const origin = getEngineOrigin(ENGINE_URL);
+    const origin = getEngineTargetOrigin();
     for (const msg of pendingRef.current) {
       iframeRef.current.contentWindow.postMessage(msg, origin);
     }
@@ -73,12 +83,39 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (connected || !frameLoaded) return;
+
+    const retryTimer = window.setTimeout(() => {
+      if (process.env.NODE_ENV !== "production") {
+        console.warn("[EngineProvider] engine did not signal ready; retrying iframe load");
+      }
+      setEngineOffline(true);
+      setConnected(false);
+      setFrameLoaded(false);
+      setFrameAttempt((value) => value + 1);
+    }, 1600);
+
+    return () => window.clearTimeout(retryTimer);
+  }, [connected, frameLoaded]);
+
+  useEffect(() => {
     function handleMessage(event: MessageEvent) {
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.data && typeof event.data === "object" && (event.data as { type?: unknown }).type === "ENGINE_READY") {
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[EngineProvider] ENGINE_READY");
+        }
+        setEngineOffline(false);
+        setConnected(true);
+        setLastSentSeed(null);
+        return;
+      }
       for (const handler of handlersRef.current) handler(event.data);
     }
     window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
   }, []);
 
   return (
@@ -107,12 +144,20 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
       ) : (
         <iframe
           ref={iframeRef}
-          src={buildUrl(ENGINE_URL)}
+          src={buildUrl(ENGINE_URL, frameAttempt)}
           className={`fixed inset-0 w-screen h-screen border-0 z-0 ${iframeClass}`}
-          onLoad={() => setConnected(true)}
+          onLoad={() => {
+            setFrameLoaded(true);
+            setConnected(false);
+          }}
           title="Game Engine"
         />
       )}
+      {engineOffline ? (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-40 rounded-2xl border border-amber-400/20 bg-slate-950/88 px-4 py-3 text-[11px] uppercase tracking-[0.2em] text-amber-200 shadow-xl shadow-slate-950/50 backdrop-blur-md">
+          Waiting for engine on 127.0.0.1:5173
+        </div>
+      ) : null}
       {children}
     </EngineContext.Provider>
   );

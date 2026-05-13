@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getEdgesFromVertex, getHexVertices, getOwnedEdgeVertices } from "@civ/math";
-import { createHexEdges, isWaterTerrain, type BaseTerrainType } from "@civ/types";
-import { generateWorldSnapshot } from "../src/state/initial";
+import { createHexEdges, isWaterTerrain, type BaseTerrainType, type Tile } from "@civ/types";
+import { generateWorldSnapshot } from "../src/worldgen";
 
 const OWNED_EDGE_OFFSETS = {
   NE: { q: 1, r: -1 },
@@ -17,6 +17,17 @@ function buildRiverSignature(snapshot: ReturnType<typeof generateWorldSnapshot>)
       return `${tile.hex_id}:${tile.baseTerrain}:${tile.feature}:${edges.NE}:${edges.E}:${edges.SE}`;
     })
     .join("|");
+}
+
+function getAverage(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
+}
+
+function countTiles(
+  snapshot: ReturnType<typeof generateWorldSnapshot>,
+  predicate: (tile: Tile) => boolean,
+): number {
+  return Object.values(snapshot.map).filter(predicate).length;
 }
 
 function getTouchingTerrainTypes(
@@ -183,6 +194,25 @@ describe("vertex-based river generation", () => {
     expect(dense.summary.terrainCounts).toEqual(sparse.summary.terrainCounts);
   });
 
+  it("keeps accepted river paths above the minimum length gate", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 99, riverDensity: 1.4 }),
+    ];
+
+    for (const snapshot of snapshots) {
+      expect(snapshot.riverPaths.length).toBe(snapshot.summary.riverSources);
+      expect(snapshot.riverPaths.length).toBeGreaterThan(0);
+      expect(Math.min(...snapshot.riverPaths.map((path) => path.edgeCount))).toBeGreaterThanOrEqual(4);
+      expect(snapshot.riverPaths.every((path) => (
+        path.segments.length === path.edgeCount
+        && path.segments[0]?.stepIndex === 0
+        && path.segments[path.segments.length - 1]?.stepIndex === path.edgeCount - 1
+      ))).toBe(true);
+    }
+  });
+
   it("suppresses isolated micro-river components", () => {
     const snapshots = [
       generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
@@ -218,6 +248,7 @@ describe("vertex-based river generation", () => {
     const snapshot = generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 });
 
     expect(snapshot.summary.riverSources).toBeGreaterThan(0);
+    expect(snapshot.riverPaths.length).toBe(snapshot.summary.riverSources);
     expect(
       snapshot.summary.riverWaterTerminations
       + snapshot.summary.riverConfluenceTerminations
@@ -232,6 +263,48 @@ describe("vertex-based river generation", () => {
     expect(sourceTiles.length).toBe(snapshot.summary.riverSources);
     expect(terminationTiles.length).toBeGreaterThan(0);
     expect(sourceTiles.every((tile) => (tile.riverPathLength ?? 0) > 0)).toBe(true);
+    expect(sourceTiles.every((tile) => tile.riverFlowProgress === 0)).toBe(true);
+    expect(terminationTiles.every((tile) => tile.riverFlowProgress === 1)).toBe(true);
+  });
+
+  it("biases source selection toward wetter uplands", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 99, riverDensity: 1.4 }),
+    ];
+
+    const deltas = snapshots.map((snapshot) => {
+      const sourceTiles = Object.values(snapshot.debug).filter((tile) => tile.riverSourceScore !== null);
+      const uplandTiles = Object.values(snapshot.debug).filter((tile) => (
+        !isWaterTerrain(tile.baseTerrain)
+        && (tile.mountainSignal > 0.58 || tile.tectonicPressure > 0.45 || tile.heightValue > 0.56)
+      ));
+
+      expect(sourceTiles.length).toBeGreaterThan(0);
+      expect(sourceTiles.every((tile) => tile.riverFlowProgress === 0)).toBe(true);
+      expect(uplandTiles.length).toBeGreaterThan(0);
+
+      return getAverage(sourceTiles.map((tile) => tile.moisture)) - getAverage(uplandTiles.map((tile) => tile.moisture));
+    });
+
+    expect(deltas.every((delta) => delta > -0.12)).toBe(true);
+  });
+
+  it("produces non-degenerate mountain and hill variety across map types", () => {
+    const snapshots = [
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "pangaea", seed: 99, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.2 }),
+      generateWorldSnapshot(24, 24, { mapType: "continents", seed: 99, riverDensity: 1.2 }),
+    ];
+
+    const uplandCounts = snapshots.map((snapshot) => (
+      countTiles(snapshot, (tile) => tile.feature === "mountains" || tile.feature === "hills")
+    ));
+
+    expect(uplandCounts.every((count) => count > 0)).toBe(true);
+    expect(new Set(uplandCounts).size).toBeGreaterThan(1);
   });
 
   it("terminates river networks into water, lakes, or map outlets", () => {
@@ -250,10 +323,7 @@ describe("vertex-based river generation", () => {
       for (const tile of Object.values(snapshot.map)) {
         const edges = tile.edges ?? createHexEdges();
 
-        for (const [edge, offset] of Object.entries(OWNED_EDGE_OFFSETS) as Array<[
-          keyof typeof OWNED_EDGE_OFFSETS,
-          { readonly q: number; readonly r: number },
-        ]>) {
+        for (const edge of Object.keys(OWNED_EDGE_OFFSETS) as Array<keyof typeof OWNED_EDGE_OFFSETS>) {
           if (edges[edge] !== "river") continue;
 
           for (const vertex of getOwnedEdgeVertices(tile.coord, edge)) {
@@ -297,15 +367,18 @@ describe("vertex-based river generation", () => {
       generateWorldSnapshot(24, 24, { mapType: "continents", seed: 42, riverDensity: 1.5 }),
     ];
     const floodplains = snapshots.flatMap((snapshot) => (
-      Object.values(snapshot.map).filter((tile) => tile.feature === "floodplains")
+      Object.values(snapshot.map)
+        .filter((tile) => tile.feature === "floodplains")
+        .map((tile) => ({ tile, debug: snapshot.debug[tile.hex_id] }))
     ));
 
     expect(floodplains.length).toBeGreaterThan(0);
 
-    for (const tile of floodplains) {
+    for (const { tile, debug } of floodplains) {
       expect(["desert", "plains", "grassland"]).toContain(tile.baseTerrain);
       expect(tile.elevation ?? 1).toBeLessThanOrEqual(0.45);
       expect(Object.values(tile.edges ?? createHexEdges())).toContain("river");
+      expect(debug?.riverFlowProgress ?? 0).toBeGreaterThanOrEqual(0.18);
     }
   });
 });

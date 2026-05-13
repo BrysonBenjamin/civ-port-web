@@ -1,9 +1,30 @@
-import type { HexCoordinate, Tile, Unit, WorldgenSettings } from "@civ/types";
+import type {
+  HexCoordinate,
+  Tile,
+  Unit,
+  WorldgenOverlayLayerId,
+  WorldgenSettings,
+  WorldgenStageName,
+} from "@civ/types";
 
 export type EngineTileSnapshot = Tile & {
   readonly visibility?: number;
   readonly elevation?: number;
 };
+
+export type WorldgenPreviewKind = "worldgen" | "stage";
+
+export interface WorldgenScenePayload {
+  readonly width: number;
+  readonly height: number;
+  readonly mapData: Record<string, EngineTileSnapshot>;
+  readonly units: Unit[];
+  readonly worldgen?: Required<WorldgenSettings>;
+  readonly wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
+  readonly edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
+  /** Per-tile RGBA overlay packed as Float32Array (4 floats/tile, same row-major order as the map buffer). Alpha 0 = no overlay. */
+  readonly overlayColors?: Float32Array;
+}
 
 // Engine → Portal boundary
 export type HexClickedEvent = {
@@ -21,18 +42,20 @@ export type HexUnhoveredEvent = {
   type: "HEX_UNHOVERED";
 };
 
+export type EngineReadyEvent = {
+  type: "ENGINE_READY";
+};
+
 // Portal → Engine boundary
-export type InitMapEvent = {
+export type InitMapEvent = WorldgenScenePayload & {
   type: "INIT_MAP";
-  width: number;
-  height: number;
-  mapData: Record<string, EngineTileSnapshot>;
-  units: Unit[];
-  worldgen?: Required<WorldgenSettings>;
-  wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
-  edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
-  /** Per-tile RGBA overlay packed as Float32Array (4 floats/tile, same row-major order as the map buffer). Alpha 0 = no overlay. */
-  overlayColors?: Float32Array;
+};
+
+export type WorldgenPreviewEvent = WorldgenScenePayload & {
+  type: "WORLDGEN_PREVIEW";
+  previewKind: WorldgenPreviewKind;
+  overlayLayerId?: WorldgenOverlayLayerId;
+  stage?: WorldgenStageName;
 };
 
 export type InputClickEvent = {
@@ -60,6 +83,7 @@ export type FocusUnitEvent = {
 
 export type PortalToEngineMessage =
   | InitMapEvent
+  | WorldgenPreviewEvent
   | InputClickEvent
   | InputKeyEvent
   | UnitMoveEvent
@@ -68,8 +92,33 @@ export type PortalToEngineMessage =
 export type EngineToPortalMessage =
   | HexClickedEvent
   | HexHoveredEvent
-  | HexUnhoveredEvent;
+  | HexUnhoveredEvent
+  | EngineReadyEvent;
 
 export type IpcMessage =
   | PortalToEngineMessage
   | EngineToPortalMessage;
+
+export function buildInitMapEvent(sceneData: WorldgenScenePayload): InitMapEvent {
+  return {
+    type: "INIT_MAP",
+    ...sceneData,
+  };
+}
+
+export function buildWorldgenPreviewEvent(
+  sceneData: WorldgenScenePayload,
+  preview: {
+    previewKind?: WorldgenPreviewKind;
+    overlayLayerId?: WorldgenOverlayLayerId;
+    stage?: WorldgenStageName;
+  } = {},
+): WorldgenPreviewEvent {
+  return {
+    type: "WORLDGEN_PREVIEW",
+    ...sceneData,
+    previewKind: preview.previewKind ?? "worldgen",
+    ...(preview.overlayLayerId ? { overlayLayerId: preview.overlayLayerId } : {}),
+    ...(preview.stage ? { stage: preview.stage } : {}),
+  };
+}

@@ -13,7 +13,7 @@ import {
   TILE_BUFFER_STRIDE,
 } from "@civ/math";
 import { createHexEdges, isWaterTerrain, type Tile } from "@civ/types";
-import { generateHexMap, generateWorldSnapshot } from "../src/state/initial";
+import { generateHexMap, generateWorldSnapshot } from "../src/worldgen";
 import { validateImprovementPlacement } from "../src/utils/improvementValidation";
 import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/terrainValidation";
 import { computeWorldBounds, computeWorldBoundsFromMapData } from "../../../apps/engine/src/constants";
