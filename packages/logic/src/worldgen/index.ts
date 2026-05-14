@@ -8,4 +8,5 @@ export * from "./hydrology";
 export * from "./authored";
 export * from "./recipe";
 export * from "./overlay";
+export * from "./blend";
 export { generateHexMap, generateWorldSnapshot, generateWorldSynthesis } from "../state/initial";
