@@ -45,22 +45,32 @@ export interface RiverGenerationResult {
 const MIN_RIVER_SOURCE_SPACING: Record<MapGenerationType, number> = {
   pangaea: 3,
   continents: 3,
+  archipelago: 2,
+  "small-continents": 3,
 };
 const MIN_RIVER_SOURCE_INLAND_DISTANCE: Record<MapGenerationType, number> = {
   pangaea: 4,
   continents: 3,
+  archipelago: 2,
+  "small-continents": 3,
 };
 const MIN_RIVER_SOURCE_RAINFALL_SCORE: Record<MapGenerationType, number> = {
   pangaea: 0.66,
   continents: 0.62,
+  archipelago: 0.62,
+  "small-continents": 0.62,
 };
 const MIN_RIVER_EDGE_COUNT: Record<MapGenerationType, number> = {
   pangaea: 5,
   continents: 4,
+  archipelago: 2,
+  "small-continents": 3,
 };
 const MIN_LAKE_INLAND_DISTANCE: Record<MapGenerationType, number> = {
   pangaea: 4,
   continents: 3,
+  archipelago: 2,
+  "small-continents": 3,
 };
 
 function getRowQOffset(row: number): number {
