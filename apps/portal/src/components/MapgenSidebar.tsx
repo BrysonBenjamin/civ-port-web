@@ -2,8 +2,8 @@
 
 import { useDeferredValue, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import type { GeneratedWorldSnapshot, MapGenerationType, WorldgenSettings, WorldgenStageName } from "@civ/logic";
-import { generateWorldSnapshot, WORLDGEN_PRESET_DEFINITIONS } from "@civ/logic";
-import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, type WorldgenOverlayLayerId } from "@civ/types";
+import { generateWorldSnapshot, resolveWorldgenSettings, WORLDGEN_PRESET_DEFINITIONS } from "@civ/logic";
+import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, type WorldgenBlendMode, type WorldgenOverlayLayerId } from "@civ/types";
 import { buildWorldgenComparisonData } from "@/lib/worldgenComparison";
 import {
   buildWorldgenSearchParams,
@@ -42,6 +42,18 @@ const MAP_SIZE_MAX = WORLDGEN_PLAY_MAX_HEIGHT;
 const MAP_SIZE_STEP = 4;
 
 const LAYER_OPTIONS = WORLDGEN_OVERLAY_LAYERS;
+
+const MAP_TYPE_OPTIONS: readonly { value: MapGenerationType; label: string }[] = [
+  { value: "pangaea", label: "Pangaea" },
+  { value: "continents", label: "Continents" },
+];
+
+const LANDMASS_BLEND_OPTIONS: readonly { value: WorldgenBlendMode; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "west-east", label: "West to East" },
+  { value: "north-south", label: "North to South" },
+  { value: "quadrants", label: "Quadrants" },
+];
 
 const TERRAIN_LABELS: Record<string, string> = {
   plains: "Plains",
@@ -109,6 +121,63 @@ interface StudioSectionProps {
   title: string;
 }
 
+interface AdvancedRangeControlProps {
+  disabled?: boolean;
+  formatValue?: (value: number) => string;
+  label: string;
+  max: number;
+  maxLabel: string;
+  min: number;
+  minLabel: string;
+  onChange: (value: number) => void;
+  step: number;
+  value: number;
+}
+
+function formatOneDecimal(value: number): string {
+  return value.toFixed(1);
+}
+
+function formatTwoDecimals(value: number): string {
+  return value.toFixed(2);
+}
+
+function AdvancedRangeControl({
+  disabled = false,
+  formatValue = formatTwoDecimals,
+  label,
+  max,
+  maxLabel,
+  min,
+  minLabel,
+  onChange,
+  step,
+  value,
+}: AdvancedRangeControlProps) {
+  return (
+    <div className={`grid gap-2 ${disabled ? "opacity-45" : ""}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-xs uppercase tracking-[0.24em] text-slate-400">{label}</span>
+        <span className="text-xs text-slate-300">{formatValue(value)}</span>
+      </div>
+      <input
+        disabled={disabled}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(e.target.valueAsNumber)}
+        className="w-full accent-sky-300 disabled:cursor-not-allowed"
+      />
+      <div className="flex justify-between text-xs text-slate-500">
+        <span>{minLabel}</span>
+        <span>{maxLabel}</span>
+      </div>
+    </div>
+  );
+}
+
 function StudioSection({
   badge,
   children,
@@ -168,10 +237,19 @@ export function MapgenSidebar({
   const resetGame = useGameStore((store) => store.resetGame);
 
   const [draftMapType, setDraftMapType] = useState<MapGenerationType>(worldgen.mapType);
+  const [draftSecondaryMapType, setDraftSecondaryMapType] = useState<MapGenerationType>(worldgen.secondaryMapType);
   const [draftSeed, setDraftSeed] = useState(String(worldgen.seed));
   const [draftRiverDensity, setDraftRiverDensity] = useState(String(worldgen.riverDensity));
   const [draftWrapped, setDraftWrapped] = useState(worldgen.isWrapped);
   const [draftMapSize, setDraftMapSize] = useState(worldgen.mapSize);
+  const [draftLandmassBlendMode, setDraftLandmassBlendMode] = useState<WorldgenBlendMode>(worldgen.landmassBlendMode);
+  const [draftLandmassBlendStrength, setDraftLandmassBlendStrength] = useState(worldgen.landmassBlendStrength);
+  const [draftEquatorThickness, setDraftEquatorThickness] = useState(worldgen.equatorThickness);
+  const [draftRainforestDensity, setDraftRainforestDensity] = useState(worldgen.rainforestDensity);
+  const [draftTectonicPlateDensity, setDraftTectonicPlateDensity] = useState(worldgen.tectonicPlateDensity);
+  const [draftMountainUpliftFalloff, setDraftMountainUpliftFalloff] = useState(worldgen.mountainUpliftFalloff);
+  const [draftInlandLakeDensity, setDraftInlandLakeDensity] = useState(worldgen.inlandLakeDensity);
+  const [draftInlandLakeVariation, setDraftInlandLakeVariation] = useState(worldgen.inlandLakeVariation);
   const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
   const [comparisonEnabled, setComparisonEnabled] = useState(false);
   const [comparisonMapType, setComparisonMapType] = useState<MapGenerationType>(worldgen.mapType);
@@ -192,11 +270,20 @@ export function MapgenSidebar({
 
   useEffect(() => {
     setDraftMapType(worldgen.mapType);
+    setDraftSecondaryMapType(worldgen.secondaryMapType);
     setDraftSeed(String(worldgen.seed));
     setDraftRiverDensity(String(worldgen.riverDensity));
     setDraftWrapped(worldgen.isWrapped);
     setDraftMapSize(worldgen.mapSize);
-  }, [worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
+    setDraftLandmassBlendMode(worldgen.landmassBlendMode);
+    setDraftLandmassBlendStrength(worldgen.landmassBlendStrength);
+    setDraftEquatorThickness(worldgen.equatorThickness);
+    setDraftRainforestDensity(worldgen.rainforestDensity);
+    setDraftTectonicPlateDensity(worldgen.tectonicPlateDensity);
+    setDraftMountainUpliftFalloff(worldgen.mountainUpliftFalloff);
+    setDraftInlandLakeDensity(worldgen.inlandLakeDensity);
+    setDraftInlandLakeVariation(worldgen.inlandLakeVariation);
+  }, [worldgen]);
 
   useEffect(() => {
     setStudioMode(window.localStorage.getItem(WORLDGEN_STUDIO_MODE_STORAGE_KEY) === "expert" ? "expert" : "basic");
@@ -220,13 +307,41 @@ export function MapgenSidebar({
     if (!isSeedValid || !isRiverDensityValid) return null;
 
     return {
+      ...worldgen,
       mapType: draftMapType,
+      secondaryMapType: draftSecondaryMapType,
       seed: parsedSeed,
       riverDensity: parsedRiverDensity,
       isWrapped: draftWrapped,
       mapSize: draftMapSize,
+      landmassBlendMode: draftLandmassBlendMode,
+      landmassBlendStrength: draftLandmassBlendMode === "none" ? 0 : draftLandmassBlendStrength,
+      equatorThickness: draftEquatorThickness,
+      rainforestDensity: draftRainforestDensity,
+      tectonicPlateDensity: draftTectonicPlateDensity,
+      mountainUpliftFalloff: draftMountainUpliftFalloff,
+      inlandLakeDensity: draftInlandLakeDensity,
+      inlandLakeVariation: draftInlandLakeVariation,
     };
-  }, [draftMapSize, draftMapType, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed]);
+  }, [
+    draftEquatorThickness,
+    draftInlandLakeDensity,
+    draftInlandLakeVariation,
+    draftLandmassBlendMode,
+    draftLandmassBlendStrength,
+    draftMapSize,
+    draftMapType,
+    draftMountainUpliftFalloff,
+    draftRainforestDensity,
+    draftSecondaryMapType,
+    draftTectonicPlateDensity,
+    draftWrapped,
+    isRiverDensityValid,
+    isSeedValid,
+    parsedRiverDensity,
+    parsedSeed,
+    worldgen,
+  ]);
   const currentViewport = useMemo(
     () => deriveWorldgenViewportDimensions(worldgen.mapSize),
     [worldgen.mapSize],
@@ -242,6 +357,15 @@ export function MapgenSidebar({
     || nextWorldgen.riverDensity !== worldgen.riverDensity
     || nextWorldgen.isWrapped !== worldgen.isWrapped
     || nextWorldgen.mapSize !== worldgen.mapSize
+    || nextWorldgen.secondaryMapType !== worldgen.secondaryMapType
+    || nextWorldgen.landmassBlendMode !== worldgen.landmassBlendMode
+    || nextWorldgen.landmassBlendStrength !== worldgen.landmassBlendStrength
+    || nextWorldgen.equatorThickness !== worldgen.equatorThickness
+    || nextWorldgen.rainforestDensity !== worldgen.rainforestDensity
+    || nextWorldgen.tectonicPlateDensity !== worldgen.tectonicPlateDensity
+    || nextWorldgen.mountainUpliftFalloff !== worldgen.mountainUpliftFalloff
+    || nextWorldgen.inlandLakeDensity !== worldgen.inlandLakeDensity
+    || nextWorldgen.inlandLakeVariation !== worldgen.inlandLakeVariation
   );
   const currentPresetId = useMemo(() => findMatchingWorldgenPreset(worldgen), [worldgen]);
   const currentRecipeText = useMemo(
@@ -297,12 +421,11 @@ export function MapgenSidebar({
     if (!preset) return;
 
     const baseWorldgen = nextWorldgen ?? worldgen;
-    const nextPresetWorldgen: Required<WorldgenSettings> = {
-      ...baseWorldgen,
+    const nextPresetWorldgen = resolveWorldgenSettings({
       ...preset.worldgen,
       seed: baseWorldgen.seed,
       mapSize: baseWorldgen.mapSize,
-    };
+    });
 
     applyWorldgen(
       nextPresetWorldgen,
@@ -416,6 +539,7 @@ export function MapgenSidebar({
     if (!comparisonEnabled || !isComparisonSeedValid || !isComparisonRiverDensityValid) return null;
 
     return {
+      ...worldgen,
       mapType: comparisonMapType,
       seed: parsedComparisonSeed,
       riverDensity: parsedComparisonRiverDensity,
@@ -645,8 +769,9 @@ export function MapgenSidebar({
               onChange={(e) => setDraftMapType(e.target.value as MapGenerationType)}
               className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
             >
-              <option value="pangaea">Pangaea</option>
-              <option value="continents">Continents</option>
+              {MAP_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
             </select>
           </label>
 
@@ -710,6 +835,137 @@ export function MapgenSidebar({
               <span>Dense</span>
             </div>
           </div>
+
+          {studioMode === "expert" ? (
+            <div className="grid gap-4 border-t border-white/8 pt-4">
+              <div className="grid gap-2">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Landmass Composer</p>
+                <p className="text-xs text-slate-500">
+                  Blend a secondary generator into the active map for quadrant and regional hybrid worlds.
+                </p>
+              </div>
+
+              <label className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Secondary Map Type</span>
+                <select
+                  value={draftSecondaryMapType}
+                  onChange={(e) => setDraftSecondaryMapType(e.target.value as MapGenerationType)}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+                >
+                  {MAP_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="grid gap-2">
+                <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Blend Pattern</span>
+                <select
+                  value={draftLandmassBlendMode}
+                  onChange={(e) => {
+                    const mode = e.target.value as WorldgenBlendMode;
+                    setDraftLandmassBlendMode(mode);
+                    if (mode === "none") {
+                      setDraftLandmassBlendStrength(0);
+                    } else if (draftLandmassBlendStrength === 0) {
+                      setDraftLandmassBlendStrength(0.5);
+                    }
+                  }}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+                >
+                  {LANDMASS_BLEND_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <AdvancedRangeControl
+                disabled={draftLandmassBlendMode === "none"}
+                label="Blend Strength"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draftLandmassBlendMode === "none" ? 0 : draftLandmassBlendStrength}
+                onChange={setDraftLandmassBlendStrength}
+                minLabel="Primary"
+                maxLabel="Hybrid"
+              />
+
+              <div className="grid gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Climate & Features</p>
+                <AdvancedRangeControl
+                  label="Equator Thickness"
+                  min={0.55}
+                  max={2.2}
+                  step={0.05}
+                  value={draftEquatorThickness}
+                  onChange={setDraftEquatorThickness}
+                  minLabel="Tight tropics"
+                  maxLabel="Wide tropics"
+                />
+                <AdvancedRangeControl
+                  label="Rainforest Density"
+                  min={0.35}
+                  max={1.85}
+                  step={0.05}
+                  value={draftRainforestDensity}
+                  onChange={setDraftRainforestDensity}
+                  minLabel="Sparse"
+                  maxLabel="Lush"
+                />
+              </div>
+
+              <div className="grid gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Tectonics & Mountains</p>
+                <AdvancedRangeControl
+                  label="Plate Density"
+                  min={0.45}
+                  max={2.5}
+                  step={0.05}
+                  value={draftTectonicPlateDensity}
+                  onChange={setDraftTectonicPlateDensity}
+                  minLabel="Fewer plates"
+                  maxLabel="More plates"
+                />
+                <AdvancedRangeControl
+                  label="Mountain Falloff"
+                  min={0.8}
+                  max={3.5}
+                  step={0.05}
+                  value={draftMountainUpliftFalloff}
+                  onChange={setDraftMountainUpliftFalloff}
+                  minLabel="Broad ranges"
+                  maxLabel="Sharp spines"
+                />
+              </div>
+
+              <div className="grid gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Inland Lakes</p>
+                <AdvancedRangeControl
+                  formatValue={formatOneDecimal}
+                  label="Lake Density"
+                  min={0.3}
+                  max={2.2}
+                  step={0.1}
+                  value={draftInlandLakeDensity}
+                  onChange={setDraftInlandLakeDensity}
+                  minLabel="Rare"
+                  maxLabel="Common"
+                />
+                <AdvancedRangeControl
+                  formatValue={formatOneDecimal}
+                  label="Lake Variation"
+                  min={0}
+                  max={1.8}
+                  step={0.1}
+                  value={draftInlandLakeVariation}
+                  onChange={setDraftInlandLakeVariation}
+                  minLabel="Compact"
+                  maxLabel="Basin chains"
+                />
+              </div>
+            </div>
+          ) : null}
 
           <label className="grid gap-2">
             <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Layer</span>

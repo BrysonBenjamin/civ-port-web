@@ -45,7 +45,23 @@ export class WorldgenRecipeValidationError extends Error {
 const WORLDGEN_MAP_TYPES: readonly MapGenerationType[] = ["pangaea", "continents"];
 const WORLDGEN_RECIPE_TOP_LEVEL_KEYS = ["version", "name", "presetId", "worldgen", "passes"] as const;
 const WORLDGEN_RECIPE_PASS_KEYS = ["id", "options"] as const;
-const WORLDGEN_WORLDGEN_KEYS = ["mapType", "seed", "isWrapped", "riverDensity", "mapSize"] as const;
+const WORLDGEN_BLEND_MODES = ["none", "west-east", "north-south", "quadrants"] as const;
+const WORLDGEN_WORLDGEN_KEYS = [
+  "mapType",
+  "secondaryMapType",
+  "seed",
+  "isWrapped",
+  "riverDensity",
+  "mapSize",
+  "landmassBlendMode",
+  "landmassBlendStrength",
+  "equatorThickness",
+  "rainforestDensity",
+  "tectonicPlateDensity",
+  "mountainUpliftFalloff",
+  "inlandLakeDensity",
+  "inlandLakeVariation",
+] as const;
 export const WORLDGEN_PRESET_DEFINITIONS: readonly WorldgenRecipePresetDefinition[] = [
   {
     id: "balanced-pangaea",
@@ -109,10 +125,19 @@ interface WorldgenRecipePassInput {
 
 interface WorldgenSettingsDraft {
   mapType?: MapGenerationType;
+  secondaryMapType?: MapGenerationType;
   seed?: number;
   isWrapped?: boolean;
   riverDensity?: number;
   mapSize?: number;
+  landmassBlendMode?: WorldgenSettings["landmassBlendMode"];
+  landmassBlendStrength?: number;
+  equatorThickness?: number;
+  rainforestDensity?: number;
+  tectonicPlateDensity?: number;
+  mountainUpliftFalloff?: number;
+  inlandLakeDensity?: number;
+  inlandLakeVariation?: number;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -222,6 +247,15 @@ function normalizeWorldgenSettingsInput(
     }
   }
 
+  if ("secondaryMapType" in input) {
+    const value = input.secondaryMapType;
+    if (typeof value !== "string" || !WORLDGEN_MAP_TYPES.includes(value as MapGenerationType)) {
+      pushIssue(issues, [...path, "secondaryMapType"], "invalid_value", "secondaryMapType must be \"pangaea\" or \"continents\".");
+    } else {
+      result.secondaryMapType = value as MapGenerationType;
+    }
+  }
+
   if ("seed" in input) {
     const value = input.seed;
     if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -255,6 +289,78 @@ function normalizeWorldgenSettingsInput(
       pushIssue(issues, [...path, "mapSize"], "invalid_value", "mapSize must be a finite number.");
     } else {
       result.mapSize = Math.max(1, Math.floor(value));
+    }
+  }
+
+  if ("landmassBlendMode" in input) {
+    const value = input.landmassBlendMode;
+    if (typeof value !== "string" || !WORLDGEN_BLEND_MODES.includes(value as (typeof WORLDGEN_BLEND_MODES)[number])) {
+      pushIssue(issues, [...path, "landmassBlendMode"], "invalid_value", "landmassBlendMode must be \"none\", \"west-east\", \"north-south\", or \"quadrants\".");
+    } else {
+      result.landmassBlendMode = value as WorldgenSettings["landmassBlendMode"];
+    }
+  }
+
+  if ("landmassBlendStrength" in input) {
+    const value = input.landmassBlendStrength;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "landmassBlendStrength"], "invalid_value", "landmassBlendStrength must be a finite number.");
+    } else {
+      result.landmassBlendStrength = Math.max(0, Math.min(1, value));
+    }
+  }
+
+  if ("equatorThickness" in input) {
+    const value = input.equatorThickness;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "equatorThickness"], "invalid_value", "equatorThickness must be a finite number.");
+    } else {
+      result.equatorThickness = Math.max(0.55, Math.min(2.2, value));
+    }
+  }
+
+  if ("rainforestDensity" in input) {
+    const value = input.rainforestDensity;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "rainforestDensity"], "invalid_value", "rainforestDensity must be a finite number.");
+    } else {
+      result.rainforestDensity = Math.max(0.35, Math.min(1.85, value));
+    }
+  }
+
+  if ("tectonicPlateDensity" in input) {
+    const value = input.tectonicPlateDensity;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "tectonicPlateDensity"], "invalid_value", "tectonicPlateDensity must be a finite number.");
+    } else {
+      result.tectonicPlateDensity = Math.max(0.45, Math.min(2.5, value));
+    }
+  }
+
+  if ("mountainUpliftFalloff" in input) {
+    const value = input.mountainUpliftFalloff;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "mountainUpliftFalloff"], "invalid_value", "mountainUpliftFalloff must be a finite number.");
+    } else {
+      result.mountainUpliftFalloff = Math.max(0.8, Math.min(3.5, value));
+    }
+  }
+
+  if ("inlandLakeDensity" in input) {
+    const value = input.inlandLakeDensity;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "inlandLakeDensity"], "invalid_value", "inlandLakeDensity must be a finite number.");
+    } else {
+      result.inlandLakeDensity = Math.max(0.3, Math.min(2.2, value));
+    }
+  }
+
+  if ("inlandLakeVariation" in input) {
+    const value = input.inlandLakeVariation;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "inlandLakeVariation"], "invalid_value", "inlandLakeVariation must be a finite number.");
+    } else {
+      result.inlandLakeVariation = Math.max(0, Math.min(1.8, value));
     }
   }
 

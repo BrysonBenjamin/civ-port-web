@@ -1,4 +1,5 @@
 import {
+  resolveWorldgenSettings,
   WORLDGEN_PRESET_DEFINITIONS,
   normalizeWorldgenRecipe,
 } from "@civ/logic";
@@ -59,17 +60,35 @@ function uniqueStages(stages: readonly WorldgenStageName[]): readonly WorldgenSt
   return Array.from(new Set(stages));
 }
 
+function nearlyEqual(left: number, right: number): boolean {
+  return Math.abs(left - right) < 0.001;
+}
+
 export function findMatchingWorldgenPreset(
   worldgen: Required<WorldgenSettings>,
 ): WorldgenRecipePresetId | null {
   for (const preset of WORLDGEN_PRESET_DEFINITIONS) {
-    const presetWorldgen = preset.worldgen;
-    const hasMatchingMapType = presetWorldgen.mapType === worldgen.mapType;
-    const hasMatchingWrap = (presetWorldgen.isWrapped ?? worldgen.isWrapped) === worldgen.isWrapped;
-    const presetRiverDensity = presetWorldgen.riverDensity ?? worldgen.riverDensity;
-    const hasMatchingRiverDensity = Math.abs(presetRiverDensity - worldgen.riverDensity) < 0.001;
+    const presetWorldgen = resolveWorldgenSettings(preset.worldgen);
+    const hasActiveBlend = worldgen.landmassBlendMode !== "none" || worldgen.landmassBlendStrength > 0;
+    const hasMatchingComposer = !hasActiveBlend || (
+      presetWorldgen.landmassBlendMode === worldgen.landmassBlendMode
+      && nearlyEqual(presetWorldgen.landmassBlendStrength, worldgen.landmassBlendStrength)
+      && presetWorldgen.secondaryMapType === worldgen.secondaryMapType
+    );
 
-    if (hasMatchingMapType && hasMatchingWrap && hasMatchingRiverDensity) {
+    const hasMatchingCore = (
+      presetWorldgen.mapType === worldgen.mapType
+      && presetWorldgen.isWrapped === worldgen.isWrapped
+      && nearlyEqual(presetWorldgen.riverDensity, worldgen.riverDensity)
+      && nearlyEqual(presetWorldgen.equatorThickness, worldgen.equatorThickness)
+      && nearlyEqual(presetWorldgen.rainforestDensity, worldgen.rainforestDensity)
+      && nearlyEqual(presetWorldgen.tectonicPlateDensity, worldgen.tectonicPlateDensity)
+      && nearlyEqual(presetWorldgen.mountainUpliftFalloff, worldgen.mountainUpliftFalloff)
+      && nearlyEqual(presetWorldgen.inlandLakeDensity, worldgen.inlandLakeDensity)
+      && nearlyEqual(presetWorldgen.inlandLakeVariation, worldgen.inlandLakeVariation)
+    );
+
+    if (hasMatchingCore && hasMatchingComposer) {
       return preset.id;
     }
   }

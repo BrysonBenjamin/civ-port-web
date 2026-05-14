@@ -9,7 +9,11 @@ import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
 import { runWorldgenPipeline } from "../worldgen/pipeline";
 import { buildWorldgenAnalysis } from "../worldgen/analysis";
-import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "../worldgen/settings";
+import {
+  DEFAULT_WORLDGEN_SETTINGS,
+  resolveWorldgenSettings,
+  shapeLatitudeForClimate,
+} from "../worldgen/settings";
 import {
   cloneWorldgenMap,
   cloneWorldgenTileSamples,
@@ -110,9 +114,10 @@ function resolveMinimumRiverSourceInlandDistance(
   height: number,
   mapType: MapGenerationType,
 ): number {
+  const smallMapBonus = Math.min(width, height) <= 12 ? 1 : 0;
   return Math.min(
     MIN_RIVER_SOURCE_INLAND_DISTANCE[mapType],
-    Math.max(2, Math.floor(Math.min(width, height) / 6)),
+    Math.max(2, Math.floor(Math.min(width, height) / 6) - smallMapBonus),
   );
 }
 
@@ -123,7 +128,7 @@ function resolveMinimumRiverEdgeCount(
 ): number {
   return Math.min(
     MIN_RIVER_EDGE_COUNT[mapType],
-    Math.max(3, Math.floor(Math.min(width, height) / 6)),
+    Math.max(2, Math.floor(Math.min(width, height) / 6)),
   );
 }
 
@@ -132,10 +137,12 @@ function resolveMinimumRiverSourceRainfallScore(
   height: number,
   mapType: MapGenerationType,
 ): number {
+  const smallMapPenalty = Math.min(width, height) <= 12
+    ? 0.08
+    : (Math.min(width, height) <= 18 ? 0.04 : 0);
   return Math.max(
     0.56,
-    MIN_RIVER_SOURCE_RAINFALL_SCORE[mapType]
-      - (Math.min(width, height) <= 18 ? 0.04 : 0),
+    MIN_RIVER_SOURCE_RAINFALL_SCORE[mapType] - smallMapPenalty,
   );
 }
 
@@ -354,30 +361,97 @@ function hasPlacedResourceWithinRadius(
   ));
 }
 
-function buildContinentalPlates(seed: number): Plate[] {
+function buildContinentalPlates(
+  seed: number,
+  width: number,
+  height: number,
+  plateDensity: number,
+): Plate[] {
   const rand = createWorldgenSubstream(seed, "landmass:plates");
-  const plateCount = 3 + Math.floor(rand() * 2);
+  const area = width * height;
+  const plateCount = Math.max(
+    3,
+    Math.min(7, Math.round((area / 360) * plateDensity)),
+  );
   const anchors: Plate[] = [
     { x: -0.58, y: -0.56, radiusX: 0.32, radiusY: 0.52, lift: 0.96 },
     { x: 0.46, y: -0.08, radiusX: 0.3, radiusY: 0.48, lift: 0.92 },
     { x: -0.24, y: 0.14, radiusX: 0.34, radiusY: 0.56, lift: 0.9 },
     { x: 0.42, y: 0.62, radiusX: 0.3, radiusY: 0.5, lift: 0.94 },
   ];
-  const shuffledAnchors = anchors
+  const basePlates = anchors
     .slice()
     .sort(() => rand() - 0.5)
-    .slice(0, plateCount);
+    .slice(0, Math.min(anchors.length, plateCount))
+    .map((anchor) => ({
+      x: anchor.x + ((rand() - 0.5) * 0.16),
+      y: anchor.y + ((rand() - 0.5) * 0.18),
+      radiusX: anchor.radiusX + ((rand() - 0.5) * 0.06),
+      radiusY: anchor.radiusY + ((rand() - 0.5) * 0.08),
+      lift: anchor.lift + ((rand() - 0.5) * 0.08),
+    }));
 
-  return shuffledAnchors.map((anchor) => ({
-    x: anchor.x + ((rand() - 0.5) * 0.16),
-    y: anchor.y + ((rand() - 0.5) * 0.18),
-    radiusX: anchor.radiusX + ((rand() - 0.5) * 0.06),
-    radiusY: anchor.radiusY + ((rand() - 0.5) * 0.08),
-    lift: anchor.lift + ((rand() - 0.5) * 0.08),
-  }));
+  while (basePlates.length < plateCount) {
+    const edgeBias = rand();
+    basePlates.push({
+      x: edgeBias < 0.5 ? -0.62 + (rand() * 1.24) : -0.24 + ((rand() - 0.5) * 0.88),
+      y: -0.7 + (rand() * 1.4),
+      radiusX: 0.2 + (rand() * 0.08),
+      radiusY: 0.34 + (rand() * 0.14),
+      lift: 0.78 + (rand() * 0.12),
+    });
+  }
+
+  return basePlates;
 }
 
-function samplePlateField(x: number, y: number, plates: readonly Plate[]) {
+function smoothstep(min: number, max: number, value: number): number {
+  if (min === max) {
+    return value < min ? 0 : 1;
+  }
+
+  const t = clampUnit((value - min) / (max - min));
+  return t * t * (3 - (2 * t));
+}
+
+function resolveLandmassBlendWeight(
+  column: number,
+  row: number,
+  width: number,
+  height: number,
+  options: Required<WorldgenSettings>,
+): number {
+  if (
+    options.landmassBlendMode === "none"
+    || options.landmassBlendStrength <= 0
+    || options.secondaryMapType === options.mapType
+  ) {
+    return 0;
+  }
+
+  const x = width <= 1 ? 0.5 : column / Math.max(width - 1, 1);
+  const y = height <= 1 ? 0.5 : row / Math.max(height - 1, 1);
+
+  if (options.landmassBlendMode === "west-east") {
+    return smoothstep(0.18, 0.82, x) * options.landmassBlendStrength;
+  }
+
+  if (options.landmassBlendMode === "north-south") {
+    return smoothstep(0.18, 0.82, y) * options.landmassBlendStrength;
+  }
+
+  const horizontal = smoothstep(0.22, 0.78, x);
+  const vertical = smoothstep(0.22, 0.78, y);
+  const quadrantMix = (horizontal * (1 - vertical)) + ((1 - horizontal) * vertical);
+  return quadrantMix * options.landmassBlendStrength;
+}
+
+function samplePlateField(
+  x: number,
+  y: number,
+  plates: readonly Plate[],
+  upliftFalloff: number,
+) {
   let nearest = Number.POSITIVE_INFINITY;
   let secondNearest = Number.POSITIVE_INFINITY;
   let closestPlate: Plate | null = null;
@@ -401,7 +475,10 @@ function samplePlateField(x: number, y: number, plates: readonly Plate[]) {
     : 0;
   const boundaryGap = Math.abs(secondNearest - nearest);
   const collisionBand = clampUnit(1 - Math.min(boundaryGap * 3.2, 1));
-  const pressure = clampUnit(collisionBand * clampUnit(1.1 - nearest));
+  const pressure = Math.pow(
+    clampUnit(collisionBand * clampUnit(1.1 - nearest)),
+    upliftFalloff,
+  );
 
   return {
     lift,
@@ -417,6 +494,7 @@ function sampleLandmassField(
   mapType: MapGenerationType,
   macroNoise: ReturnType<typeof createPerlinNoise2D>,
   plates: readonly Plate[],
+  mountainUpliftFalloff: number,
 ): { heightValue: number; tectonicPressure: number } {
   const x = normalizeAxis(q, width);
   const y = normalizeAxis(r, height);
@@ -435,13 +513,14 @@ function sampleLandmassField(
     };
   }
 
-  const plateField = samplePlateField(x, y, plates);
+  const plateField = samplePlateField(x, y, plates, mountainUpliftFalloff);
+  const upliftExponent = 0.95 + ((mountainUpliftFalloff - 1) * 0.35);
   const clusteredLift = clampUnit(
     plates.reduce((sum, plate) => {
       const dx = (x - plate.x) / (plate.radiusX * 0.98);
       const dy = (y - plate.y) / (plate.radiusY * 1.04);
       const distance = Math.hypot(dx, dy);
-      return sum + (clampUnit(1 - distance) * plate.lift);
+      return sum + (Math.pow(clampUnit(1 - distance), upliftExponent) * plate.lift);
     }, 0) / 1.45,
   );
 
@@ -469,6 +548,7 @@ function resolveProvisionalFeature(
   volcanicSignal: number,
   temperature: number,
   moisture: number,
+  rainforestDensity: number,
 ): TerrainFeature {
   if (baseTerrain === "ocean") {
     return temperature < 0.12 ? "ice" : "none";
@@ -495,11 +575,16 @@ function resolveProvisionalFeature(
     return "marsh";
   }
 
-  if (temperature > 0.58 && moisture > 0.7) {
+  const rainforestHeatThreshold = 0.56 - ((rainforestDensity - 1) * 0.08);
+  const rainforestMoistureThreshold = 0.72 - ((rainforestDensity - 1) * 0.12);
+  if (temperature > rainforestHeatThreshold && moisture > rainforestMoistureThreshold) {
     return "rainforest";
   }
 
-  if (baseTerrain !== "desert" && baseTerrain !== "snow" && moisture > 0.46) {
+  const woodsMoistureThreshold = temperature > rainforestHeatThreshold
+    ? 0.54 + ((rainforestDensity - 1) * 0.05)
+    : 0.46;
+  if (baseTerrain !== "desert" && baseTerrain !== "snow" && moisture > woodsMoistureThreshold) {
     return "woods";
   }
 
@@ -1130,8 +1215,13 @@ function generateTileSamples(
   const temperatureNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "climate:temperature"));
   const volcanicNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:volcanic"));
   const ridgeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:ridge"));
+  const secondarySeed = deriveWorldgenSubstreamSeed(options.seed, "landmass:secondary");
+  const secondaryMacroNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:macro:secondary"));
   const plates = options.mapType === "continents"
-    ? buildContinentalPlates(options.seed)
+    ? buildContinentalPlates(options.seed, width, height, options.tectonicPlateDensity)
+    : [];
+  const secondaryPlates = options.secondaryMapType === "continents"
+    ? buildContinentalPlates(secondarySeed, width, height, options.tectonicPlateDensity)
     : [];
 
   for (let column = 0; column < width; column++) {
@@ -1147,7 +1237,27 @@ function generateTileSamples(
         options.mapType,
         macroNoise,
         plates,
+        options.mountainUpliftFalloff,
       );
+      const landmassBlendWeight = resolveLandmassBlendWeight(column, r, width, height, options);
+      const secondaryLandmass = landmassBlendWeight > 0
+        ? sampleLandmassField(
+          column,
+          r,
+          width,
+          height,
+          options.secondaryMapType,
+          secondaryMacroNoise,
+          secondaryPlates,
+          options.mountainUpliftFalloff,
+        )
+        : null;
+      const composedLandmass = secondaryLandmass
+        ? {
+          heightValue: (landmass.heightValue * (1 - landmassBlendWeight)) + (secondaryLandmass.heightValue * landmassBlendWeight),
+          tectonicPressure: (landmass.tectonicPressure * (1 - landmassBlendWeight)) + (secondaryLandmass.tectonicPressure * landmassBlendWeight),
+        }
+        : landmass;
       const relief = fractalNoise2D(reliefNoise, column - 17.2, r + 9.8, {
         octaves: 4,
         frequency: 0.12,
@@ -1162,17 +1272,21 @@ function generateTileSamples(
       });
       const ridgeBand = clampUnit(1 - Math.abs((ridgeField * 2) - 1));
       const upliftBias = clampUnit(
-        (landmass.heightValue - COAST_HEIGHT_THRESHOLD) / (1 - COAST_HEIGHT_THRESHOLD),
+        (composedLandmass.heightValue - COAST_HEIGHT_THRESHOLD) / (1 - COAST_HEIGHT_THRESHOLD),
       );
-      const ridgeBoost = options.mapType === "pangaea" ? 0.24 : 0.2;
-      const pressureBoost = options.mapType === "pangaea" ? 0.22 : 0.18;
+      const ridgeBoost = options.mapType === "pangaea" ? 0.28 : 0.24;
+      const pressureBoost = options.mapType === "pangaea" ? 0.24 : 0.2;
+      const tectonicBoost = Math.pow(composedLandmass.tectonicPressure, options.mountainUpliftFalloff);
       const mountainSignal = clampUnit(
-        (relief * (1 + (landmass.tectonicPressure * 1.8)))
-        + (landmass.tectonicPressure * pressureBoost)
+        (relief * (1 + (tectonicBoost * 1.8)))
+        + (tectonicBoost * pressureBoost)
         + (ridgeBand * ridgeBoost * upliftBias),
       );
 
-      const latitude = Math.abs(((r / Math.max(height - 1, 1)) - 0.5) * 2);
+      const latitude = shapeLatitudeForClimate(
+        Math.abs(((r / Math.max(height - 1, 1)) - 0.5) * 2),
+        options.equatorThickness,
+      );
       const temperatureNoiseValue = fractalNoise2D(temperatureNoise, column + 2.4, r - 4.2, {
         octaves: 2,
         frequency: 0.11,
@@ -1195,19 +1309,20 @@ function generateTileSamples(
         lacunarity: 2.2,
         gain: 0.52,
       });
-      const baseTerrain = resolveBaseTerrain(landmass.heightValue, temperature, moisture);
+      const baseTerrain = resolveBaseTerrain(composedLandmass.heightValue, temperature, moisture);
       const provisionalFeature = resolveProvisionalFeature(
         baseTerrain,
         mountainSignal,
-        landmass.tectonicPressure,
+        composedLandmass.tectonicPressure,
         volcanicSignal,
         temperature,
         moisture,
+        options.rainforestDensity,
       );
 
-      draft.heightValue[index] = landmass.heightValue;
+      draft.heightValue[index] = composedLandmass.heightValue;
       draft.mountainSignal[index] = mountainSignal;
-      draft.tectonicPressure[index] = landmass.tectonicPressure;
+      draft.tectonicPressure[index] = composedLandmass.tectonicPressure;
       draft.volcanicSignal[index] = volcanicSignal;
       draft.temperature[index] = temperature;
       draft.moisture[index] = moisture;
@@ -1414,6 +1529,7 @@ function applyShallowCoastlines(
         sample.volcanicSignal,
         sample.temperature,
         sample.moisture,
+        DEFAULT_WORLDGEN_SETTINGS.rainforestDensity,
       ),
     };
   }
@@ -1426,6 +1542,7 @@ function applyCoastalMoisture(
   width: number,
   height: number,
   isWrapped: boolean,
+  rainforestDensity: number,
 ): Record<HexId, GeneratedTileSample> {
   const adjusted: Record<HexId, GeneratedTileSample> = {};
 
@@ -1449,6 +1566,7 @@ function applyCoastalMoisture(
       sample.volcanicSignal,
       sample.temperature,
       moisture,
+      rainforestDensity,
     );
 
     adjusted[sample.hexId] = {
@@ -2145,6 +2263,7 @@ function runCoastalMoisturePass(draft: WorldgenSynthesisDraft): WorldgenSynthesi
     draft.width,
     draft.height,
     draft.options.isWrapped,
+    draft.options.rainforestDensity,
   );
 
   return {

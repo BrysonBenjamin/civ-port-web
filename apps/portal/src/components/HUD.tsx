@@ -61,13 +61,14 @@ function WorldSeedCard({
     if (!isSeedValid || !isRiverDensityValid) return null;
 
     return {
+      ...worldgen,
       mapType: draftMapType,
       seed: parsedSeed,
       riverDensity: parsedRiverDensity,
       isWrapped: draftWrapped,
       mapSize: worldgen.mapSize,
     };
-  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed, worldgen.mapSize]);
+  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed, worldgen]);
   const isDirty = nextWorldgen !== null && (
     nextWorldgen.mapType !== worldgen.mapType
     || nextWorldgen.seed !== worldgen.seed

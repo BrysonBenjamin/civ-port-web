@@ -2,12 +2,22 @@ export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
 export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "lake" | "snow";
 export type MapGenerationType = "pangaea" | "continents";
+export type WorldgenBlendMode = "none" | "west-east" | "north-south" | "quadrants";
 export interface WorldgenSettings {
   readonly mapType?: MapGenerationType;
+  readonly secondaryMapType?: MapGenerationType;
   readonly seed?: number;
   readonly isWrapped?: boolean;
   readonly riverDensity?: number;
   readonly mapSize?: number;
+  readonly landmassBlendMode?: WorldgenBlendMode;
+  readonly landmassBlendStrength?: number;
+  readonly equatorThickness?: number;
+  readonly rainforestDensity?: number;
+  readonly tectonicPlateDensity?: number;
+  readonly mountainUpliftFalloff?: number;
+  readonly inlandLakeDensity?: number;
+  readonly inlandLakeVariation?: number;
 }
 
 export const WORLDGEN_RECIPE_VERSION = 1 as const;

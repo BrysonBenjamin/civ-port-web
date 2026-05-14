@@ -7,7 +7,7 @@ import {
   generateWorldSnapshot,
 } from "@civ/logic";
 import { buildWorldgenPreviewEvent } from "@civ/protocol";
-import { WORLDGEN_STAGE_NAMES, type WorldgenStageName } from "@civ/types";
+import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
 import { useEngine } from "@/components/EngineProvider";
 import { PlayHeaderChrome } from "@/components/play/PlayHeaderChrome";
@@ -31,6 +31,23 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
   : null;
 
 type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
+
+const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
+  "mapType",
+  "secondaryMapType",
+  "seed",
+  "isWrapped",
+  "riverDensity",
+  "mapSize",
+  "landmassBlendMode",
+  "landmassBlendStrength",
+  "equatorThickness",
+  "rainforestDensity",
+  "tectonicPlateDensity",
+  "mountainUpliftFalloff",
+  "inlandLakeDensity",
+  "inlandLakeVariation",
+];
 
 function isHexClickedMessage(message: unknown): message is HexClickedMessage {
   if (!message || typeof message !== "object") return false;
@@ -131,18 +148,14 @@ export default function PlayPage() {
     const nextWorldgen = urlSearch?.settings ?? null;
     if (!nextWorldgen) return;
 
-    const shouldReset = (
-      (nextWorldgen.mapType !== undefined && nextWorldgen.mapType !== worldgen.mapType)
-      || (nextWorldgen.seed !== undefined && nextWorldgen.seed !== worldgen.seed)
-      || (nextWorldgen.isWrapped !== undefined && nextWorldgen.isWrapped !== worldgen.isWrapped)
-      || (nextWorldgen.riverDensity !== undefined && nextWorldgen.riverDensity !== worldgen.riverDensity)
-      || (nextWorldgen.mapSize !== undefined && nextWorldgen.mapSize !== worldgen.mapSize)
-    );
+    const shouldReset = WORLDGEN_SEARCH_SYNC_KEYS.some((key) => (
+      nextWorldgen[key] !== undefined && nextWorldgen[key] !== worldgen[key]
+    ));
 
     if (shouldReset) {
       resetGame(nextWorldgen);
     }
-  }, [resetGame, urlSearch, worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed, worldgen.mapSize]);
+  }, [resetGame, urlSearch, worldgen]);
 
   // Take over the iframe: transition it back to scale-100 and make it interactive
   useEffect(() => {
