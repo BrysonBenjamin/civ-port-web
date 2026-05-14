@@ -9,4 +9,6 @@ export * from "./authored";
 export * from "./recipe";
 export * from "./overlay";
 export * from "./blend";
+export * from "./landmass";
+export * from "./terrain";
 export { generateHexMap, generateWorldSnapshot, generateWorldSynthesis } from "../state/initial";
