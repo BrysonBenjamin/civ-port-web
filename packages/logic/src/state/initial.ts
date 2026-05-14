@@ -28,12 +28,7 @@ import {
   runHydrologyPass as runHydrologyModulePass,
   runInlandLakePass as runHydrologyLakePass,
 } from "../worldgen/hydrology";
-import {
-  hexDistance,
-  hexNeighbours,
-  parseHexKey,
-  type HexWrapOptions,
-} from "../utils/hexMath";
+import { hexDistance } from "../utils/hexMath";
 import { validateTileSnapshot } from "../utils/terrainValidation";
 import {
   buildNearestCoastDistanceField,
@@ -71,6 +66,28 @@ import {
   legacySettingsToZones,
   sampleZoneWeights,
 } from "../worldgen/blend";
+import type {
+  GeneratedTileSample,
+  ResolvedTileData,
+  ResourcePlacementCandidate,
+  SpawnCandidate,
+  SpawnAssignment,
+  RiverCandidate,
+  RiverSourceVertexCandidate,
+  RiverGenerationResult,
+} from "../worldgen/internalTypes";
+import {
+  getWrapOptions,
+  getColumnIndex,
+  buildMapCoordinate,
+  isInBounds,
+  getInBoundsNeighbours,
+  clampCount,
+  countEdgeType,
+  isSpawnableTile,
+  getNeighborTiles,
+  hasPlacedResourceWithinRadius,
+} from "../worldgen/mapHelpers";
 import {
   type Plate,
   buildContinentalPlates,
@@ -200,73 +217,6 @@ const RESOURCE_TARGET_DENSITY: Record<ResourceCategory, number> = {
   luxury: 0.06,
   strategic: 0.05,
 };
-
-interface GeneratedTileSample {
-  readonly hexId: HexId;
-  readonly coord: HexCoordinate;
-  readonly heightValue: number;
-  readonly mountainSignal: number;
-  readonly tectonicPressure: number;
-  readonly volcanicSignal: number;
-  readonly temperature: number;
-  readonly moisture: number;
-  readonly baseTerrain: BaseTerrainType;
-  readonly provisionalFeature: TerrainFeature;
-}
-
-interface ResolvedTileData {
-  readonly sample: GeneratedTileSample;
-  readonly feature: TerrainFeature;
-  readonly elevation: number;
-  readonly edges: HexEdgeMap;
-}
-
-interface ResourcePlacementCandidate {
-  readonly hexId: HexId;
-  readonly coord: HexCoordinate;
-  readonly resource: ResourceType;
-  readonly category: ResourceCategory;
-  readonly score: number;
-  readonly minSpacing: number;
-}
-
-interface SpawnCandidate {
-  readonly hexId: HexId;
-  readonly coord: HexCoordinate;
-  readonly score: number;
-}
-
-interface SpawnAssignment {
-  readonly primary: SpawnCandidate;
-  readonly escort: SpawnCandidate;
-}
-
-interface RiverCandidate {
-  readonly edge: VertexEdgeReference;
-  readonly destination: HexVertex;
-  readonly edgeElevation: number;
-  readonly currentWaterDistance: number;
-  readonly destinationWaterDistance: number;
-  readonly uphillDelta: number;
-  readonly turnPenalty: number;
-  readonly confluenceBonus: number;
-  readonly outletBonus: number;
-  readonly score: number;
-}
-
-interface RiverSourceVertexCandidate {
-  readonly vertex: HexVertex;
-  readonly anchor: GeneratedTileSample;
-  readonly inlandDistance: number;
-  readonly rainfallScore: number;
-  readonly sourceScore: number;
-}
-
-interface RiverGenerationResult {
-  readonly edgesByHex: Record<HexId, HexEdgeMap>;
-  readonly paths: readonly GeneratedRiverPath[];
-}
-
 function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
   return {
     matter: base.matter + bonus.matter,
@@ -274,105 +224,6 @@ function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier
     data: base.data + bonus.data,
     credits: base.credits + bonus.credits,
   };
-}
-
-function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | undefined {
-  return isWrapped ? { wrap: true, mapWidth: width } : undefined;
-}
-
-function getRowQOffset(row: number): number {
-  return Math.floor(row / 2);
-}
-
-function getColumnIndex(coord: HexCoordinate): number {
-  return coord.q + getRowQOffset(coord.r);
-}
-
-function buildMapCoordinate(
-  column: number,
-  row: number,
-): HexCoordinate {
-  return { q: column - getRowQOffset(row), r: row };
-}
-
-function getRowQBounds(
-  row: number,
-  width: number,
-): { minQ: number; maxQ: number } {
-  const offset = getRowQOffset(row);
-  return {
-    minQ: -offset,
-    maxQ: (width - 1) - offset,
-  };
-}
-
-function isInBounds(
-  coord: HexCoordinate,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): boolean {
-  if (coord.r < 0 || coord.r >= height) return false;
-
-  const { minQ, maxQ } = getRowQBounds(coord.r, width);
-  return coord.q >= minQ && coord.q <= maxQ;
-}
-
-function getInBoundsNeighbours(
-  coord: HexCoordinate,
-  width: number,
-  height: number,
-  isWrapped = false,
-): HexCoordinate[] {
-  return hexNeighbours(coord, getWrapOptions(width, isWrapped))
-    .map(parseHexKey)
-    .filter((neighbor) => isInBounds(neighbor, width, height, isWrapped));
-}
-
-function clampCount(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
-  return Object.values(edges).reduce(
-    (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
-    0,
-  );
-}
-
-function isSpawnableTile(tile: Tile): boolean {
-  return (
-    !isWaterTerrain(tile.baseTerrain)
-    && tile.feature !== "mountains"
-    && tile.feature !== "volcano"
-  );
-}
-
-function getNeighborTiles(
-  map: Record<HexId, Tile>,
-  coord: HexCoordinate,
-  width: number,
-  height: number,
-  isWrapped = false,
-): Tile[] {
-  return getInBoundsNeighbours(coord, width, height, isWrapped)
-    .map((neighbor) => map[hexKey(neighbor)])
-    .filter((neighbor): neighbor is Tile => Boolean(neighbor));
-}
-
-function hasPlacedResourceWithinRadius(
-  placed: readonly { coord: HexCoordinate; resource: ResourceType }[],
-  coord: HexCoordinate,
-  radius: number,
-  width: number,
-  isWrapped: boolean,
-  resource: ResourceType | null = null,
-): boolean {
-  const wrapOptions = getWrapOptions(width, isWrapped);
-  return placed.some((entry) => (
-    hexDistance(entry.coord, coord, wrapOptions) <= radius
-    && (resource === null || entry.resource === resource)
-  ));
 }
 function pushResourceCandidate(
   candidates: ResourcePlacementCandidate[],
