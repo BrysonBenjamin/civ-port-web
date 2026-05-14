@@ -12,7 +12,7 @@ import type {
 } from '@civ/types';
 import { computeWorldBoundsFromMapData } from '../../../../constants';
 import { isEngineToPortalMessage } from '../../../shared/portalMessages';
-import type { EngineSceneData } from '../../../shared/types';
+import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset } from '../../../shared/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 
 type PlaygroundLayer = WorldgenOverlayLayerId;
@@ -259,7 +259,7 @@ function transformTileForLayer(
   };
 }
 
-function buildViewportPreset(sceneData: EngineSceneData) {
+function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset | null {
   const bounds = computeWorldBoundsFromMapData(sceneData.mapData);
   if (!bounds) return null;
 
@@ -276,24 +276,22 @@ function buildViewportPreset(sceneData: EngineSceneData) {
     bounds.centerZ + rotatedOffsetZ,
   ] as [number, number, number];
 
-  return {
-    cameraPosition,
-    cameraTarget,
-    cameraPolicy: {
-      mode: 'standardizedWrapped',
-      horizontalSpeed: Math.max(14, radius * 0.18),
-      verticalSpeed: Math.max(12, radius * 0.15),
-      verticalClampMargin: Math.max(3.5, radius * 0.08),
-      fixedOffset: [
-        cameraPosition[0] - cameraTarget[0],
-        cameraPosition[1] - cameraTarget[1],
-        cameraPosition[2] - cameraTarget[2],
-      ],
-      wrapEastWest: sceneData.worldgen?.isWrapped ?? false,
-      maxDistanceFactor: 1.65,
-      followDamping: 9,
-    },
+  const cameraPolicy: EngineCameraPolicy = {
+    mode: 'standardizedWrapped',
+    horizontalSpeed: Math.max(14, radius * 0.18),
+    verticalSpeed: Math.max(12, radius * 0.15),
+    verticalClampMargin: Math.max(3.5, radius * 0.08),
+    fixedOffset: [
+      cameraPosition[0] - cameraTarget[0],
+      cameraPosition[1] - cameraTarget[1],
+      cameraPosition[2] - cameraTarget[2],
+    ],
+    wrapEastWest: sceneData.worldgen?.isWrapped ?? false,
+    maxDistanceFactor: 1.65,
+    followDamping: 9,
   };
+
+  return { cameraPosition, cameraTarget, cameraPolicy };
 }
 
 function summarizeOwnedEdges(tile: Tile | null): string {

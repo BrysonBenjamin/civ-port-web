@@ -135,7 +135,7 @@ function deriveAuthoredWorldgenSample(
 
 export function buildAuthoredWorldgenSamples(
   map: Record<HexId, Tile>,
-  width: number,
+  _width: number,
   height: number,
   worldgen: Required<WorldgenSettings>,
 ): Record<HexId, WorldgenTileSample> {

@@ -1,12 +1,10 @@
 import type {
   BaseTerrainType,
   HexCoordinate,
-  HexEdgeMap,
   HexId,
   ResourceType,
   TerrainFeature,
   Tile,
-  WorldgenCaptureRequest,
   WorldgenStageName,
   WorldgenSettings,
 } from "@civ/types";

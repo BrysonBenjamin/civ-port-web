@@ -29,8 +29,8 @@ interface HexEdgeOverlayProps {
 interface EdgeStripInstance {
   key: string;
   geometry: THREE.BufferGeometry;
-  outerStart: [number, number];
-  outerEnd: [number, number];
+  outerStart: readonly [number, number];
+  outerEnd: readonly [number, number];
   color: string;
   emissive: string;
   opacity: number;

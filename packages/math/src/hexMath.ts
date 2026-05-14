@@ -1,7 +1,6 @@
 import {
   createHexEdges,
   isWaterTerrain,
-  type BaseTerrainType,
   type OwnedHexEdge,
   type HexCoordinate,
   type HexEdgeType,

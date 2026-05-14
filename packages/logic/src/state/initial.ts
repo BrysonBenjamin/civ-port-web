@@ -8,7 +8,6 @@ import { hexKey } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { buildWorldgenAnalysis } from "../worldgen/analysis";
 import {
-  DEFAULT_WORLDGEN_SETTINGS,
   resolveWorldgenSettings,
   shapeLatitudeForClimate,
 } from "../worldgen/settings";
@@ -38,12 +37,9 @@ import {
   createHexEdges,
   hasRiverEdge,
   isWaterTerrain,
-  type BaseTerrainType,
-  type HexCoordinate,
   type HexEdgeMap,
   type MapGenerationType,
   type TerrainFeature,
-  type ResourceType,
   type WorldgenSettings,
   type WorldgenZone,
   type WorldgenZoneWeightDescriptor,
@@ -58,9 +54,7 @@ import type {
   RiverGenerationResult,
 } from "../worldgen/internalTypes";
 import {
-  getColumnIndex,
   getInBoundsNeighbours,
-  countEdgeType,
 } from "../worldgen/mapHelpers";
 import {
   combineYields,
@@ -76,7 +70,6 @@ import {
   sampleLandmassField,
 } from "../worldgen/landmass";
 import {
-  OCEAN_HEIGHT_THRESHOLD,
   COAST_HEIGHT_THRESHOLD,
   HILLS_SIGNAL_THRESHOLD,
   MOUNTAIN_SIGNAL_THRESHOLD,
@@ -84,202 +77,12 @@ import {
   resolveProvisionalFeature,
 } from "../worldgen/terrain";
 import type {
-  GeneratedRiverPath,
   GeneratedWorldSnapshot,
-  WorldgenDebugTile,
-  WorldgenSummary,
   WorldgenSynthesisResult,
   WorldgenStageName,
   WorldgenStageSnapshot,
   WorldgenCaptureRequest,
 } from "../worldgen/types";
-
-function countLandClusters(
-  map: Record<HexId, Tile>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): number {
-  const unvisited = new Set(
-    Object.values(map)
-      .filter((tile) => !isWaterTerrain(tile.baseTerrain))
-      .map((tile) => tile.hex_id),
-  );
-  let clusters = 0;
-
-  while (unvisited.size > 0) {
-    const [startHexId] = unvisited;
-    const startTile = map[startHexId];
-    if (!startTile) {
-      unvisited.delete(startHexId);
-      continue;
-    }
-
-    const queue: HexCoordinate[] = [startTile.coord];
-    unvisited.delete(startHexId);
-    clusters += 1;
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const neighbor of getInBoundsNeighbours(current, width, height, isWrapped)) {
-        const neighborHexId = hexKey(neighbor);
-        if (!unvisited.has(neighborHexId)) continue;
-
-        const neighborTile = map[neighborHexId];
-        if (!neighborTile || isWaterTerrain(neighborTile.baseTerrain)) continue;
-        unvisited.delete(neighborHexId);
-        queue.push(neighbor);
-      }
-    }
-  }
-
-  return clusters;
-}
-
-function buildWorldgenSummary(
-  map: Record<HexId, Tile>,
-  debug: Record<HexId, WorldgenDebugTile>,
-  riverPaths: readonly GeneratedRiverPath[],
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): WorldgenSummary {
-  const terrainCounts: Record<BaseTerrainType, number> = {
-    plains: 0,
-    grassland: 0,
-    tundra: 0,
-    desert: 0,
-    coast: 0,
-    ocean: 0,
-    lake: 0,
-    snow: 0,
-  };
-  const featureCounts: Partial<Record<TerrainFeature, number>> = {};
-  const resourceCounts: Partial<Record<ResourceType, number>> = {};
-  const tileCount = Object.keys(map).length;
-  let landTiles = 0;
-  let coastTiles = 0;
-  let oceanTiles = 0;
-  let lakeTiles = 0;
-  let riverEdges = 0;
-  let riverWaterTerminations = 0;
-  let riverConfluenceTerminations = 0;
-  let riverOutletTerminations = 0;
-  let riverLakeTerminations = 0;
-  let cliffEdges = 0;
-  let centerTiles = 0;
-  let centerLandTiles = 0;
-  let edgeTiles = 0;
-  let edgeWaterTiles = 0;
-  let warmLandTiles = 0;
-  let coldLandTiles = 0;
-  let dryLandTiles = 0;
-  let wetLandTiles = 0;
-  let temperatureTotal = 0;
-  let moistureTotal = 0;
-  let tectonicTotal = 0;
-
-  for (const tile of Object.values(map)) {
-    const tileDebug = debug[tile.hex_id];
-    terrainCounts[tile.baseTerrain] += 1;
-    featureCounts[tile.feature] = (featureCounts[tile.feature] ?? 0) + 1;
-    riverEdges += countEdgeType(createHexEdges(tile.edges), "river");
-    cliffEdges += countEdgeType(createHexEdges(tile.edges), "cliff");
-
-    if (tile.resource) {
-      resourceCounts[tile.resource] = (resourceCounts[tile.resource] ?? 0) + 1;
-    }
-
-    const columnIndex = getColumnIndex(tile.coord);
-    const isEdgeTile = (
-      columnIndex <= 1
-      || columnIndex >= width - 2
-      || tile.coord.r <= 1
-      || tile.coord.r >= height - 2
-    );
-    if (isEdgeTile) {
-      edgeTiles += 1;
-      if (isWaterTerrain(tile.baseTerrain)) edgeWaterTiles += 1;
-    }
-
-    const isCenterTile = (
-      columnIndex >= Math.floor(width * 0.25)
-      && columnIndex <= Math.ceil(width * 0.75)
-      && tile.coord.r >= Math.floor(height * 0.25)
-      && tile.coord.r <= Math.ceil(height * 0.75)
-    );
-    if (isCenterTile) {
-      centerTiles += 1;
-      if (!isWaterTerrain(tile.baseTerrain)) centerLandTiles += 1;
-    }
-
-    if (tile.baseTerrain === "coast") {
-      coastTiles += 1;
-      continue;
-    }
-
-    if (tile.baseTerrain === "ocean") {
-      oceanTiles += 1;
-      continue;
-    }
-
-    if (tile.baseTerrain === "lake") {
-      lakeTiles += 1;
-      continue;
-    }
-
-    landTiles += 1;
-    if (tileDebug.temperature > 0.64) warmLandTiles += 1;
-    if (tileDebug.temperature < 0.28) coldLandTiles += 1;
-    if (tileDebug.moisture < 0.42) dryLandTiles += 1;
-    if (tileDebug.moisture > 0.62) wetLandTiles += 1;
-    temperatureTotal += tileDebug.temperature;
-    moistureTotal += tileDebug.moisture;
-    tectonicTotal += tileDebug.tectonicPressure;
-  }
-
-  const waterTiles = coastTiles + oceanTiles + lakeTiles;
-  const landDenominator = Math.max(landTiles, 1);
-  const totalRiverLength = riverPaths.reduce((sum, path) => sum + path.edgeCount, 0);
-
-  for (const path of riverPaths) {
-    if (path.termination === "water") riverWaterTerminations += 1;
-    if (path.termination === "confluence") riverConfluenceTerminations += 1;
-    if (path.termination === "outlet") riverOutletTerminations += 1;
-    if (path.termination === "lake") riverLakeTerminations += 1;
-  }
-
-  return {
-    tileCount,
-    landTiles,
-    waterTiles,
-    landRatio: landTiles / Math.max(tileCount, 1),
-    coastTiles,
-    oceanTiles,
-    lakeTiles,
-    riverEdges,
-    riverSources: riverPaths.length,
-    averageRiverLength: totalRiverLength / Math.max(riverPaths.length, 1),
-    riverWaterTerminations,
-    riverConfluenceTerminations,
-    riverOutletTerminations,
-    riverLakeTerminations,
-    cliffEdges,
-    landClusters: countLandClusters(map, width, height, isWrapped),
-    centerLandRatio: centerLandTiles / Math.max(centerTiles, 1),
-    edgeWaterRatio: edgeWaterTiles / Math.max(edgeTiles, 1),
-    warmLandTiles,
-    coldLandTiles,
-    dryLandTiles,
-    wetLandTiles,
-    averageTemperature: temperatureTotal / landDenominator,
-    averageMoisture: moistureTotal / landDenominator,
-    averageTectonicPressure: tectonicTotal / landDenominator,
-    terrainCounts,
-    featureCounts,
-    resourceCounts,
-  };
-}
 
 function generateTileSamples(
   width: number,
@@ -340,9 +143,6 @@ function generateTileSamples(
   for (let column = 0; column < width; column++) {
     for (let r = 0; r < height; r++) {
       const index = (r * width) + column;
-      const coord = draft.coords[index]!;
-      const hexId = hexKey(coord);
-
       let composedLandmass: { heightValue: number; tectonicPressure: number };
 
       if (useZonePath) {
