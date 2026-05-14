@@ -22,17 +22,7 @@ import {
 import { createHexEdges, hasRiverEdge } from "@civ/types";
 import { hexDistance, hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
 import { type GeneratedRiverPath, type RiverTerminationType, type WorldgenAnalysisResult, type WorldgenDebugTile, type WorldgenSpawnRecommendation, type WorldgenSynthesisResult, type WorldgenTileSample, type WorldgenSummary } from "./types";
-
-const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
-  plains: 1,
-  grassland: 1.12,
-  tundra: 0.62,
-  desert: 0.52,
-  coast: -1,
-  ocean: -1,
-  lake: -0.9,
-  snow: 0.18,
-};
+import { BASE_TERRAIN_SPAWN_SCORE } from "./spawn";
 
 function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | undefined {
   return isWrapped ? { wrap: true, mapWidth: width } : undefined;
