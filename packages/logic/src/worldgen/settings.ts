@@ -15,6 +15,7 @@ export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
   mountainUpliftFalloff: 1,
   inlandLakeDensity: 1,
   inlandLakeVariation: 0,
+  zones: [],
 };
 
 function clampSetting(value: number, min: number, max: number): number {
@@ -82,5 +83,6 @@ export function resolveWorldgenSettings(
       0,
       1.8,
     ),
+    zones: settings.zones ?? DEFAULT_WORLDGEN_SETTINGS.zones,
   };
 }

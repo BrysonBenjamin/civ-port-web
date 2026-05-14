@@ -2,15 +2,16 @@
 id: T-L110
 domain: logic
 title: Archipelago and small-continents-with-islands map types
-status: todo
+status: done
 priority: medium
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: claude/archipelago-island-generation-ZifYP
 linked_debt: []
 linked_adr: [ADR-001]
 created: 2026-05-14
 updated: 2026-05-14
+completed_date: 2026-05-14
 ---
 
 # T-L110: Archipelago and Small Continents with Islands Map Types

@@ -1,8 +1,21 @@
 export type HexId = string; // Format: "q,r"
 export type HexCoordinate = { q: number; r: number };
 export type BaseTerrainType = "plains" | "grassland" | "tundra" | "desert" | "coast" | "ocean" | "lake" | "snow";
-export type MapGenerationType = "pangaea" | "continents";
+export type MapGenerationType = "pangaea" | "continents" | "archipelago" | "small-continents";
 export type WorldgenBlendMode = "none" | "west-east" | "north-south" | "quadrants";
+
+export type WorldgenZoneWeightDescriptor =
+  | { readonly type: "fill" }
+  | { readonly type: "gradient"; readonly axis: "x" | "y"; readonly direction: "positive" | "negative"; readonly edgeSoftness?: number }
+  | { readonly type: "band"; readonly axis: "x" | "y"; readonly from: number; readonly to: number; readonly edgeSoftness?: number }
+  | { readonly type: "radial"; readonly cx: number; readonly cy: number; readonly innerRadius: number; readonly outerRadius: number }
+  | { readonly type: "diagonal"; readonly angleDeg: number; readonly midpoint?: number; readonly width?: number; readonly edgeSoftness?: number };
+
+export interface WorldgenZone {
+  readonly mapType: MapGenerationType;
+  readonly weight: WorldgenZoneWeightDescriptor;
+}
+
 export interface WorldgenSettings {
   readonly mapType?: MapGenerationType;
   readonly secondaryMapType?: MapGenerationType;
@@ -18,6 +31,7 @@ export interface WorldgenSettings {
   readonly mountainUpliftFalloff?: number;
   readonly inlandLakeDensity?: number;
   readonly inlandLakeVariation?: number;
+  readonly zones?: readonly WorldgenZone[];
 }
 
 export const WORLDGEN_RECIPE_VERSION = 1 as const;
@@ -96,6 +110,8 @@ export const WORLDGEN_RECIPE_PRESET_IDS = [
   "fragmented-continents",
   "wet-world",
   "dry-world",
+  "island-archipelago",
+  "small-continents-islands",
 ] as const;
 
 export type WorldgenRecipePresetId = typeof WORLDGEN_RECIPE_PRESET_IDS[number];

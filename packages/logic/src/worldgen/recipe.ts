@@ -13,6 +13,8 @@ import type {
   WorldgenRecipeValidationResult,
   WorldgenSettings,
   WorldgenStageName,
+  WorldgenZone,
+  WorldgenZoneWeightDescriptor,
 } from "@civ/types";
 import { generateWorldSnapshot } from "../state/initial";
 import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "./settings";
@@ -42,7 +44,7 @@ export class WorldgenRecipeValidationError extends Error {
   }
 }
 
-const WORLDGEN_MAP_TYPES: readonly MapGenerationType[] = ["pangaea", "continents"];
+const WORLDGEN_MAP_TYPES: readonly MapGenerationType[] = ["pangaea", "continents", "archipelago", "small-continents"];
 const WORLDGEN_RECIPE_TOP_LEVEL_KEYS = ["version", "name", "presetId", "worldgen", "passes"] as const;
 const WORLDGEN_RECIPE_PASS_KEYS = ["id", "options"] as const;
 const WORLDGEN_BLEND_MODES = ["none", "west-east", "north-south", "quadrants"] as const;
@@ -61,6 +63,7 @@ const WORLDGEN_WORLDGEN_KEYS = [
   "mountainUpliftFalloff",
   "inlandLakeDensity",
   "inlandLakeVariation",
+  "zones",
 ] as const;
 export const WORLDGEN_PRESET_DEFINITIONS: readonly WorldgenRecipePresetDefinition[] = [
   {
@@ -103,6 +106,26 @@ export const WORLDGEN_PRESET_DEFINITIONS: readonly WorldgenRecipePresetDefinitio
       isWrapped: false,
     },
   },
+  {
+    id: "island-archipelago",
+    label: "Island Archipelago",
+    description: "A scattered ocean world of small islands with no dominant continent. ~25–35% land.",
+    worldgen: {
+      mapType: "archipelago",
+      riverDensity: 0.75,
+      isWrapped: false,
+    },
+  },
+  {
+    id: "small-continents-islands",
+    label: "Small Continents & Islands",
+    description: "Several modest continents ringed by coastal island chains. ~40–45% land.",
+    worldgen: {
+      mapType: "small-continents",
+      riverDensity: 0.9,
+      isWrapped: false,
+    },
+  },
 ] as const;
 
 const WORLDGEN_PRESET_DEFINITION_BY_ID: Record<WorldgenRecipePresetId, WorldgenRecipePresetDefinition> =
@@ -138,6 +161,7 @@ interface WorldgenSettingsDraft {
   mountainUpliftFalloff?: number;
   inlandLakeDensity?: number;
   inlandLakeVariation?: number;
+  zones?: readonly WorldgenZone[];
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -241,7 +265,7 @@ function normalizeWorldgenSettingsInput(
   if ("mapType" in input) {
     const value = input.mapType;
     if (typeof value !== "string" || !WORLDGEN_MAP_TYPES.includes(value as MapGenerationType)) {
-      pushIssue(issues, [...path, "mapType"], "invalid_value", "mapType must be \"pangaea\" or \"continents\".");
+      pushIssue(issues, [...path, "mapType"], "invalid_value", `mapType must be one of: ${WORLDGEN_MAP_TYPES.map((t) => `"${t}"`).join(", ")}.`);
     } else {
       result.mapType = value as MapGenerationType;
     }
@@ -250,7 +274,7 @@ function normalizeWorldgenSettingsInput(
   if ("secondaryMapType" in input) {
     const value = input.secondaryMapType;
     if (typeof value !== "string" || !WORLDGEN_MAP_TYPES.includes(value as MapGenerationType)) {
-      pushIssue(issues, [...path, "secondaryMapType"], "invalid_value", "secondaryMapType must be \"pangaea\" or \"continents\".");
+      pushIssue(issues, [...path, "secondaryMapType"], "invalid_value", `secondaryMapType must be one of: ${WORLDGEN_MAP_TYPES.map((t) => `"${t}"`).join(", ")}.`);
     } else {
       result.secondaryMapType = value as MapGenerationType;
     }
@@ -364,7 +388,131 @@ function normalizeWorldgenSettingsInput(
     }
   }
 
+  if ("zones" in input) {
+    const zonesValue = input.zones;
+    if (zonesValue !== undefined) {
+      if (!Array.isArray(zonesValue)) {
+        pushIssue(issues, [...path, "zones"], "invalid_type", "zones must be an array.");
+      } else {
+        const validated: WorldgenZone[] = [];
+        for (const [i, zone] of (zonesValue as unknown[]).entries()) {
+          if (!isPlainObject(zone)) {
+            pushIssue(issues, [...path, "zones", i], "invalid_type", "Each zone must be an object.");
+            continue;
+          }
+          const zoneMapType = zone.mapType;
+          if (typeof zoneMapType !== "string" || !WORLDGEN_MAP_TYPES.includes(zoneMapType as MapGenerationType)) {
+            pushIssue(issues, [...path, "zones", i, "mapType"], "invalid_value", `Zone mapType must be one of: ${WORLDGEN_MAP_TYPES.map((t) => `"${t}"`).join(", ")}.`);
+            continue;
+          }
+          const weightDescriptor = normalizeZoneWeightDescriptor(zone.weight, [...path, "zones", i, "weight"], issues);
+          if (weightDescriptor) {
+            validated.push({ mapType: zoneMapType as MapGenerationType, weight: weightDescriptor });
+          }
+        }
+        result.zones = validated;
+      }
+    }
+  }
+
   return result;
+}
+
+const ZONE_WEIGHT_TYPES = ["fill", "gradient", "band", "radial", "diagonal"] as const;
+
+function normalizeZoneWeightDescriptor(
+  input: unknown,
+  path: readonly (string | number)[],
+  issues: WorldgenRecipeValidationIssue[],
+): WorldgenZoneWeightDescriptor | null {
+  if (!isPlainObject(input)) {
+    pushIssue(issues, path, "invalid_type", "Zone weight must be an object.");
+    return null;
+  }
+
+  const type = input.type;
+  if (typeof type !== "string" || !ZONE_WEIGHT_TYPES.includes(type as typeof ZONE_WEIGHT_TYPES[number])) {
+    pushIssue(issues, [...path, "type"], "invalid_value", `Zone weight type must be one of: ${ZONE_WEIGHT_TYPES.map((t) => `"${t}"`).join(", ")}.`);
+    return null;
+  }
+
+  if (type === "fill") {
+    return { type: "fill" };
+  }
+
+  if (type === "gradient") {
+    const axis = input.axis;
+    const direction = input.direction;
+    if (axis !== "x" && axis !== "y") {
+      pushIssue(issues, [...path, "axis"], "invalid_value", "gradient axis must be \"x\" or \"y\".");
+      return null;
+    }
+    if (direction !== "positive" && direction !== "negative") {
+      pushIssue(issues, [...path, "direction"], "invalid_value", "gradient direction must be \"positive\" or \"negative\".");
+      return null;
+    }
+    const softness = typeof input.edgeSoftness === "number" ? Math.max(0, Math.min(0.49, input.edgeSoftness)) : undefined;
+    return { type: "gradient", axis, direction, ...(softness !== undefined ? { edgeSoftness: softness } : {}) };
+  }
+
+  if (type === "band") {
+    const axis = input.axis;
+    const from = input.from;
+    const to = input.to;
+    if (axis !== "x" && axis !== "y") {
+      pushIssue(issues, [...path, "axis"], "invalid_value", "band axis must be \"x\" or \"y\".");
+      return null;
+    }
+    if (typeof from !== "number" || !Number.isFinite(from) || typeof to !== "number" || !Number.isFinite(to)) {
+      pushIssue(issues, [...path, "from"], "invalid_value", "band from/to must be finite numbers.");
+      return null;
+    }
+    const softness = typeof input.edgeSoftness === "number" ? Math.max(0, Math.min(0.25, input.edgeSoftness)) : undefined;
+    return { type: "band", axis, from: Math.max(0, Math.min(1, from)), to: Math.max(0, Math.min(1, to)), ...(softness !== undefined ? { edgeSoftness: softness } : {}) };
+  }
+
+  if (type === "radial") {
+    const cx = input.cx;
+    const cy = input.cy;
+    const innerRadius = input.innerRadius;
+    const outerRadius = input.outerRadius;
+    if (
+      typeof cx !== "number" || !Number.isFinite(cx) ||
+      typeof cy !== "number" || !Number.isFinite(cy) ||
+      typeof innerRadius !== "number" || !Number.isFinite(innerRadius) ||
+      typeof outerRadius !== "number" || !Number.isFinite(outerRadius)
+    ) {
+      pushIssue(issues, path, "invalid_value", "radial weight requires finite numeric cx, cy, innerRadius, outerRadius.");
+      return null;
+    }
+    return {
+      type: "radial",
+      cx: Math.max(0, Math.min(1, cx)),
+      cy: Math.max(0, Math.min(1, cy)),
+      innerRadius: Math.max(0, innerRadius),
+      outerRadius: Math.max(0, outerRadius),
+    };
+  }
+
+  if (type === "diagonal") {
+    const angleDeg = input.angleDeg;
+    if (typeof angleDeg !== "number" || !Number.isFinite(angleDeg)) {
+      pushIssue(issues, [...path, "angleDeg"], "invalid_value", "diagonal angleDeg must be a finite number.");
+      return null;
+    }
+    const midpoint = typeof input.midpoint === "number" ? Math.max(0, Math.min(1, input.midpoint)) : undefined;
+    const width = typeof input.width === "number" ? Math.max(0.01, input.width) : undefined;
+    const softness = typeof input.edgeSoftness === "number" ? Math.max(0, Math.min(0.25, input.edgeSoftness)) : undefined;
+    return {
+      type: "diagonal",
+      angleDeg,
+      ...(midpoint !== undefined ? { midpoint } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(softness !== undefined ? { edgeSoftness: softness } : {}),
+    };
+  }
+
+  return null;
 }
 
 function normalizeCaptureStages(

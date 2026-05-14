@@ -2,15 +2,16 @@
 id: T-L111
 domain: logic
 title: Size-aware continent count formula and cross-type blend parity
-status: todo
+status: done
 priority: medium
 depends_on: [T-L110]
 blocks: [T-L112]
-claimed_by: null
+claimed_by: claude/archipelago-island-generation-ZifYP
 linked_debt: []
 linked_adr: [ADR-001]
 created: 2026-05-14
 updated: 2026-05-14
+completed_date: 2026-05-14
 ---
 
 # T-L111: Size-aware Continent Count Formula and Cross-type Blend Parity
