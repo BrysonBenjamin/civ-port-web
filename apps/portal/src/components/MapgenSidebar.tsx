@@ -55,6 +55,57 @@ const LANDMASS_BLEND_OPTIONS: readonly { value: WorldgenBlendMode; label: string
   { value: "quadrants", label: "Quadrants" },
 ];
 
+type LayerSwatch = { color: string; label: string };
+
+const LAYER_SWATCHES: Record<string, LayerSwatch[]> = {
+  terrain: [],
+  elevation: [
+    { color: "#142285", label: "Deep ocean" },
+    { color: "#3380d0", label: "Shallow water" },
+    { color: "#598f52", label: "Lowland" },
+    { color: "#b8b838", label: "Mid elevation" },
+    { color: "#d07a1e", label: "Highlands" },
+    { color: "#eaeaea", label: "Peaks" },
+  ],
+  moisture: [
+    { color: "#d25919", label: "Arid" },
+    { color: "#d0b82e", label: "Dry" },
+    { color: "#6bb847", label: "Semi-wet" },
+    { color: "#2e8c33", label: "Wet" },
+    { color: "#14601e", label: "Saturated" },
+  ],
+  temperature: [
+    { color: "#e0eefa", label: "Frigid" },
+    { color: "#72ace0", label: "Cold" },
+    { color: "#47a647", label: "Temperate" },
+    { color: "#d0c02e", label: "Warm" },
+    { color: "#d92e19", label: "Hot" },
+  ],
+  tectonic: [
+    { color: "#1a338c", label: "Stable crust" },
+    { color: "#1e7f9e", label: "Low pressure" },
+    { color: "#479e47", label: "Medium" },
+    { color: "#d0851a", label: "High pressure" },
+    { color: "#d01e14", label: "Extreme uplift" },
+  ],
+  hydrology: [
+    { color: "#00e0e0", label: "River source" },
+    { color: "#2e7be0", label: "Upper flow" },
+    { color: "#338ed6", label: "Midstream" },
+    { color: "#4ad67a", label: "Downstream" },
+    { color: "#1f9f4a", label: "Confluence" },
+    { color: "#9e38d0", label: "Outlet" },
+    { color: "#1abdd0", label: "Lake/water sink" },
+    { color: "#5a9e6b", label: "Near water" },
+    { color: "#6b614f", label: "Dry upland" },
+  ],
+  ownership: [
+    { color: "#c7b88c", label: "Land" },
+    { color: "#3872bf", label: "Water" },
+    { color: "#9e9e9e", label: "Mountains" },
+  ],
+};
+
 const TERRAIN_LABELS: Record<string, string> = {
   plains: "Plains",
   grassland: "Grassland",
@@ -811,7 +862,7 @@ export function MapgenSidebar({
                 onClick={randomizeSeed}
                 className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs uppercase tracking-[0.2em] text-slate-300 transition hover:border-sky-300/35 hover:text-white"
               >
-                Rand
+                Random
               </button>
             </div>
           </div>
@@ -967,21 +1018,37 @@ export function MapgenSidebar({
             </div>
           ) : null}
 
-          <label className="grid gap-2">
-            <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Layer</span>
-            <select
-              value={layer}
-              onChange={(e) => onLayerChange(e.target.value as PlaygroundLayer)}
-              className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
-            >
-              {LAYER_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>{opt.label}</option>
-              ))}
-            </select>
-          </label>
+          <div className="grid gap-2">
+            <label className="grid gap-2">
+              <span className="text-xs uppercase tracking-[0.24em] text-slate-400">Layer</span>
+              <select
+                value={layer}
+                onChange={(e) => onLayerChange(e.target.value as PlaygroundLayer)}
+                className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-sky-300/45"
+              >
+                {LAYER_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+
+            {layer !== "terrain" && LAYER_SWATCHES[layer] && LAYER_SWATCHES[layer].length > 0 && (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-[20px] border border-white/8 bg-white/[0.03] px-3 py-3">
+                {LAYER_SWATCHES[layer].map((swatch) => (
+                  <div key={swatch.label} className="flex items-center gap-2 text-xs text-slate-400">
+                    <span
+                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm border border-white/15"
+                      style={{ background: swatch.color }}
+                    />
+                    <span>{swatch.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <label className="flex items-center justify-between rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 text-sm text-slate-200">
-            <span>Developer HUD</span>
+            <span>Statistics Overlay</span>
             <input
               type="checkbox"
               checked={developerHudEnabled}
@@ -1127,14 +1194,14 @@ export function MapgenSidebar({
                   onClick={() => setRecipeImportText(currentRecipeText)}
                   className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-200 transition hover:border-sky-300/35 hover:text-white"
                 >
-                  Load Into Import Box
+                  Load for Editing
                 </button>
                 <button
                   type="button"
                   onClick={saveCurrentGenerator}
                   className="rounded-2xl bg-sky-300 px-4 py-2 text-xs uppercase tracking-[0.2em] text-slate-950 transition hover:bg-sky-200"
                 >
-                  Save Current
+                  Save as Generator
                 </button>
               </div>
 
@@ -1297,22 +1364,6 @@ export function MapgenSidebar({
             </div>
           </StudioSection>
 
-          <StudioSection
-            defaultOpen={false}
-            description="Quick evaluation of whether a node graph would outperform grouped controls plus recipes."
-            title="Node Editor Spike"
-          >
-            <div className="grid gap-3">
-              <div className="rounded-[24px] border border-white/8 bg-white/[0.03] px-4 py-3 text-xs text-slate-300">
-                Preset → Settings → Capture → Preview
-              </div>
-              <div className="grid gap-2 text-xs text-slate-500">
-                <p>Recommendation: do not ship a node editor yet.</p>
-                <p>Grouped expert controls and canonical recipe import/export already cover the authoring workflow.</p>
-                <p>A node graph would add complexity faster than it would add expressive value right now.</p>
-              </div>
-            </div>
-          </StudioSection>
         </>
       )}
 
@@ -1509,7 +1560,7 @@ export function MapgenSidebar({
           onClick={onResetCamera}
           className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-slate-200 transition hover:border-sky-300/35 hover:text-white"
         >
-          Force Resync Camera
+          Reset View
         </button>
       </StudioSection>
 

@@ -32,7 +32,7 @@ export function PlayStudioDock({ children, summaryChips }: PlayStudioDockProps) 
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-[0.3em] text-sky-200/70">Studio</p>
               <p className="mt-2 text-xs text-slate-400">
-                Map-first controls with contextual worldgen tooling.
+                Generate and explore procedural worlds.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {summaryChips.slice(0, 4).map((chip) => (
