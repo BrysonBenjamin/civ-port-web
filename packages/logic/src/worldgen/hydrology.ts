@@ -92,13 +92,6 @@ function clampCount(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
-  return Object.values(edges).reduce(
-    (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
-    0,
-  );
-}
-
 function getInBoundsNeighbours(
   coord: HexCoordinate,
   width: number,

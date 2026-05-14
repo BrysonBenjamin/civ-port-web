@@ -299,7 +299,7 @@ export function BiomeInspectorScenario() {
   const renderedTile = sceneData.mapData['1,1'];
   const renderedTerrainId = TERRAIN_TYPE_IDS[renderedTile.baseTerrain];
   const renderedFeatureId = FEATURE_TYPE_IDS[renderedTile.feature];
-  const renderedEdges = renderedTile.edges;
+  const renderedEdges = createHexEdges(renderedTile.edges);
   const renderedEdgeMask = encodeEdgeMask(renderedEdges);
 
   useLoadSandboxScene(sceneData, { log: false });

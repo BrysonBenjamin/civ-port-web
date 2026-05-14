@@ -3,7 +3,6 @@ import {
   getResourceCategory,
   isWaterTerrain,
   type HexCoordinate,
-  type HexEdgeMap,
   type HexId,
   type ResourceCategory,
   type ResourceType,

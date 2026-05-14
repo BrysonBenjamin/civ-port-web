@@ -3,21 +3,13 @@ import type {
   HexCoordinate,
   HexEdgeMap,
   HexId,
-  ResourceCategory,
   ResourceType,
   TerrainFeature,
   Tile,
-  WorldgenSettings,
 } from "@civ/types";
 import {
   buildNearestCoastDistanceField,
   findNearestCoast,
-  getEdgesFromVertex,
-  getHexVertices,
-  getOppositeVertexOnEdge,
-  type HexVertex,
-  type VertexEdgeReference,
-  resolveSharedEdge,
 } from "@civ/math";
 import { createHexEdges, hasRiverEdge } from "@civ/types";
 import { hexDistance, hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
@@ -26,10 +18,6 @@ import { BASE_TERRAIN_SPAWN_SCORE } from "./spawn";
 
 function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | undefined {
   return isWrapped ? { wrap: true, mapWidth: width } : undefined;
-}
-
-function clampCount(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }
 
 function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
@@ -64,7 +52,6 @@ function getNeighborTiles(
 function countLandClusters(
   map: Record<HexId, Tile>,
   width: number,
-  height: number,
   isWrapped: boolean,
 ): number {
   const unvisited = new Set(
@@ -383,7 +370,7 @@ function buildWorldgenSummary(
     riverOutletTerminations,
     riverLakeTerminations,
     cliffEdges,
-    landClusters: countLandClusters(map, width, height, isWrapped),
+    landClusters: countLandClusters(map, width, isWrapped),
     centerLandRatio: centerLandTiles / Math.max(centerTiles, 1),
     edgeWaterRatio: edgeWaterTiles / Math.max(edgeTiles, 1),
     warmLandTiles,

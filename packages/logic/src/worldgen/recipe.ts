@@ -141,11 +141,6 @@ interface WorldgenRecipeInput {
   readonly passes?: unknown;
 }
 
-interface WorldgenRecipePassInput {
-  readonly id?: unknown;
-  readonly options?: unknown;
-}
-
 interface WorldgenSettingsDraft {
   mapType?: MapGenerationType;
   secondaryMapType?: MapGenerationType;

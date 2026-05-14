@@ -42,7 +42,7 @@ export function isInBounds(
   coord: HexCoordinate,
   width: number,
   height: number,
-  isWrapped: boolean,
+  _isWrapped: boolean,
 ): boolean {
   if (coord.r < 0 || coord.r >= height) return false;
   const { minQ, maxQ } = getRowQBounds(coord.r, width);
@@ -105,4 +105,3 @@ export function hasPlacedResourceWithinRadius(
     && (resource === null || entry.resource === resource)
   ));
 }
-

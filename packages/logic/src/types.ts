@@ -73,7 +73,6 @@ import type {
   HexCoordinate,
   HexId,
   ImprovementType,
-  MapGenerationType,
   StrategicResourceType,
   Tile,
   WorldgenSettings,
