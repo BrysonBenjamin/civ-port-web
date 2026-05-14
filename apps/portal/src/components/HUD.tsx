@@ -102,6 +102,8 @@ function WorldSeedCard({
           >
             <option value="pangaea">Pangaea</option>
             <option value="continents">Continents</option>
+            <option value="small-continents">Small Continents</option>
+            <option value="archipelago">Archipelago</option>
           </select>
         </label>
 

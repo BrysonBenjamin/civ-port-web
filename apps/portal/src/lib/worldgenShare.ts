@@ -94,7 +94,7 @@ export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   const mapSize = mapSizeParsed !== undefined && Number.isInteger(mapSizeParsed) && Number.isFinite(mapSizeParsed)
     ? clampWorldgenViewportHeight(mapSizeParsed)
     : undefined;
-  const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents"
+  const mapType = mapTypeParam === "pangaea" || mapTypeParam === "continents" || mapTypeParam === "small-continents" || mapTypeParam === "archipelago"
     ? mapTypeParam
     : undefined;
   const isWrapped = wrappedParam === "1"

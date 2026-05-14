@@ -46,6 +46,8 @@ const LAYER_OPTIONS = WORLDGEN_OVERLAY_LAYERS;
 const MAP_TYPE_OPTIONS: readonly { value: MapGenerationType; label: string }[] = [
   { value: "pangaea", label: "Pangaea" },
   { value: "continents", label: "Continents" },
+  { value: "small-continents", label: "Small Continents" },
+  { value: "archipelago", label: "Archipelago" },
 ];
 
 const LANDMASS_BLEND_OPTIONS: readonly { value: WorldgenBlendMode; label: string }[] = [
@@ -1444,6 +1446,8 @@ export function MapgenSidebar({
                 >
                   <option value="pangaea">Pangaea</option>
                   <option value="continents">Continents</option>
+                  <option value="small-continents">Small Continents</option>
+                  <option value="archipelago">Archipelago</option>
                 </select>
               </label>
 
