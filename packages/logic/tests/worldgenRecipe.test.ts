@@ -106,4 +106,67 @@ describe("worldgen recipe schema and compiler", () => {
       passes: [{ id: "bogus" }],
     })).toThrow(WorldgenRecipeValidationError);
   });
+
+  it("normalizes advanced worldgen controls and keeps them on the compiled recipe", () => {
+    const recipeInput = {
+      version: 1 as const,
+      name: "Composite Tropics",
+      worldgen: {
+        mapType: "pangaea" as const,
+        secondaryMapType: "continents" as const,
+        seed: 77,
+        mapSize: 24,
+        riverDensity: 1.2,
+        landmassBlendMode: "quadrants" as const,
+        landmassBlendStrength: 0.9,
+        equatorThickness: 1.7,
+        rainforestDensity: 1.45,
+        tectonicPlateDensity: 1.35,
+        mountainUpliftFalloff: 1.9,
+        inlandLakeDensity: 1.4,
+        inlandLakeVariation: 1.2,
+      },
+      passes: [
+        {
+          id: "settings" as const,
+          options: {
+            mapType: "pangaea" as const,
+            secondaryMapType: "continents" as const,
+            seed: 77,
+            mapSize: 24,
+            riverDensity: 1.2,
+            landmassBlendMode: "quadrants" as const,
+            landmassBlendStrength: 0.9,
+            equatorThickness: 1.7,
+            rainforestDensity: 1.45,
+            tectonicPlateDensity: 1.35,
+            mountainUpliftFalloff: 1.9,
+            inlandLakeDensity: 1.4,
+            inlandLakeVariation: 1.2,
+          },
+        },
+      ],
+    };
+
+    const normalized = normalizeWorldgenRecipe(recipeInput);
+    expect(normalized.ok).toBe(true);
+
+    const compiled = compileWorldgenRecipe(normalized.recipe!);
+    expect(compiled.worldgen).toMatchObject({
+      mapType: "pangaea",
+      secondaryMapType: "continents",
+      landmassBlendMode: "quadrants",
+      landmassBlendStrength: 0.9,
+      equatorThickness: 1.7,
+      rainforestDensity: 1.45,
+      tectonicPlateDensity: 1.35,
+      mountainUpliftFalloff: 1.9,
+      inlandLakeDensity: 1.4,
+      inlandLakeVariation: 1.2,
+    });
+
+    const snapshot = generateWorldSnapshotFromRecipe(24, 24, recipeInput);
+    expect(snapshot.worldgen.landmassBlendMode).toBe("quadrants");
+    expect(snapshot.worldgen.secondaryMapType).toBe("continents");
+  });
 });

@@ -495,11 +495,14 @@ function seedInlandLakes(
   const wrapOptions = getWrapOptions(width, options.isWrapped);
   const waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
   const lakeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "hydrology:lakes"));
+  const lakeShapeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "hydrology:lakes:shape"));
   const minInlandDistance = resolveMinimumLakeInlandDistance(width, height, options.mapType);
+  const minimumLakeSpacing = options.inlandLakeDensity >= 1.35 ? 2 : 3;
+  const baseLakeCap = options.mapType === "pangaea" ? 5 : 4;
   const maxLakeSeeds = clampCount(
-    Math.round((width * height) / (options.mapType === "pangaea" ? 180 : 220)),
+    Math.round(((width * height) / (options.mapType === "pangaea" ? 180 : 220)) * options.inlandLakeDensity),
     1,
-    options.mapType === "pangaea" ? 5 : 4,
+    Math.max(baseLakeCap, Math.ceil(baseLakeCap * options.inlandLakeDensity)),
   );
   const candidates = Object.values(samples)
     .map((sample) => {
@@ -525,7 +528,9 @@ function seedInlandLakes(
         lacunarity: 2.1,
         gain: 0.58,
       });
-      const threshold = options.mapType === "pangaea" ? 0.4 : 0.46;
+      const threshold = (options.mapType === "pangaea" ? 0.4 : 0.46)
+        - ((options.inlandLakeDensity - 1) * 0.08)
+        - (options.inlandLakeVariation * 0.03);
       if (lakeSignal < threshold) return null;
 
       return {
@@ -560,7 +565,7 @@ function seedInlandLakes(
 
   for (const candidate of candidates) {
     if (selected.length >= maxLakeSeeds) break;
-    if (selected.some((existing) => hexDistance(existing.coord, candidate.sample.coord, wrapOptions) < 3)) continue;
+    if (selected.some((existing) => hexDistance(existing.coord, candidate.sample.coord, wrapOptions) < minimumLakeSpacing)) continue;
 
     selected.push(candidate.sample);
   }
@@ -572,12 +577,71 @@ function seedInlandLakes(
     }
   }
 
+  const claimedHexIds = new Set<HexId>();
+
   for (const sample of selected) {
-    samples[sample.hexId] = {
-      ...sample,
-      baseTerrain: "lake",
-      provisionalFeature: "none",
-    };
+    const expansionRadius = options.inlandLakeVariation >= 1.1 ? 2 : 1;
+    const expansionBudget = clampCount(
+      Math.floor(
+        options.inlandLakeVariation
+        + (
+          fractalNoise2D(lakeShapeNoise, sample.coord.q - 5.6, sample.coord.r + 8.2, {
+            octaves: 2,
+            frequency: 0.22,
+            lacunarity: 2.05,
+            gain: 0.56,
+          }) * options.inlandLakeVariation * 2.2
+        ),
+      ),
+      0,
+      options.inlandLakeVariation >= 1.1 ? 3 : 2,
+    );
+    const lakeHexIds = [sample.hexId];
+
+    if (expansionBudget > 0) {
+      const nearby = Object.values(samples)
+        .filter((candidate) => {
+          if (candidate.hexId === sample.hexId || claimedHexIds.has(candidate.hexId)) return false;
+          if (!isFlatlandSample(candidate)) return false;
+          if (findNearestCoast(candidate.coord, waterDistances) < Math.max(2, minInlandDistance - 1)) return false;
+          const distance = hexDistance(sample.coord, candidate.coord, wrapOptions);
+          if (distance > expansionRadius) return false;
+          if (candidate.heightValue > sample.heightValue + 0.016) return false;
+          return true;
+        })
+        .map((candidate) => {
+          const shapeSignal = fractalNoise2D(lakeShapeNoise, candidate.coord.q + 14.1, candidate.coord.r - 3.7, {
+            octaves: 2,
+            frequency: 0.24,
+            lacunarity: 2.1,
+            gain: 0.58,
+          });
+          const distancePenalty = hexDistance(sample.coord, candidate.coord, wrapOptions) * 0.12;
+          return {
+            hexId: candidate.hexId,
+            score: ((sample.heightValue - candidate.heightValue) * 10)
+              + (candidate.moisture * 0.16)
+              + (shapeSignal * 0.24)
+              - distancePenalty,
+          };
+        })
+        .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId))
+        .slice(0, expansionBudget)
+        .map((candidate) => candidate.hexId);
+
+      lakeHexIds.push(...nearby);
+    }
+
+    for (const lakeHexId of lakeHexIds) {
+      const lakeSample = samples[lakeHexId];
+      if (!lakeSample) continue;
+      claimedHexIds.add(lakeHexId);
+      samples[lakeHexId] = {
+        ...lakeSample,
+        baseTerrain: "lake",
+        provisionalFeature: "none",
+      };
+    }
   }
 }
 

@@ -9,7 +9,11 @@ import {
 } from "@civ/math";
 import { hasRiverEdge, isWaterTerrain } from "@civ/types";
 import { buildWorldgenAnalysis } from "./analysis";
-import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "./settings";
+import {
+  DEFAULT_WORLDGEN_SETTINGS,
+  resolveWorldgenSettings,
+  shapeLatitudeForClimate,
+} from "./settings";
 import {
   cloneWorldgenMap,
   cloneWorldgenRiverPaths,
@@ -59,11 +63,14 @@ const BASE_TECTONIC_BY_TERRAIN: Record<string, number> = {
 
 function deriveAuthoredWorldgenSample(
   tile: Tile,
-  width: number,
   height: number,
+  worldgen: Required<WorldgenSettings>,
 ): WorldgenTileSample {
   const elevation = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
-  const latitude = Math.abs(((tile.coord.r / Math.max(height - 1, 1)) - 0.5) * 2);
+  const latitude = shapeLatitudeForClimate(
+    Math.abs(((tile.coord.r / Math.max(height - 1, 1)) - 0.5) * 2),
+    worldgen.equatorThickness,
+  );
   const riverBonus = hasRiverEdge(tile.edges) ? 0.14 : 0;
   const temperatureBias = (
     tile.feature === "ice" ? -0.2 : 0
@@ -130,11 +137,12 @@ export function buildAuthoredWorldgenSamples(
   map: Record<HexId, Tile>,
   width: number,
   height: number,
+  worldgen: Required<WorldgenSettings>,
 ): Record<HexId, WorldgenTileSample> {
   return Object.fromEntries(
     Object.entries(map).map(([hexId, tile]) => [
       hexId,
-      deriveAuthoredWorldgenSample(tile, width, height),
+      deriveAuthoredWorldgenSample(tile, height, worldgen),
     ]),
   ) as Record<HexId, WorldgenTileSample>;
 }
@@ -174,7 +182,7 @@ export function generateAuthoredWorldSnapshot(
   });
   const sampledTiles = input.sampledTiles
     ? cloneWorldgenTileSamples(input.sampledTiles)
-    : buildAuthoredWorldgenSamples(input.map, width, height);
+    : buildAuthoredWorldgenSamples(input.map, width, height, worldgen);
   const synthesisBase = {
     width,
     height,

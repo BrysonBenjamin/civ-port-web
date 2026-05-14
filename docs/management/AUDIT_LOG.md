@@ -306,3 +306,13 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Refactored `/play` into a map-first viewport by removing the full-screen atmospheric veil, replacing the permanent left debug rail with a compact world HUD plus contextual legend and tile inspector, and moving studio controls into a collapsed-by-default right dock with local persistence (`civ.play.dock-state.v1`).
 **Reasoning:** The earlier shell made the engine read like a background behind two UI columns. Treating the renderer as the literal base layer keeps the map visually primary, while local panel chrome still preserves readability. The lighter left HUD keeps summary data and inspection available without boxing in the viewport, and the collapsible dock retains the full worldgen tooling without forcing it to dominate every first impression of `/play`.
 **Debt introduced (if any):** Browser automation transport was flaky during the final visual pass, so acceptance here is backed by portal typecheck plus live dev-server verification rather than a captured automation screenshot.
+
+### [2026-05-13] T-L140 / T-L141 / T-L142 / T-L143 — Composite Landmasses, Climate Controls, Tectonics, and Lake Variety
+**Decision:** Added advanced shared worldgen controls for secondary landmass compositing, equator thickness, rainforest density, tectonic plate density, mountain uplift falloff, inland lake density, and inland lake variation, then wired them through recipe normalization and the existing deterministic generator.
+**Reasoning:** ADR-001, ADR-005, ADR-007, and ADR-008 all push us toward keeping worldgen deterministic, typed, and pipeline-driven while still making the generator more expressive. Extending the shared settings and recipe surface let us add quadrant blending, climate tuning, mountain control, and lake variety without creating a second execution path or leaking generator rules into the portal.
+**Debt introduced (if any):** None.
+
+### [2026-05-14] T-P030 — Advanced Worldgen Studio Controls
+**Decision:** Promoted the new landmass compositing, climate, tectonic, mountain, and inland lake settings into grouped expert controls in Mapgen Studio, while keeping recipe import/export and saved generators as the canonical persistence layer.
+**Reasoning:** The live `/play` check showed the renderer path works once the engine server is running, but the studio only exposed legacy map type, seed, river, size, and wrap controls. Adding grouped controls is lower-risk than shipping the dormant node-editor spike and directly supports the current balancing goals: more mountain control, rainforest control, quadrant blending, and lake variety without JSON hand-editing.
+**Debt introduced (if any):** None.

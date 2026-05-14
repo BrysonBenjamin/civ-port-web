@@ -48,6 +48,45 @@ function buildTerrainSignature(map: Record<string, Tile>): string {
     .join("|");
 }
 
+function getTerrainClusterSizes(
+  snapshot: ReturnType<typeof generateWorldSnapshot>,
+  terrain: Tile["baseTerrain"],
+): number[] {
+  const visited = new Set<string>();
+  const sizes: number[] = [];
+
+  for (const tile of Object.values(snapshot.map)) {
+    if (visited.has(tile.hex_id) || tile.baseTerrain !== terrain) continue;
+
+    const queue = [tile];
+    let size = 0;
+    visited.add(tile.hex_id);
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      size += 1;
+
+      for (const neighborHexId of [
+        `${current.coord.q + 1},${current.coord.r}`,
+        `${current.coord.q - 1},${current.coord.r}`,
+        `${current.coord.q},${current.coord.r + 1}`,
+        `${current.coord.q},${current.coord.r - 1}`,
+        `${current.coord.q + 1},${current.coord.r - 1}`,
+        `${current.coord.q - 1},${current.coord.r + 1}`,
+      ]) {
+        const neighbor = snapshot.map[neighborHexId];
+        if (!neighbor || neighbor.baseTerrain !== terrain || visited.has(neighbor.hex_id)) continue;
+        visited.add(neighbor.hex_id);
+        queue.push(neighbor);
+      }
+    }
+
+    sizes.push(size);
+  }
+
+  return sizes.sort((a, b) => a - b);
+}
+
 const IMPROVEMENT_TYPES_TO_PROBE = [
   "farm",
   "mine",
@@ -326,7 +365,7 @@ describe("initial edge generation", () => {
   });
 
   it("generates rivers that start in highlands", () => {
-    const snapshot = generateWorldSnapshot(10, 10, { mapType: "pangaea", seed: 42 });
+    const snapshot = generateWorldSnapshot(18, 18, { mapType: "pangaea", seed: 42 });
     const map = snapshot.map;
     let riverEdgeCount = 0;
     let highlandRiverTileCount = 0;
@@ -574,6 +613,108 @@ describe("initial edge generation", () => {
     expect(continents.summary.oceanTiles).toBeGreaterThan(0);
     expect(continents.summary.coastTiles).toBeGreaterThan(0);
     expect([pangaea.summary.lakeTiles, continents.summary.lakeTiles].some((count) => count > 0)).toBe(true);
+  });
+
+  it("supports composite landmass generation that differs from either base map type", () => {
+    const pangaea = generateWorldSnapshot(24, 24, {
+      mapType: "pangaea",
+      seed: 42,
+      mapSize: 24,
+    });
+    const continents = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+    });
+    const composite = generateWorldSnapshot(24, 24, {
+      mapType: "pangaea",
+      secondaryMapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      landmassBlendMode: "quadrants",
+      landmassBlendStrength: 1,
+    });
+
+    const compositeSignature = buildTerrainSignature(composite.map);
+    expect(compositeSignature).not.toBe(buildTerrainSignature(pangaea.map));
+    expect(compositeSignature).not.toBe(buildTerrainSignature(continents.map));
+  });
+
+  it("fattens tropical bands and improves rainforest share when climate controls are raised", () => {
+    const baseline = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+    });
+    const tropical = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      equatorThickness: 1.8,
+      rainforestDensity: 1.55,
+    });
+
+    const baselineRainforest = baseline.summary.featureCounts.rainforest ?? 0;
+    const baselineWoods = baseline.summary.featureCounts.woods ?? 0;
+    const tropicalRainforest = tropical.summary.featureCounts.rainforest ?? 0;
+    const tropicalWoods = tropical.summary.featureCounts.woods ?? 0;
+
+    expect(tropical.summary.warmLandTiles).toBeGreaterThanOrEqual(baseline.summary.warmLandTiles);
+    expect(tropicalRainforest).toBeGreaterThanOrEqual(baselineRainforest);
+    expect(tropicalRainforest).toBeGreaterThan(0);
+    expect(
+      tropicalWoods / Math.max(1, tropicalRainforest),
+    ).toBeLessThanOrEqual(
+      baselineWoods / Math.max(1, baselineRainforest),
+    );
+  });
+
+  it("lets tectonic controls thin mountain bands without removing uplands entirely", () => {
+    const broad = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      tectonicPlateDensity: 1.45,
+      mountainUpliftFalloff: 1,
+    });
+    const spined = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      tectonicPlateDensity: 1.45,
+      mountainUpliftFalloff: 2.4,
+    });
+
+    const broadMountains = broad.summary.featureCounts.mountains ?? 0;
+    const spinedMountains = spined.summary.featureCounts.mountains ?? 0;
+
+    expect((broad.summary.featureCounts.hills ?? 0) + broadMountains).toBeGreaterThan(0);
+    expect((spined.summary.featureCounts.hills ?? 0) + spinedMountains).toBeGreaterThan(0);
+    expect(spinedMountains).toBeLessThanOrEqual(broadMountains);
+  });
+
+  it("adds inland lake size variety when lake controls are raised", () => {
+    const baseline = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      inlandLakeDensity: 1,
+      inlandLakeVariation: 0,
+    });
+    const varied = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      inlandLakeDensity: 1.5,
+      inlandLakeVariation: 1.35,
+    });
+
+    const baselineLakeClusters = getTerrainClusterSizes(baseline, "lake");
+    const variedLakeClusters = getTerrainClusterSizes(varied, "lake");
+
+    expect(varied.summary.lakeTiles).toBeGreaterThanOrEqual(baseline.summary.lakeTiles);
+    expect(Math.max(0, ...variedLakeClusters)).toBeGreaterThanOrEqual(Math.max(0, ...baselineLakeClusters));
+    expect(variedLakeClusters.some((size) => size > 1)).toBe(true);
   });
 
   it("keeps worldgen summaries deterministic for the same seed and type", () => {
