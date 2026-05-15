@@ -2,7 +2,13 @@
 
 import { useDeferredValue, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import type { GeneratedWorldSnapshot, MapGenerationType, WorldgenSettings, WorldgenStageName } from "@civ/logic";
-import { generateWorldSnapshot, resolveWorldgenSettings, WORLDGEN_PRESET_DEFINITIONS } from "@civ/logic";
+import {
+  generateWorldSnapshot,
+  hasExplicitWorldgenZones,
+  resolveWorldgenSettings,
+  summarizeWorldgenComposition,
+  WORLDGEN_PRESET_DEFINITIONS,
+} from "@civ/logic";
 import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, type WorldgenBlendMode, type WorldgenOverlayLayerId } from "@civ/types";
 import { buildWorldgenComparisonData } from "@/lib/worldgenComparison";
 import {
@@ -355,9 +361,19 @@ export function MapgenSidebar({
   const parsedRiverDensity = Number(draftRiverDensity);
   const isSeedValid = Number.isInteger(parsedSeed) && Number.isFinite(parsedSeed) && parsedSeed > 0;
   const isRiverDensityValid = Number.isFinite(parsedRiverDensity) && parsedRiverDensity > 0;
+  const zoneBackedWorld = hasExplicitWorldgenZones(worldgen);
+  const nextBlendStrength = draftLandmassBlendMode === "none" ? 0 : draftLandmassBlendStrength;
+  const composerControlsChanged = (
+    draftMapType !== worldgen.mapType
+    || draftSecondaryMapType !== worldgen.secondaryMapType
+    || draftLandmassBlendMode !== worldgen.landmassBlendMode
+    || nextBlendStrength !== worldgen.landmassBlendStrength
+  );
 
   const nextWorldgen = useMemo<Required<WorldgenSettings> | null>(() => {
     if (!isSeedValid || !isRiverDensityValid) return null;
+
+    const preserveZones = zoneBackedWorld && !composerControlsChanged;
 
     return {
       ...worldgen,
@@ -368,15 +384,17 @@ export function MapgenSidebar({
       isWrapped: draftWrapped,
       mapSize: draftMapSize,
       landmassBlendMode: draftLandmassBlendMode,
-      landmassBlendStrength: draftLandmassBlendMode === "none" ? 0 : draftLandmassBlendStrength,
+      landmassBlendStrength: nextBlendStrength,
       equatorThickness: draftEquatorThickness,
       rainforestDensity: draftRainforestDensity,
       tectonicPlateDensity: draftTectonicPlateDensity,
       mountainUpliftFalloff: draftMountainUpliftFalloff,
       inlandLakeDensity: draftInlandLakeDensity,
       inlandLakeVariation: draftInlandLakeVariation,
+      zones: preserveZones ? worldgen.zones : [],
     };
   }, [
+    composerControlsChanged,
     draftEquatorThickness,
     draftInlandLakeDensity,
     draftInlandLakeVariation,
@@ -391,9 +409,11 @@ export function MapgenSidebar({
     draftWrapped,
     isRiverDensityValid,
     isSeedValid,
+    nextBlendStrength,
     parsedRiverDensity,
     parsedSeed,
     worldgen,
+    zoneBackedWorld,
   ]);
   const currentViewport = useMemo(
     () => deriveWorldgenViewportDimensions(worldgen.mapSize),
@@ -421,6 +441,7 @@ export function MapgenSidebar({
     || nextWorldgen.inlandLakeVariation !== worldgen.inlandLakeVariation
   );
   const currentPresetId = useMemo(() => findMatchingWorldgenPreset(worldgen), [worldgen]);
+  const compositionSummary = useMemo(() => summarizeWorldgenComposition(worldgen), [worldgen]);
   const currentRecipeText = useMemo(
     () => buildWorldgenRecipeTextFromWorldgen(worldgen, {
       captureStages: stageInspectionEnabled ? WORLDGEN_STAGE_NAMES : [],
@@ -750,6 +771,9 @@ export function MapgenSidebar({
           <span className="rounded-full border border-white/8 bg-white/[0.03] px-2 py-1">
             {generationStatus === "queued" ? "expert edit queued" : generationStatus === "applying" || isApplying ? "generating" : "ready"}
           </span>
+          <span className="rounded-full border border-white/8 bg-white/[0.03] px-2 py-1">
+            {compositionSummary.source === "zones" ? "zone-backed" : compositionSummary.kind === "legacy-blend" ? "legacy blend" : "single profile"}
+          </span>
         </div>
       </section>
 
@@ -894,7 +918,9 @@ export function MapgenSidebar({
               <div className="grid gap-2">
                 <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Landmass Composer</p>
                 <p className="text-xs text-slate-500">
-                  Blend a secondary generator into the active map for quadrant and regional hybrid worlds.
+                  {zoneBackedWorld
+                    ? "This world is currently driven by canonical zones from its recipe. Seed, size, and climate edits will preserve that composition, while changing the composer controls will switch back to quick-compose legacy blending."
+                    : "Blend a secondary generator into the active map for quadrant and regional hybrid worlds."}
                 </p>
               </div>
 

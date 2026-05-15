@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { generateWorldSnapshot } from "../src/worldgen";
+import { buildWorldgenAuditMetrics, generateWorldSnapshot } from "../src/worldgen";
+
+const BASELINE_HEIGHT = 48;
+const BASELINE_WIDTH = Math.round(BASELINE_HEIGHT * (16 / 10));
 
 const FIXTURES = [
   {
@@ -25,6 +28,51 @@ const FIXTURES = [
     width: 24,
     height: 24,
     worldgen: { mapType: "pangaea" as const, seed: 42, riverDensity: 1.8, mapSize: 24 },
+  },
+  {
+    name: "archipelago-baseline",
+    width: BASELINE_WIDTH,
+    height: BASELINE_HEIGHT,
+    worldgen: { mapType: "archipelago" as const, seed: 8219867, mapSize: BASELINE_HEIGHT },
+  },
+  {
+    name: "archipelago-wrapped",
+    width: BASELINE_WIDTH,
+    height: BASELINE_HEIGHT,
+    worldgen: { mapType: "archipelago" as const, seed: 8219867, isWrapped: true, mapSize: BASELINE_HEIGHT },
+  },
+  {
+    name: "small-continents-baseline",
+    width: BASELINE_WIDTH,
+    height: BASELINE_HEIGHT,
+    worldgen: { mapType: "small-continents" as const, seed: 8219867, mapSize: BASELINE_HEIGHT },
+  },
+  {
+    name: "legacy-archipelago-composition",
+    width: BASELINE_WIDTH,
+    height: BASELINE_HEIGHT,
+    worldgen: {
+      mapType: "continents" as const,
+      secondaryMapType: "archipelago" as const,
+      landmassBlendMode: "west-east" as const,
+      landmassBlendStrength: 0.75,
+      seed: 8219867,
+      mapSize: BASELINE_HEIGHT,
+    },
+  },
+  {
+    name: "zone-archipelago-composition",
+    width: BASELINE_WIDTH,
+    height: BASELINE_HEIGHT,
+    worldgen: {
+      mapType: "continents" as const,
+      seed: 8219867,
+      mapSize: BASELINE_HEIGHT,
+      zones: [
+        { mapType: "continents" as const, weight: { type: "gradient" as const, axis: "x" as const, direction: "negative" as const, edgeSoftness: 0.18 } },
+        { mapType: "archipelago" as const, weight: { type: "gradient" as const, axis: "x" as const, direction: "positive" as const, edgeSoftness: 0.18 } },
+      ],
+    },
   },
 ] as const;
 
@@ -98,6 +146,7 @@ describe("golden worldgen fixtures", () => {
     expect({
       worldgen: snapshot.worldgen,
       summary: snapshot.summary,
+      audit: buildWorldgenAuditMetrics(snapshot),
       riverPathCount: snapshot.riverPaths.length,
       spawnRecommendations: snapshot.spawnRecommendations,
       riverDiagnostics: buildRiverDiagnostics(snapshot),

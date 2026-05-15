@@ -2,6 +2,7 @@ import {
   resolveWorldgenSettings,
   WORLDGEN_PRESET_DEFINITIONS,
   normalizeWorldgenRecipe,
+  worldgenCompositionsEqual,
 } from "@civ/logic";
 import type {
   WorldgenRecipe,
@@ -69,12 +70,7 @@ export function findMatchingWorldgenPreset(
 ): WorldgenRecipePresetId | null {
   for (const preset of WORLDGEN_PRESET_DEFINITIONS) {
     const presetWorldgen = resolveWorldgenSettings(preset.worldgen);
-    const hasActiveBlend = worldgen.landmassBlendMode !== "none" || worldgen.landmassBlendStrength > 0;
-    const hasMatchingComposer = !hasActiveBlend || (
-      presetWorldgen.landmassBlendMode === worldgen.landmassBlendMode
-      && nearlyEqual(presetWorldgen.landmassBlendStrength, worldgen.landmassBlendStrength)
-      && presetWorldgen.secondaryMapType === worldgen.secondaryMapType
-    );
+    const hasMatchingComposer = worldgenCompositionsEqual(worldgen, presetWorldgen);
 
     const hasMatchingCore = (
       presetWorldgen.mapType === worldgen.mapType

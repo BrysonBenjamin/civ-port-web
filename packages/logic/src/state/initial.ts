@@ -38,15 +38,12 @@ import {
   hasRiverEdge,
   isWaterTerrain,
   type HexEdgeMap,
-  type MapGenerationType,
   type TerrainFeature,
   type WorldgenSettings,
-  type WorldgenZone,
-  type WorldgenZoneWeightDescriptor,
 } from "@civ/types";
 import {
-  estimateZoneEffectiveArea,
-  sampleZoneWeights,
+  resolveWorldgenComposition,
+  sampleResolvedWorldgenCompositionWeights,
 } from "../worldgen/blend";
 import type {
   GeneratedTileSample,
@@ -63,10 +60,6 @@ import {
 } from "../worldgen/resources";
 import { applyShallowCoastlines, applyCoastalMoisture } from "../worldgen/coastal";
 import {
-  type Plate,
-  buildContinentalPlates,
-  deriveSecondaryEffectiveArea,
-  resolveLandmassBlendWeight,
   sampleLandmassField,
 } from "../worldgen/landmass";
 import {
@@ -96,93 +89,42 @@ function generateTileSamples(
   const volcanicNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:volcanic"));
   const ridgeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:ridge"));
 
-  // --- Zone-based landmass blending (T-L112) ---
-  // When options.zones is non-empty, use the zone system. Otherwise use the legacy
-  // two-type blend path to preserve exact numeric output for all existing recipes.
-  const useZonePath = options.zones.length > 0;
-
-  interface ResolvedWorldgenZone {
-    readonly mapType: MapGenerationType;
-    readonly weight: WorldgenZoneWeightDescriptor;
-    readonly macroNoise: ReturnType<typeof createPerlinNoise2D>;
-    readonly plates: readonly Plate[];
-  }
-
-  let resolvedZones: readonly ResolvedWorldgenZone[] = [];
-
-  if (useZonePath) {
-    resolvedZones = options.zones.map((zone: WorldgenZone, index: number) => {
-      const zoneSeed = deriveWorldgenSubstreamSeed(options.seed, `landmass:zone${index}`);
-      const zoneNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(zoneSeed, "landmass:macro"));
-      const usesPlates = zone.mapType === "continents" || zone.mapType === "small-continents";
-      const effectiveArea = estimateZoneEffectiveArea(zone.weight);
-      const zonePlates = usesPlates
-        ? buildContinentalPlates(zoneSeed, width, height, options.tectonicPlateDensity, zone.mapType, effectiveArea)
-        : [];
-      return { mapType: zone.mapType, weight: zone.weight, macroNoise: zoneNoise, plates: zonePlates };
-    });
-  }
-
-  // Legacy path setup (unchanged from pre-T-L112 for backward compat)
-  const macroNoise = useZonePath
-    ? createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:macro"))
-    : createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:macro"));
-  const secondarySeed = deriveWorldgenSubstreamSeed(options.seed, "landmass:secondary");
-  const secondaryMacroNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:macro:secondary"));
-
-  const legacyPrimaryNeedsPlates = options.mapType === "continents" || options.mapType === "small-continents";
-  const plates = legacyPrimaryNeedsPlates
-    ? buildContinentalPlates(options.seed, width, height, options.tectonicPlateDensity, options.mapType)
-    : [];
-
-  const legacySecondaryNeedsPlates = options.secondaryMapType === "continents" || options.secondaryMapType === "small-continents";
-  const secondaryPlates = legacySecondaryNeedsPlates
-    ? buildContinentalPlates(secondarySeed, width, height, options.tectonicPlateDensity, options.secondaryMapType, deriveSecondaryEffectiveArea(options))
-    : [];
+  const composition = resolveWorldgenComposition(width, height, options);
 
   for (let column = 0; column < width; column++) {
     for (let r = 0; r < height; r++) {
       const index = (r * width) + column;
-      let composedLandmass: { heightValue: number; tectonicPressure: number };
+      const nx = width <= 1 ? 0.5 : column / (width - 1);
+      const ny = height <= 1 ? 0.5 : r / (height - 1);
+      const weights = sampleResolvedWorldgenCompositionWeights(composition, nx, ny);
+      let heightValue = 0;
+      let tectonicPressure = 0;
+      let dominantMapType = composition.zones[0]?.mapType ?? options.mapType;
+      let dominantWeight = Number.NEGATIVE_INFINITY;
 
-      if (useZonePath) {
-        const nx = width <= 1 ? 0.5 : column / (width - 1);
-        const ny = height <= 1 ? 0.5 : r / (height - 1);
-        const weights = sampleZoneWeights(nx, ny, resolvedZones.map((z) => z.weight));
-        let heightValue = 0;
-        let tectonicPressure = 0;
-        for (let zi = 0; zi < resolvedZones.length; zi++) {
-          const zone = resolvedZones[zi]!;
-          const lm = sampleLandmassField(
-            column, r, width, height,
-            zone.mapType, zone.macroNoise, zone.plates,
-            options.mountainUpliftFalloff,
-          );
-          heightValue += lm.heightValue * weights[zi]!;
-          tectonicPressure += lm.tectonicPressure * weights[zi]!;
+      for (let zoneIndex = 0; zoneIndex < composition.zones.length; zoneIndex++) {
+        const zone = composition.zones[zoneIndex]!;
+        const zoneWeight = weights[zoneIndex] ?? 0;
+        if (zoneWeight > dominantWeight) {
+          dominantWeight = zoneWeight;
+          dominantMapType = zone.mapType;
         }
-        composedLandmass = { heightValue, tectonicPressure };
-      } else {
+
         const landmass = sampleLandmassField(
-          column, r, width, height,
-          options.mapType, macroNoise, plates,
+          column,
+          r,
+          width,
+          height,
+          zone.mapType,
+          zone.macroNoise,
+          zone.plates,
           options.mountainUpliftFalloff,
         );
-        const landmassBlendWeight = resolveLandmassBlendWeight(column, r, width, height, options);
-        const secondaryLandmass = landmassBlendWeight > 0
-          ? sampleLandmassField(
-            column, r, width, height,
-            options.secondaryMapType, secondaryMacroNoise, secondaryPlates,
-            options.mountainUpliftFalloff,
-          )
-          : null;
-        composedLandmass = secondaryLandmass
-          ? {
-            heightValue: (landmass.heightValue * (1 - landmassBlendWeight)) + (secondaryLandmass.heightValue * landmassBlendWeight),
-            tectonicPressure: (landmass.tectonicPressure * (1 - landmassBlendWeight)) + (secondaryLandmass.tectonicPressure * landmassBlendWeight),
-          }
-          : landmass;
+        heightValue += landmass.heightValue * zoneWeight;
+        tectonicPressure += landmass.tectonicPressure * zoneWeight;
       }
+
+      const composedLandmass = { heightValue, tectonicPressure };
       const relief = fractalNoise2D(reliefNoise, column - 17.2, r + 9.8, {
         octaves: 4,
         frequency: 0.12,
@@ -199,9 +141,8 @@ function generateTileSamples(
       const upliftBias = clampUnit(
         (composedLandmass.heightValue - COAST_HEIGHT_THRESHOLD) / (1 - COAST_HEIGHT_THRESHOLD),
       );
-      const primaryMapType = useZonePath ? (resolvedZones[0]?.mapType ?? options.mapType) : options.mapType;
-      const ridgeBoost = primaryMapType === "pangaea" ? 0.28 : 0.24;
-      const pressureBoost = primaryMapType === "pangaea" ? 0.24 : 0.2;
+      const ridgeBoost = dominantMapType === "pangaea" ? 0.28 : 0.24;
+      const pressureBoost = dominantMapType === "pangaea" ? 0.24 : 0.2;
       const tectonicBoost = Math.pow(composedLandmass.tectonicPressure, options.mountainUpliftFalloff);
       const mountainSignal = clampUnit(
         (relief * (1 + (tectonicBoost * 1.8)))

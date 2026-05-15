@@ -47,6 +47,7 @@ const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "mountainUpliftFalloff",
   "inlandLakeDensity",
   "inlandLakeVariation",
+  "zones",
 ];
 
 function isHexClickedMessage(message: unknown): message is HexClickedMessage {

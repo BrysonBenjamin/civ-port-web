@@ -3,9 +3,32 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
+const ENGINE_CONNECT_TIMEOUT_MS = 1600;
+
+type EngineConnectionState = "checking" | "connected" | "unreachable";
 
 function buildUrl(url: string, attempt: number): string {
   return `${url}${url.includes("?") ? "&" : "?"}env=production&attempt=${attempt}`;
+}
+
+export function resolveEngineEndpointInfo(url: string) {
+  try {
+    const base = typeof window === "undefined" ? "http://localhost" : window.location.origin;
+    const resolved = new URL(url, base);
+    const hostname = resolved.hostname;
+    const isLocal = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+    return {
+      href: resolved.toString(),
+      origin: resolved.origin,
+      isLocal,
+    };
+  } catch {
+    return {
+      href: url,
+      origin: "*",
+      isLocal: false,
+    };
+  }
 }
 
 export function getEngineOrigin(url: string): string {
@@ -38,15 +61,16 @@ export function useEngine(): EngineContextValue {
 
 export function EngineProvider({ children }: { children: React.ReactNode }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [connected, setConnected] = useState(false);
-  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [connectionState, setConnectionState] = useState<EngineConnectionState>("checking");
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
   const [frameAttempt, setFrameAttempt] = useState(0);
-  const [engineOffline, setEngineOffline] = useState(false);
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
+  const engineEndpoint = resolveEngineEndpointInfo(ENGINE_URL);
+  const connected = connectionState === "connected";
+  const engineUnavailable = connectionState === "unreachable";
 
   useEffect(() => {
     setWebGpuSupported("gpu" in navigator);
@@ -83,20 +107,18 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (connected || !frameLoaded) return;
+    if (connected || webGpuSupported === false) return;
 
     const retryTimer = window.setTimeout(() => {
       if (process.env.NODE_ENV !== "production") {
         console.warn("[EngineProvider] engine did not signal ready; retrying iframe load");
       }
-      setEngineOffline(true);
-      setConnected(false);
-      setFrameLoaded(false);
+      setConnectionState("unreachable");
       setFrameAttempt((value) => value + 1);
-    }, 1600);
+    }, ENGINE_CONNECT_TIMEOUT_MS);
 
     return () => window.clearTimeout(retryTimer);
-  }, [connected, frameLoaded]);
+  }, [connected, frameAttempt, webGpuSupported]);
 
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
@@ -105,8 +127,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
         if (process.env.NODE_ENV !== "production") {
           console.log("[EngineProvider] ENGINE_READY");
         }
-        setEngineOffline(false);
-        setConnected(true);
+        setConnectionState("connected");
         setLastSentSeed(null);
         return;
       }
@@ -117,6 +138,12 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("message", handleMessage);
     };
   }, []);
+
+  const retryNow = useCallback(() => {
+    setFrameAttempt((value) => value + 1);
+  }, []);
+
+  const effectiveIframeClass = connected ? iframeClass : "pointer-events-none";
 
   return (
     <EngineContext.Provider value={{ connected, lastSentSeed, sendToEngine, onEngineMessage, setIframeClass }}>
@@ -145,17 +172,60 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
         <iframe
           ref={iframeRef}
           src={buildUrl(ENGINE_URL, frameAttempt)}
-          className={`fixed inset-0 w-screen h-screen border-0 z-0 ${iframeClass}`}
-          onLoad={() => {
-            setFrameLoaded(true);
-            setConnected(false);
-          }}
+          className={`fixed inset-0 z-0 h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
           title="Game Engine"
         />
       )}
-      {engineOffline ? (
-        <div className="pointer-events-none fixed bottom-4 right-4 z-40 rounded-2xl border border-amber-400/20 bg-slate-950/88 px-4 py-3 text-[11px] uppercase tracking-[0.2em] text-amber-200 shadow-xl shadow-slate-950/50 backdrop-blur-md">
-          Waiting for engine on 127.0.0.1:5173
+      {engineUnavailable ? (
+        <div
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center px-6"
+          data-testid="engine-unavailable-overlay"
+        >
+          <div className="pointer-events-auto w-full max-w-lg rounded-3xl border border-amber-400/20 bg-slate-950/92 p-6 text-slate-50 shadow-2xl shadow-slate-950/60 backdrop-blur-md">
+            <div className="mb-3 flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-500/10 text-2xl text-amber-200">
+                ⚠
+              </div>
+              <div>
+                <h2 className="text-xl font-semibold">Engine unavailable</h2>
+                <p className="text-sm text-slate-300">
+                  The play shell loaded, but the embedded engine did not come online.
+                </p>
+              </div>
+            </div>
+
+            <div className="mb-4 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-sm text-slate-300">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                Engine URL
+              </div>
+              <code className="break-all text-slate-100">{engineEndpoint.href}</code>
+            </div>
+
+            {engineEndpoint.isLocal ? (
+              <div className="space-y-2 text-sm text-slate-300">
+                <p>Run <code className="rounded bg-slate-900 px-1.5 py-0.5 text-slate-100">pnpm dev:play</code> from the repo root.</p>
+                <p>Or run <code className="rounded bg-slate-900 px-1.5 py-0.5 text-slate-100">pnpm dev</code> inside <code className="rounded bg-slate-900 px-1.5 py-0.5 text-slate-100">apps/engine</code>.</p>
+              </div>
+            ) : (
+              <div className="space-y-2 text-sm text-slate-300">
+                <p>The engine endpoint is currently unreachable.</p>
+                <p>Retry after the engine deployment becomes available.</p>
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-between gap-4">
+              <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
+                Retrying automatically
+              </p>
+              <button
+                type="button"
+                onClick={retryNow}
+                className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-sm font-semibold text-amber-100 transition hover:bg-amber-500/20"
+              >
+                Retry now
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
       {children}

@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "turbo dev --filter=@civ/portal",
+    "dev:play": "turbo dev --filter=@civ/portal --filter=@civ/engine",
+    "dev:portal": "turbo dev --filter=@civ/portal",
+    "dev:engine": "turbo dev --filter=@civ/engine",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck"

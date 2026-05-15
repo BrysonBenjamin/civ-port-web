@@ -1,6 +1,6 @@
-import { createWorldgenSubstream } from "./random";
 import { createPerlinNoise2D, fractalNoise2D, clampUnit, falloff } from "@civ/math";
-import type { MapGenerationType, WorldgenSettings } from "@civ/types";
+import type { MapGenerationType } from "@civ/types";
+import { createWorldgenSubstream } from "./random";
 
 export interface Plate {
   readonly x: number;
@@ -10,20 +10,303 @@ export interface Plate {
   readonly lift: number;
 }
 
+interface NoiseFieldProfile {
+  readonly offsetQ: number;
+  readonly offsetR: number;
+  readonly octaves: number;
+  readonly frequency: number;
+  readonly lacunarity: number;
+  readonly gain: number;
+}
+
+interface BaseLandmassProfile {
+  readonly mapType: MapGenerationType;
+  readonly macro: NoiseFieldProfile;
+}
+
+interface RadialLandmassProfile extends BaseLandmassProfile {
+  readonly kind: "radial";
+  readonly radialDivisor: number;
+  readonly heightScale: number;
+  readonly macroWeight: number;
+  readonly heightBias: number;
+  readonly tectonicThreshold: number;
+  readonly tectonicScale: number;
+}
+
+interface ScatterLandmassProfile extends BaseLandmassProfile {
+  readonly kind: "scatter";
+  readonly scatter: NoiseFieldProfile;
+  readonly macroWeight: number;
+  readonly scatterWeight: number;
+  readonly scatterExponent: number;
+  readonly scatterThreshold?: number;
+  readonly scatterGain?: number;
+  readonly heightBias: number;
+}
+
+interface PlateLandmassProfile extends BaseLandmassProfile {
+  readonly kind: "plate";
+  readonly upliftScale: number;
+  readonly macroWeight: number;
+  readonly heightBias: number;
+  readonly scatter?: {
+    readonly field: NoiseFieldProfile;
+    readonly weight: number;
+  };
+}
+
+export type LandmassProfile =
+  | RadialLandmassProfile
+  | ScatterLandmassProfile
+  | PlateLandmassProfile;
+
+const BASE_MACRO_FIELD: NoiseFieldProfile = {
+  offsetQ: 11.7,
+  offsetR: -8.9,
+  octaves: 4,
+  frequency: 0.065,
+  lacunarity: 2.1,
+  gain: 0.56,
+};
+
 export const PLATE_TYPE_CONFIG = {
   continents: { minPlates: 3, maxPlates: 9, tilesPerPlateUnit: 7.5, plateScale: 1.0 },
   "small-continents": { minPlates: 4, maxPlates: 14, tilesPerPlateUnit: 4.5, plateScale: 0.6 },
 } as const;
 
-function smoothstep(min: number, max: number, value: number): number {
-  if (min === max) return value < min ? 0 : 1;
-  const t = Math.max(0, Math.min(1, (value - min) / (max - min)));
-  return t * t * (3 - (2 * t));
-}
+export const LANDMASS_PROFILES: Record<MapGenerationType, LandmassProfile> = {
+  pangaea: {
+    kind: "radial",
+    mapType: "pangaea",
+    macro: BASE_MACRO_FIELD,
+    radialDivisor: 1.28,
+    heightScale: 0.82,
+    macroWeight: 0.42,
+    heightBias: -0.08,
+    tectonicThreshold: 0.45,
+    tectonicScale: 1.25,
+  },
+  continents: {
+    kind: "plate",
+    mapType: "continents",
+    macro: BASE_MACRO_FIELD,
+    upliftScale: 1.72,
+    macroWeight: 0.28,
+    heightBias: -0.02,
+  },
+  "small-continents": {
+    kind: "plate",
+    mapType: "small-continents",
+    macro: BASE_MACRO_FIELD,
+    upliftScale: 1.58,
+    macroWeight: 0.32,
+    heightBias: -0.01,
+    scatter: {
+      field: {
+        offsetQ: -33.6,
+        offsetR: 28.4,
+        octaves: 3,
+        frequency: 0.2,
+        lacunarity: 2.2,
+        gain: 0.52,
+      },
+      weight: 0.22,
+    },
+  },
+  archipelago: {
+    kind: "scatter",
+    mapType: "archipelago",
+    macro: BASE_MACRO_FIELD,
+    scatter: {
+      offsetQ: -53.4,
+      offsetR: 37.2,
+      octaves: 4,
+      frequency: 0.23,
+      lacunarity: 2.35,
+      gain: 0.54,
+    },
+    macroWeight: 0.18,
+    scatterWeight: 0.94,
+    scatterExponent: 1.15,
+    scatterThreshold: 0.32,
+    scatterGain: 1.9,
+    heightBias: -0.02,
+  },
+};
 
 function normalizeAxis(value: number, max: number): number {
   if (max <= 1) return 0;
   return ((value / (max - 1)) * 2) - 1;
+}
+
+function sampleNoiseField(
+  noise: ReturnType<typeof createPerlinNoise2D>,
+  q: number,
+  r: number,
+  profile: NoiseFieldProfile,
+): number {
+  return fractalNoise2D(noise, q + profile.offsetQ, r + profile.offsetR, {
+    octaves: profile.octaves,
+    frequency: profile.frequency,
+    lacunarity: profile.lacunarity,
+    gain: profile.gain,
+  });
+}
+
+function samplePlateField(
+  x: number,
+  y: number,
+  plates: readonly Plate[],
+  upliftFalloff: number,
+): { lift: number; pressure: number } {
+  let nearest = Number.POSITIVE_INFINITY;
+  let secondNearest = Number.POSITIVE_INFINITY;
+  let closestPlate: Plate | null = null;
+
+  for (const plate of plates) {
+    const dx = (x - plate.x) / plate.radiusX;
+    const dy = (y - plate.y) / plate.radiusY;
+    const distance = Math.hypot(dx, dy);
+
+    if (distance < nearest) {
+      secondNearest = nearest;
+      nearest = distance;
+      closestPlate = plate;
+    } else if (distance < secondNearest) {
+      secondNearest = distance;
+    }
+  }
+
+  const lift = closestPlate
+    ? clampUnit((1 - Math.min(nearest, 1.35)) * closestPlate.lift)
+    : 0;
+  const boundaryGap = Math.abs(secondNearest - nearest);
+  const collisionBand = clampUnit(1 - Math.min(boundaryGap * 3.2, 1));
+  const pressure = Math.pow(
+    clampUnit(collisionBand * clampUnit(1.1 - nearest)),
+    upliftFalloff,
+  );
+
+  return { lift, pressure };
+}
+
+function sampleClusteredPlateLift(
+  x: number,
+  y: number,
+  plates: readonly Plate[],
+  upliftFalloff: number,
+): number {
+  const upliftExponent = 0.95 + ((upliftFalloff - 1) * 0.35);
+  return clampUnit(
+    plates.reduce((sum, plate) => {
+      const dx = (x - plate.x) / (plate.radiusX * 0.98);
+      const dy = (y - plate.y) / (plate.radiusY * 1.04);
+      const distance = Math.hypot(dx, dy);
+      return sum + (Math.pow(clampUnit(1 - distance), upliftExponent) * plate.lift);
+    }, 0) / 1.45,
+  );
+}
+
+function composeRadialLandmass(
+  profile: RadialLandmassProfile,
+  x: number,
+  y: number,
+  macro: number,
+): { heightValue: number; tectonicPressure: number } {
+  const radialMask = falloff(Math.hypot(x, y) / profile.radialDivisor);
+  return {
+    heightValue: clampUnit(
+      (radialMask * profile.heightScale)
+      + (macro * profile.macroWeight)
+      + profile.heightBias,
+    ),
+    tectonicPressure: clampUnit((macro - profile.tectonicThreshold) * profile.tectonicScale),
+  };
+}
+
+function composeScatterLandmass(
+  profile: ScatterLandmassProfile,
+  macroNoise: ReturnType<typeof createPerlinNoise2D>,
+  q: number,
+  r: number,
+  macro: number,
+): { heightValue: number; tectonicPressure: number } {
+  const scatter = sampleNoiseField(macroNoise, q, r, profile.scatter);
+  const shapedScatter = profile.scatterThreshold !== undefined || profile.scatterGain !== undefined
+    ? clampUnit((scatter - (profile.scatterThreshold ?? 0)) * (profile.scatterGain ?? 1))
+    : scatter;
+  return {
+    heightValue: clampUnit(
+      (macro * profile.macroWeight)
+      + (Math.pow(shapedScatter, profile.scatterExponent) * profile.scatterWeight)
+      + profile.heightBias,
+    ),
+    tectonicPressure: 0,
+  };
+}
+
+function composePlateLandmass(
+  profile: PlateLandmassProfile,
+  macroNoise: ReturnType<typeof createPerlinNoise2D>,
+  plates: readonly Plate[],
+  q: number,
+  r: number,
+  x: number,
+  y: number,
+  macro: number,
+  upliftFalloff: number,
+): { heightValue: number; tectonicPressure: number } {
+  const plateField = samplePlateField(x, y, plates, upliftFalloff);
+  const clusteredLift = sampleClusteredPlateLift(x, y, plates, upliftFalloff);
+  const scatterContribution = profile.scatter
+    ? sampleNoiseField(macroNoise, q, r, profile.scatter.field) * profile.scatter.weight
+    : 0;
+
+  return {
+    heightValue: clampUnit(
+      (clusteredLift * profile.upliftScale)
+      + (macro * profile.macroWeight)
+      + scatterContribution
+      + profile.heightBias,
+    ),
+    tectonicPressure: plateField.pressure,
+  };
+}
+
+export function resolveLandmassProfile(mapType: MapGenerationType): LandmassProfile {
+  return LANDMASS_PROFILES[mapType];
+}
+
+export function isPlateDrivenMapType(mapType: MapGenerationType): boolean {
+  return resolveLandmassProfile(mapType).kind === "plate";
+}
+
+export function sampleMacroField(
+  q: number,
+  r: number,
+  macroNoise: ReturnType<typeof createPerlinNoise2D>,
+  mapType: MapGenerationType,
+): number {
+  return sampleNoiseField(macroNoise, q, r, resolveLandmassProfile(mapType).macro);
+}
+
+export function sampleIslandScatterField(
+  q: number,
+  r: number,
+  macroNoise: ReturnType<typeof createPerlinNoise2D>,
+  mapType: Extract<MapGenerationType, "archipelago" | "small-continents">,
+): number {
+  const profile = resolveLandmassProfile(mapType);
+  if (profile.kind === "scatter") {
+    return sampleNoiseField(macroNoise, q, r, profile.scatter);
+  }
+
+  if (profile.kind === "plate" && profile.scatter) {
+    return sampleNoiseField(macroNoise, q, r, profile.scatter.field);
+  }
+
+  return 0;
 }
 
 export function buildContinentalPlates(
@@ -76,85 +359,6 @@ export function buildContinentalPlates(
   return basePlates;
 }
 
-export function deriveSecondaryEffectiveArea(options: Required<WorldgenSettings>): number {
-  switch (options.landmassBlendMode) {
-    case "none": return 0;
-    case "west-east":
-    case "north-south":
-    case "quadrants": return 0.5 * options.landmassBlendStrength;
-    default: return 0.5;
-  }
-}
-
-export function resolveLandmassBlendWeight(
-  column: number,
-  row: number,
-  width: number,
-  height: number,
-  options: Required<WorldgenSettings>,
-): number {
-  if (
-    options.landmassBlendMode === "none"
-    || options.landmassBlendStrength <= 0
-    || options.secondaryMapType === options.mapType
-  ) {
-    return 0;
-  }
-
-  const x = width <= 1 ? 0.5 : column / Math.max(width - 1, 1);
-  const y = height <= 1 ? 0.5 : row / Math.max(height - 1, 1);
-
-  if (options.landmassBlendMode === "west-east") {
-    return smoothstep(0.18, 0.82, x) * options.landmassBlendStrength;
-  }
-
-  if (options.landmassBlendMode === "north-south") {
-    return smoothstep(0.18, 0.82, y) * options.landmassBlendStrength;
-  }
-
-  const horizontal = smoothstep(0.22, 0.78, x);
-  const vertical = smoothstep(0.22, 0.78, y);
-  const quadrantMix = (horizontal * (1 - vertical)) + ((1 - horizontal) * vertical);
-  return quadrantMix * options.landmassBlendStrength;
-}
-
-function samplePlateField(
-  x: number,
-  y: number,
-  plates: readonly Plate[],
-  upliftFalloff: number,
-): { lift: number; pressure: number } {
-  let nearest = Number.POSITIVE_INFINITY;
-  let secondNearest = Number.POSITIVE_INFINITY;
-  let closestPlate: Plate | null = null;
-
-  for (const plate of plates) {
-    const dx = (x - plate.x) / plate.radiusX;
-    const dy = (y - plate.y) / plate.radiusY;
-    const distance = Math.hypot(dx, dy);
-
-    if (distance < nearest) {
-      secondNearest = nearest;
-      nearest = distance;
-      closestPlate = plate;
-    } else if (distance < secondNearest) {
-      secondNearest = distance;
-    }
-  }
-
-  const lift = closestPlate
-    ? clampUnit((1 - Math.min(nearest, 1.35)) * closestPlate.lift)
-    : 0;
-  const boundaryGap = Math.abs(secondNearest - nearest);
-  const collisionBand = clampUnit(1 - Math.min(boundaryGap * 3.2, 1));
-  const pressure = Math.pow(
-    clampUnit(collisionBand * clampUnit(1.1 - nearest)),
-    upliftFalloff,
-  );
-
-  return { lift, pressure };
-}
-
 export function sampleLandmassField(
   q: number,
   r: number,
@@ -165,69 +369,29 @@ export function sampleLandmassField(
   plates: readonly Plate[],
   mountainUpliftFalloff: number,
 ): { heightValue: number; tectonicPressure: number } {
+  const profile = resolveLandmassProfile(mapType);
   const x = normalizeAxis(q, width);
   const y = normalizeAxis(r, height);
-  const macro = fractalNoise2D(macroNoise, q + 11.7, r - 8.9, {
-    octaves: 4,
-    frequency: 0.065,
-    lacunarity: 2.1,
-    gain: 0.56,
-  });
+  const macro = sampleMacroField(q, r, macroNoise, mapType);
 
-  if (mapType === "pangaea") {
-    const radialMask = falloff(Math.hypot(x, y) / 1.28);
-    return {
-      heightValue: clampUnit((radialMask * 0.82) + (macro * 0.42) - 0.08),
-      tectonicPressure: clampUnit((macro - 0.45) * 1.25),
-    };
+  switch (profile.kind) {
+    case "radial":
+      return composeRadialLandmass(profile, x, y, macro);
+
+    case "scatter":
+      return composeScatterLandmass(profile, macroNoise, q, r, macro);
+
+    case "plate":
+      return composePlateLandmass(
+        profile,
+        macroNoise,
+        plates,
+        q,
+        r,
+        x,
+        y,
+        macro,
+        mountainUpliftFalloff,
+      );
   }
-
-  if (mapType === "archipelago") {
-    // High-frequency scatter noise — re-sample the same noise at a different offset/frequency
-    const scatter = fractalNoise2D(macroNoise, q - 53.4, r + 37.2, {
-      octaves: 3,
-      frequency: 0.22,
-      lacunarity: 2.3,
-      gain: 0.55,
-    });
-    // Blend medium-frequency macro with high-frequency scatter, bias downward for ~27% land
-    const combined = (macro * 0.65) + (scatter * 0.35);
-    return {
-      heightValue: clampUnit((combined * 0.88) - 0.28),
-      tectonicPressure: 0,
-    };
-  }
-
-  // "continents" and "small-continents" both use the plate field.
-  // Plate size/count differ: small-continents gets smaller plates from buildContinentalPlates.
-  const plateField = samplePlateField(x, y, plates, mountainUpliftFalloff);
-  const upliftExponent = 0.95 + ((mountainUpliftFalloff - 1) * 0.35);
-  const clusteredLift = clampUnit(
-    plates.reduce((sum, plate) => {
-      const dx = (x - plate.x) / (plate.radiusX * 0.98);
-      const dy = (y - plate.y) / (plate.radiusY * 1.04);
-      const distance = Math.hypot(dx, dy);
-      return sum + (Math.pow(clampUnit(1 - distance), upliftExponent) * plate.lift);
-    }, 0) / 1.45,
-  );
-
-  if (mapType === "small-continents") {
-    // Island scatter: high-frequency pass of the same noise at a different coordinate offset
-    const islandNoise = fractalNoise2D(macroNoise, q - 33.6, r + 28.4, {
-      octaves: 3,
-      frequency: 0.20,
-      lacunarity: 2.2,
-      gain: 0.52,
-    });
-    // 80% continental formula + 20% island scatter to produce coastal island fringing
-    return {
-      heightValue: clampUnit((clusteredLift * 1.38) + (macro * 0.22) + (islandNoise * 0.20) - 0.04),
-      tectonicPressure: plateField.pressure,
-    };
-  }
-
-  return {
-    heightValue: clampUnit((clusteredLift * 1.72) + (macro * 0.28) - 0.02),
-    tectonicPressure: plateField.pressure,
-  };
 }

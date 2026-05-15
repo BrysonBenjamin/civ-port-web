@@ -93,6 +93,22 @@ function buildSpawnCandidates(
     .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
 }
 
+function buildFallbackSpawnCandidates(
+  map: Record<HexId, Tile>,
+): SpawnCandidate[] {
+  const tiles = Object.values(map);
+  const fallbackTiles = tiles.filter((tile) => isSpawnableTile(tile));
+  const sourceTiles = fallbackTiles.length > 0 ? fallbackTiles : tiles;
+
+  return sourceTiles
+    .map((tile) => ({
+      hexId: tile.hex_id,
+      coord: tile.coord,
+      score: 0,
+    }))
+    .sort((a, b) => a.hexId.localeCompare(b.hexId));
+}
+
 export function selectSpawnAssignments(
   map: Record<HexId, Tile>,
   debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
@@ -100,7 +116,15 @@ export function selectSpawnAssignments(
   height: number,
   isWrapped: boolean,
 ): readonly [SpawnAssignment, SpawnAssignment] {
-  const candidates = buildSpawnCandidates(map, debug, width, height, isWrapped);
+  const scoredCandidates = buildSpawnCandidates(map, debug, width, height, isWrapped);
+  const candidates = scoredCandidates.length > 0
+    ? scoredCandidates
+    : buildFallbackSpawnCandidates(map);
+
+  if (candidates.length === 0) {
+    throw new Error("Cannot assign spawn positions because the world map is empty.");
+  }
+
   const minPlayerDistance = Math.max(4, Math.floor(Math.min(width, height) * 0.45));
   const wrapOptions = getWrapOptions(width, isWrapped);
   const anchors = [

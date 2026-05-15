@@ -9,6 +9,7 @@ import {
   type WorldCurvatureSettings,
   type WrappedWorldBand,
 } from './terrain/wrappedWorld';
+import { isHillGradeTile, isMountainGradeTile } from './terrain/tilePlacement';
 import FeatureAssetInstanced, {
   type FeatureInstanceTransform,
   type FeatureMaterialRule,
@@ -54,7 +55,6 @@ const FOREST_TREE_HEIGHT = HexConstants.SIZE * 1.02;
 const RAINFOREST_TREE_HEIGHT = HexConstants.SIZE * 1.28;
 const MOUNTAIN_HEIGHT = HexConstants.SIZE * 1.55;
 const POND_HEIGHT = HexConstants.SIZE * 0.48;
-const MOUNTAIN_ELEVATION_MIN = 0.75;
 const TREE_SWAY: FeatureSwayOptions = {
   amplitude: 0.08,
   speed: 1.15,
@@ -113,16 +113,36 @@ function buildFeatureBatches(
 
     const [cx, cz] = axialToWorld(tile.coord.q, tile.coord.r, HexConstants.SIZE);
     const groundY = heightSampler ? heightSampler(cx, cz) : 0;
+    const hillGrade = isHillGradeTile(tile);
+    const hillBiasSeed = (tile.coord.q + 17) * 97 + (tile.coord.r + 29) * 131;
 
     if (tile.feature === 'woods') {
-      const total = 4;
+      const total = hillGrade ? 3 : 4;
+      const hillBiasAngle = seededRand(hillBiasSeed) * Math.PI * 2;
       for (let i = 0; i < total; i++) {
-        const angle = seededRand(seedBase * 7 + i * 13) * Math.PI * 2;
-        const radius = seededRand(seedBase * 11 + i * 17) * 0.42;
+        const angleNoise = seededRand(seedBase * 7 + i * 13);
+        const radiusNoise = seededRand(seedBase * 11 + i * 17);
+        const flankSign = i === 0 ? -1 : i === 1 ? 1 : 0;
+        const angle = hillGrade
+          ? (
+            flankSign === 0
+              ? hillBiasAngle + Math.PI + (angleNoise - 0.5) * 0.54
+              : hillBiasAngle
+                + flankSign * (0.98 + radiusNoise * 0.28)
+                + (angleNoise - 0.5) * 0.26
+          )
+          : angleNoise * Math.PI * 2;
+        const radius = hillGrade
+          ? (
+            flankSign === 0
+              ? 0.24 + radiusNoise * 0.08
+              : 0.3 + radiusNoise * 0.1
+          )
+          : radiusNoise * 0.42;
         const rotation = seededRand(seedBase * 19 + i * 5) * Math.PI * 2;
-        const scale = 0.82 + seededRand(seedBase * 23 + i * 7) * 0.34;
+        const scale = (hillGrade ? 0.76 : 0.82) + seededRand(seedBase * 23 + i * 7) * (hillGrade ? 0.24 : 0.34);
         const tx = cx + Math.cos(angle) * radius;
-        const tz = cz + Math.sin(angle) * radius;
+        const tz = cz + Math.sin(angle) * (hillGrade ? radius * 1.04 : radius);
         const ty = heightSampler ? heightSampler(tx, tz) : groundY;
 
         const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
@@ -132,14 +152,24 @@ function buildFeatureBatches(
     }
 
     if (tile.feature === 'rainforest') {
-      const total = 3;
+      const total = hillGrade ? 2 : 3;
+      const hillBiasAngle = seededRand(hillBiasSeed * 1.7 + 31) * Math.PI * 2;
       for (let i = 0; i < total; i++) {
-        const angle = seededRand(seedBase * 29 + i * 11) * Math.PI * 2;
-        const radius = seededRand(seedBase * 31 + i * 3) * 0.34;
+        const angleNoise = seededRand(seedBase * 29 + i * 11);
+        const radiusNoise = seededRand(seedBase * 31 + i * 3);
+        const flankSign = i === 0 ? -1 : 1;
+        const angle = hillGrade
+          ? hillBiasAngle
+            + flankSign * (1.04 + radiusNoise * 0.18)
+            + (angleNoise - 0.5) * 0.22
+          : angleNoise * Math.PI * 2;
+        const radius = hillGrade
+          ? 0.28 + radiusNoise * 0.08
+          : radiusNoise * 0.34;
         const rotation = seededRand(seedBase * 37 + i * 5) * Math.PI * 2;
-        const scale = 0.92 + seededRand(seedBase * 41 + i * 9) * 0.24;
+        const scale = (hillGrade ? 0.84 : 0.92) + seededRand(seedBase * 41 + i * 9) * (hillGrade ? 0.18 : 0.24);
         const tx = cx + Math.cos(angle) * radius;
-        const tz = cz + Math.sin(angle) * radius;
+        const tz = cz + Math.sin(angle) * (hillGrade ? radius * 1.04 : radius);
         const ty = heightSampler ? heightSampler(tx, tz) : groundY;
 
         const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
@@ -148,11 +178,7 @@ function buildFeatureBatches(
       continue;
     }
 
-    if (
-      tile.feature === 'mountains' ||
-      tile.feature === 'volcano' ||
-      (tile.elevation ?? 0) >= MOUNTAIN_ELEVATION_MIN
-    ) {
+    if (isMountainGradeTile(tile)) {
       const rotation = seededRand(seedBase * 43) * Math.PI * 2;
       const scale = 0.94 + seededRand(seedBase * 47) * 0.16;
       const position = applyWrappedWorldOffset(new THREE.Vector3(cx, groundY, cz), wrapBand, curvature);

@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./settings";
 export * from "./pipeline";
 export * from "./analysis";
+export * from "./audit";
 export * from "./draft";
 export * from "./random";
 export * from "./hydrology";

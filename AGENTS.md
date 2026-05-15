@@ -33,7 +33,10 @@ backlog/
 
 ```bash
 # From repo root (runs portal via Turbo):
-pnpm dev            # start @civ/portal (Next.js)
+pnpm dev            # start @civ/portal only (Next.js)
+pnpm dev:play       # start portal + engine together for /play
+pnpm dev:portal     # explicit portal-only dev
+pnpm dev:engine     # explicit engine-only dev
 pnpm build          # build all packages + apps
 pnpm lint           # lint all packages + apps
 pnpm typecheck      # type-check all packages + apps

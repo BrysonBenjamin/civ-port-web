@@ -29,6 +29,27 @@ const RELIEF_ELEVATION = {
   mountains: 0.88,
 } as const;
 
+const HILL_PRESET_OPTIONS = {
+  Manual: 'manual',
+  'Plains Flat': 'plains-flat',
+  'Grassland Flat': 'grassland-flat',
+  'Plains Hill': 'plains-hill',
+  'Grassland Hill': 'grassland-hill',
+  'Desert Hill': 'desert-hill',
+  'Tundra Hill': 'tundra-hill',
+  'Snow Hill': 'snow-hill',
+  'Plains Woods Hill': 'plains-woods-hill',
+  'Grassland Woods Hill': 'grassland-woods-hill',
+  'Tundra Woods Hill': 'tundra-woods-hill',
+  'Plains Rainforest Hill': 'plains-rainforest-hill',
+  'Grassland Rainforest Hill': 'grassland-rainforest-hill',
+  'Tundra Rainforest Hill': 'tundra-rainforest-hill',
+  'Plains Mountain': 'plains-mountain',
+  'Grassland Mountain': 'grassland-mountain',
+} as const;
+
+type HillPresetId = (typeof HILL_PRESET_OPTIONS)[keyof typeof HILL_PRESET_OPTIONS];
+
 const TERRAIN_OPTIONS = {
   'Plains (1)': TERRAIN_TYPE_IDS.plains,
   'Grassland (2)': TERRAIN_TYPE_IDS.grassland,
@@ -42,8 +63,10 @@ const TERRAIN_OPTIONS = {
 const FEATURE_OPTIONS = {
   'None (0)': FEATURE_TYPE_IDS.none,
   'Woods (1)': FEATURE_TYPE_IDS.woods,
+  'Hills (2)': FEATURE_TYPE_IDS.hills,
   'Rainforest (3)': FEATURE_TYPE_IDS.rainforest,
   'Marsh (4)': FEATURE_TYPE_IDS.marsh,
+  'Mountains (5)': FEATURE_TYPE_IDS.mountains,
   'Reef (6)': FEATURE_TYPE_IDS.reef,
   'Geothermal Fissure (7)': FEATURE_TYPE_IDS.geothermal_fissure,
   'Floodplains (8)': FEATURE_TYPE_IDS.floodplains,
@@ -71,6 +94,84 @@ const INSPECTOR_HEX_COORDS = [
   { q: 0, r: 2 },
   { q: 0, r: 1 },
 ] as const;
+
+const HILL_PRESET_CONFIG = {
+  'plains-flat': {
+    relief: RELIEF_OPTIONS.Flat,
+    terrainType: TERRAIN_TYPE_IDS.plains,
+    featureType: FEATURE_TYPE_IDS.none,
+  },
+  'grassland-flat': {
+    relief: RELIEF_OPTIONS.Flat,
+    terrainType: TERRAIN_TYPE_IDS.grassland,
+    featureType: FEATURE_TYPE_IDS.none,
+  },
+  'plains-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.plains,
+    featureType: FEATURE_TYPE_IDS.hills,
+  },
+  'grassland-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.grassland,
+    featureType: FEATURE_TYPE_IDS.hills,
+  },
+  'desert-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.desert,
+    featureType: FEATURE_TYPE_IDS.hills,
+  },
+  'tundra-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.tundra,
+    featureType: FEATURE_TYPE_IDS.hills,
+  },
+  'snow-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.snow,
+    featureType: FEATURE_TYPE_IDS.hills,
+  },
+  'plains-woods-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.plains,
+    featureType: FEATURE_TYPE_IDS.woods,
+  },
+  'grassland-woods-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.grassland,
+    featureType: FEATURE_TYPE_IDS.woods,
+  },
+  'tundra-woods-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.tundra,
+    featureType: FEATURE_TYPE_IDS.woods,
+  },
+  'plains-rainforest-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.plains,
+    featureType: FEATURE_TYPE_IDS.rainforest,
+  },
+  'grassland-rainforest-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.grassland,
+    featureType: FEATURE_TYPE_IDS.rainforest,
+  },
+  'tundra-rainforest-hill': {
+    relief: RELIEF_OPTIONS.Hills,
+    terrainType: TERRAIN_TYPE_IDS.tundra,
+    featureType: FEATURE_TYPE_IDS.rainforest,
+  },
+  'plains-mountain': {
+    relief: RELIEF_OPTIONS.Mountains,
+    terrainType: TERRAIN_TYPE_IDS.plains,
+    featureType: FEATURE_TYPE_IDS.mountains,
+  },
+  'grassland-mountain': {
+    relief: RELIEF_OPTIONS.Mountains,
+    terrainType: TERRAIN_TYPE_IDS.grassland,
+    featureType: FEATURE_TYPE_IDS.mountains,
+  },
+} as const;
 
 function resolveNeighborTerrain(baseTerrain: keyof typeof TERRAIN_TYPE_IDS) {
   return baseTerrain === 'ocean' || baseTerrain === 'coast'
@@ -126,6 +227,11 @@ const errorCardStyle = {
 
 export function BiomeInspectorScenario() {
   const controls = useControls('Scenario Controls', {
+    hillPreset: {
+      value: HILL_PRESET_OPTIONS.Manual,
+      options: HILL_PRESET_OPTIONS,
+      label: 'review preset',
+    },
     relief: {
       value: RELIEF_OPTIONS.Flat,
       options: RELIEF_OPTIONS,
@@ -173,10 +279,14 @@ export function BiomeInspectorScenario() {
     },
   });
 
-  const relief = controls.relief as keyof typeof RELIEF_ELEVATION;
-  const terrainType = controls.terrainType as number;
+  const hillPreset = controls.hillPreset as HillPresetId;
+  const presetConfig = hillPreset === HILL_PRESET_OPTIONS.Manual
+    ? null
+    : HILL_PRESET_CONFIG[hillPreset];
+  const relief = (presetConfig?.relief ?? controls.relief) as keyof typeof RELIEF_ELEVATION;
+  const terrainType = (presetConfig?.terrainType ?? controls.terrainType) as number;
   const elevation = RELIEF_ELEVATION[relief] ?? RELIEF_ELEVATION.flat;
-  const featureType = controls.featureType as number;
+  const featureType = (presetConfig?.featureType ?? controls.featureType) as number;
   const northLine = controls.northLine as EdgeLineType;
   const northEastLine = controls.northEastLine as EdgeLineType;
   const southEastLine = controls.southEastLine as EdgeLineType;
@@ -312,6 +422,7 @@ export function BiomeInspectorScenario() {
       ) : null}
       <div style={infoCardStyle}>
         <div style={{ marginBottom: 6, fontWeight: 700 }}>Biome Inspector</div>
+        <div>Quick Review Preset: {hillPreset}</div>
         <div>Center Hex: (q: {CENTER_HEX_COORD.q}, r: {CENTER_HEX_COORD.r})</div>
         <div>
           Buffer: [1.0, 1.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, 2.0, {renderedEdgeMask.toFixed(1)}, 0.0]
@@ -327,6 +438,9 @@ export function BiomeInspectorScenario() {
         <div>Center Owned Edges: NE={renderedEdges.NE}, E={renderedEdges.E}, SE={renderedEdges.SE}</div>
         <div>Visible Owner Map: N=&gt;SE, NE=&gt;E, SE=&gt;NE</div>
         <div>Visible Owner Map: S=&gt;NW.SE, SW=&gt;W.E, NW=&gt;SW.NE</div>
+        <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
+          Review presets lock the center tile to legal flat, hill, wooded, rainforest, and mountain combinations so crest motif and clutter tuning can be compared quickly.
+        </div>
         <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
           Visible-side controls resolve ownership through shared math, and the strip overlay is rendered directly from the center hex’s canonical border segments. Red dots are optional corner markers only.
         </div>

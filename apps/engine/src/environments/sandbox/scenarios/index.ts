@@ -260,9 +260,9 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioDefinition[] = [
     id: 'single-tile-explorer',
     label: 'Single Tile Explorer',
     description:
-      'Interactive one-tile terrain inspector with logic-enforced legality checks for terrain, elevation, and feature combinations.',
+      'Interactive one-tile terrain inspector with logic-enforced legality checks plus quick flat, hill, wooded, rainforest, and mountain presets for crest-motif and relief review.',
     performanceNote:
-      'Use this for focused material, feature, and placement-rule inspection without large-scene noise.',
+      'Use this for focused material, hill motif, clutter, feature, and placement-rule inspection without large-scene noise.',
     component: BiomeInspectorScenario,
   },
   {

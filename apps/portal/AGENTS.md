@@ -13,7 +13,12 @@ pnpm dev          # start Next.js dev server (port 3000)
 pnpm build        # next build 2>&1 | tail -30
 pnpm lint         # lint portal only
 pnpm typecheck    # type-check portal only
+pnpm test         # run portal Vitest coverage for runtime/component behavior
+pnpm test:e2e     # run portal Playwright smoke tests
 ```
+
+For `/play` work, prefer `pnpm dev:play` from the repo root so the engine
+iframe on `localhost:5173` is available alongside the portal shell.
 
 ## Canvas Hierarchies (Two Exist)
 
