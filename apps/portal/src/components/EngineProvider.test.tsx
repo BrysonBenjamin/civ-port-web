@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineProvider } from "./EngineProvider";
+import { EngineProvider, normalizeEngineUrl } from "./EngineProvider";
 
 function getEngineIframe(): HTMLIFrameElement {
   return screen.getByTitle("Game Engine") as HTMLIFrameElement;
@@ -33,6 +33,14 @@ afterEach(() => {
 });
 
 describe("EngineProvider", () => {
+  it("normalizes bare production hostnames to https URLs", () => {
+    expect(normalizeEngineUrl("civ-port-web.pages.dev")).toBe("https://civ-port-web.pages.dev");
+  });
+
+  it("normalizes local hostnames to http URLs", () => {
+    expect(normalizeEngineUrl("localhost:5173")).toBe("http://localhost:5173");
+  });
+
   it("shows the engine unavailable overlay when the iframe never signals ready", () => {
     vi.useFakeTimers();
 
