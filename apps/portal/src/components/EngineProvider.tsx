@@ -2,13 +2,24 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:5173";
+const DEFAULT_ENGINE_URL = "http://localhost:5173";
 const ENGINE_CONNECT_TIMEOUT_MS = 1600;
 
 type EngineConnectionState = "checking" | "connected" | "unreachable";
 
 function buildUrl(url: string, attempt: number): string {
   return `${url}${url.includes("?") ? "&" : "?"}env=production&attempt=${attempt}`;
+}
+
+export function normalizeEngineUrl(url: string | undefined): string {
+  const trimmed = url?.trim();
+  if (!trimmed) return DEFAULT_ENGINE_URL;
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (trimmed.startsWith("localhost:") || trimmed.startsWith("127.0.0.1:") || trimmed.startsWith("[::1]:")) {
+    return `http://${trimmed}`;
+  }
+  return `https://${trimmed}`;
 }
 
 export function resolveEngineEndpointInfo(url: string) {
@@ -50,7 +61,8 @@ interface EngineContextValue {
 const EngineContext = createContext<EngineContextValue | null>(null);
 
 function getEngineTargetOrigin(): string {
-  return process.env.NODE_ENV === "production" ? getEngineOrigin(ENGINE_URL) : "*";
+  const engineUrl = normalizeEngineUrl(process.env.NEXT_PUBLIC_ENGINE_URL);
+  return process.env.NODE_ENV === "production" ? getEngineOrigin(engineUrl) : "*";
 }
 
 export function useEngine(): EngineContextValue {
@@ -60,6 +72,7 @@ export function useEngine(): EngineContextValue {
 }
 
 export function EngineProvider({ children }: { children: React.ReactNode }) {
+  const engineUrl = normalizeEngineUrl(process.env.NEXT_PUBLIC_ENGINE_URL);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [connectionState, setConnectionState] = useState<EngineConnectionState>("checking");
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
@@ -68,7 +81,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const [frameAttempt, setFrameAttempt] = useState(0);
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
-  const engineEndpoint = resolveEngineEndpointInfo(ENGINE_URL);
+  const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
   const connected = connectionState === "connected";
   const engineUnavailable = connectionState === "unreachable";
 
@@ -171,7 +184,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
       ) : (
         <iframe
           ref={iframeRef}
-          src={buildUrl(ENGINE_URL, frameAttempt)}
+          src={buildUrl(engineUrl, frameAttempt)}
           className={`fixed inset-0 z-0 h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
           title="Game Engine"
         />
