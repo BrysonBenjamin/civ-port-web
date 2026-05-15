@@ -1,5 +1,5 @@
 # Task Management Summary
-<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-05-05 -->
+<!-- AUTO-GENERATED — do not edit by hand. Last regenerated: 2026-05-15 -->
 <!-- Source: tasks/active/*.md · tasks/completed/*.md · backlog/*.md -->
 <!-- If this file drifts, trust task frontmatter in /tasks/active and /tasks/completed. -->
 
@@ -12,11 +12,11 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 | Domain | In-Progress | Pending | Blocked | Backlog |
 | :----- | :---------- | :------ | :------ | :------ |
-| **Logic** (`packages/logic`) | 2 | 0 | 2 | 0 |
+| **Logic** (`packages/logic`) | 0 | 0 | 2 | 1 |
 | **Portal** (`apps/portal`) | 0 | 1 | 1 | 0 |
-| **Engine** (`apps/engine`, `packages/math`) | 1 | 0 | 5 | 0 |
-| **Cross** (shared / multi-domain) | 1 | 0 | 0 | 0 |
-| **Total** | **4** | **1** | **8** | **0** |
+| **Engine** (`apps/engine`, `packages/math`) | 0 | 0 | 5 | 8 |
+| **Cross** (shared / multi-domain) | 0 | 0 | 0 | 0 |
+| **Total** | **0** | **1** | **8** | **9** |
 
 ---
 
@@ -24,10 +24,7 @@ Historical Completed IDs: **`C-*`** (bootstrap / setup records only)
 
 ### 🟢 In-Progress
 
-| ID | Title | Priority | Claimed By | Blocks | Updated |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| T-L107 | Add shared hex-edge ownership for rivers and cliffs | high | b92a/civ-port-web@HEAD | T-L108, T-E035 | 2026-05-05 |
-| T-L108 | Finish expansion-era feature taxonomy and legality rules | high | b92a/civ-port-web@HEAD | T-E102, T-L109, T-X006 | 2026-05-05 |
+_No Logic tasks currently in progress._
 
 ### 🟠 Pending
 
@@ -42,7 +39,7 @@ _No pending Logic tasks._
 
 ### 🟡 Backlog
 
-_No Logic backlog items._
+_1 pending item in `backlog/logic.md`. Run triage to promote to tasks._
 
 ---
 
@@ -76,9 +73,7 @@ _No Portal backlog items._
 
 ### 🟢 In-Progress
 
-| ID | Title | Priority | Claimed By | Blocks | Updated |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| T-E035 | Expand the tile buffer to carry edge masks and resource IDs | high | b92a/civ-port-web@HEAD | T-E103 | 2026-05-05 |
+_No Engine tasks currently in progress._
 
 ### 🟠 Pending
 
@@ -96,7 +91,7 @@ _No pending Engine tasks._
 
 ### 🟡 Backlog
 
-_No Engine backlog items._
+_8 pending items in `backlog/engine.md`. Run triage to promote to tasks._
 
 ---
 
@@ -104,9 +99,7 @@ _No Engine backlog items._
 
 ### 🟢 In-Progress
 
-| ID | Title | Priority | Claimed By | Blocks | Updated |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| T-X006 | Enforce Civ-style tile legality in the Biome Inspector sandbox | high | b92a/civ-port-web@HEAD | — | 2026-05-05 |
+_No Cross-domain tasks currently in progress._
 
 ### 🟠 Pending
 
@@ -120,20 +113,17 @@ _No blocked Cross-domain tasks._
 
 ## Cross-Domain Dependencies
 
+Tasks with non-empty `depends_on` or `blocks` fields.
+
 | ID | Domain | Title | Depends On | Blocks |
 | :--- | :--- | :--- | :--- | :--- |
-| T-L101 | Logic | Expand shared terrain, feature, resource, and improvement taxonomy | — | T-L102, T-L103, T-L104, T-L105, T-E102, T-E103, T-E105, T-E106 |
 | T-L104 | Logic | Move improvement yield bonuses into a shared derived-yield pipeline | T-L101, T-L103 | — |
-| T-L107 | Logic | Add shared hex-edge ownership for rivers and cliffs | — | T-L108, T-E035 |
-| T-L108 | Logic | Finish expansion-era feature taxonomy and legality rules | T-L107 | T-E102, T-L109, T-X006 |
 | T-L109 | Logic | Add natural wonder registry and tile override architecture | T-L108 | — |
 | T-E102 | Engine | Expand feature instancing to exhaustive overlay coverage | T-L101 | — |
-| T-E035 | Engine | Expand the tile buffer to carry edge masks and resource IDs | T-L107 | T-E103 |
 | T-E103 | Engine | Add instanced 3D resource rendering for map resources | T-L101 | T-E104 |
 | T-E104 | Engine | Add antiquity site and shipwreck visual markers | T-E103, T-L101 | — |
 | T-E105 | Engine | Render player-built improvements as tile meshes with suppression rules | T-L101, T-L103 | — |
 | T-E106 | Engine | Add camera-facing yield and resource billboard overlays | T-L101 | — |
-| T-X006 | Cross | Enforce Civ-style tile legality in the Biome Inspector sandbox | T-L108 | — |
 
 ---
 
@@ -143,9 +133,99 @@ Sorted by `completed_date` descending.
 
 | ID | Task | Domain | Priority | Completed | ADR Impact |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| T-E115 | Painterly hill crown contours and procedural hill texturing | Engine | normal | 2026-05-14 | ADR-005, ADR-006, ADR-011 |
+| T-E116 | Sharpen hill identity with contour-first surfacing and hill-aware clutter | Engine | high | 2026-05-14 | ADR-005, ADR-006, ADR-011 |
+| T-E117 | Replace contour-first hills with gameplay-first hill motif and relief read | Engine | high | 2026-05-14 | ADR-005, ADR-006, ADR-011 |
+| T-L110 | Archipelago and small-continents-with-islands map types | Logic | medium | 2026-05-14 | ADR-001 |
+| T-L111 | Size-aware continent count formula and cross-type blend parity | Logic | medium | 2026-05-14 | ADR-001 |
+| T-L112 | Sectional blend architecture with multi-zone and extended shape support | Logic | medium | 2026-05-14 | ADR-001 |
+| T-L144 | Archipelago feature audit and acceptance matrix | Logic | high | 2026-05-14 | ADR-001 |
+| T-L145 | Composition model review for flat zones versus nested blends | Logic | high | 2026-05-14 | ADR-001 |
+| T-L146 | Shared landmass profile extraction | Logic | high | 2026-05-14 | ADR-001 |
+| T-L147 | Canonical compositor unification | Logic | high | 2026-05-14 | ADR-001 |
+| T-L148 | Archipelago retune and parity pass | Logic | high | 2026-05-14 | ADR-001 |
+| T-P030 | Expose advanced worldgen controls for compositing, climate, tectonics, and lakes | Portal | normal | 2026-05-14 | ADR-003 |
+| T-P031 | Composer UX alignment for canonical zone-backed worlds | Portal | medium | 2026-05-14 | ADR-001 |
+| T-P032 | Harden /play engine bootstrap and add regression coverage | Portal | high | 2026-05-14 | ADR-003 |
+| T-L140 | Add recipe-driven landmass compositing and quadrant blending | Logic | high | 2026-05-13 | ADR-001, ADR-005, ADR-007 |
+| T-L141 | Add climate band control and rainforest tuning | Logic | high | 2026-05-13 | ADR-001, ADR-005, ADR-007 |
+| T-L142 | Add dynamic tectonics and mountain falloff controls | Logic | high | 2026-05-13 | ADR-001, ADR-005, ADR-007 |
+| T-L143 | Expand inland lake variety and basin shaping | Logic | normal | 2026-05-13 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-E110 | Visualize river flow, sources, and sink diagnostics in the sandbox | Engine | normal | 2026-05-12 | ADR-001, ADR-003, ADR-007 |
+| T-E111 | Add a pass-stage replay scenario for worldgen debugging | Engine | normal | 2026-05-12 | ADR-003, ADR-005, ADR-006 |
+| T-E112 | Introduce a preview-focused IPC contract for worldgen iteration | Engine | normal | 2026-05-12 | ADR-003 |
+| T-E113 | Formalize overlay layer IDs for worldgen diagnostics | Engine | normal | 2026-05-12 | ADR-003, ADR-006 |
+| T-E114 | Spike a faster buffer path for large worldgen previews | Engine | low | 2026-05-12 | ADR-005, ADR-006 |
+| T-L115 | Tune river source selection and minimum path quality | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L116 | Add deterministic inland lake basin seeding | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L117 | Increase pangaea and continents uplift variety | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007 |
+| T-L118 | Bias river sources using rainfall and upland drainage heuristics | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L119 | Add no-loop routing, bend penalties, and stronger confluence shaping | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L120 | Resolve sink lakes and floodplains from the completed hydrology graph | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L121 | Extract worldgen public API out of initial.ts | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007 |
+| T-L122 | Separate initial-state bootstrap from world synthesis | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007 |
+| T-L123 | Formalize the functional worldgen pipeline | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007 |
+| T-L124 | Introduce typed worldgen draft buffers | Logic | high | 2026-05-12 | ADR-005 |
+| T-L125 | Lock deterministic PRNG substreams per worldgen pass | Logic | normal | 2026-05-12 | ADR-001 |
+| T-L126 | Extract hydrology into dedicated worldgen modules | Logic | high | 2026-05-12 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L127 | Split worldgen analysis from synthesis | Logic | normal | 2026-05-12 | ADR-001, ADR-005 |
+| T-L128 | Add optional intermediate stage capture to worldgen | Logic | normal | 2026-05-12 | ADR-005 |
+| T-L129 | Define a versioned WorldgenRecipe schema | Logic | high | 2026-05-12 | ADR-001, ADR-005 |
+| T-L130 | Implement WorldgenRecipe validation and normalization | Logic | high | 2026-05-12 | ADR-001 |
+| T-L131 | Compile normalized recipes into the internal pass list | Logic | normal | 2026-05-12 | ADR-001 |
+| T-L132 | Expose a recipe-driven world snapshot entrypoint | Logic | normal | 2026-05-12 | ADR-001, ADR-005 |
+| T-L133 | Support authored tile maps in the snapshot pipeline | Logic | normal | 2026-05-12 | ADR-001, ADR-005, ADR-007 |
+| T-L134 | Add golden-seed regression fixtures for worldgen refactors | Logic | high | 2026-05-12 | ADR-001, ADR-005 |
+| T-L135 | Add recipe-based worldgen regression coverage | Logic | normal | 2026-05-12 | ADR-001 |
+| T-L136 | Benchmark worldgen across target map sizes | Logic | normal | 2026-05-12 | ADR-005 |
+| T-P017 | Add a preset library for Mapgen Studio | Portal | high | 2026-05-12 | ADR-003 |
+| T-P018 | Add explicit share-link UX for worldgen | Portal | high | 2026-05-12 | ADR-003 |
+| T-P019 | Split Mapgen Studio controls into basic and expert modes | Portal | high | 2026-05-12 | ADR-003 |
+| T-P020 | Add WorldgenRecipe import and export UI | Portal | normal | 2026-05-12 | ADR-003 |
+| T-P021 | Add local saved generators to Mapgen Studio | Portal | normal | 2026-05-12 | ADR-003 |
+| T-P022 | Add a worldgen comparison view | Portal | normal | 2026-05-12 | ADR-003 |
+| T-P023 | Add intermediate stage inspection UI to Mapgen Studio | Portal | normal | 2026-05-12 | ADR-003 |
+| T-P024 | Debounce expensive regeneration in expert mode | Portal | normal | 2026-05-12 | ADR-003, ADR-005 |
+| T-P025 | Run a node-based worldgen editor spike | Portal | low | 2026-05-12 | ADR-003 |
+| T-X009 | Reach directed river hydrology parity with Civ-style edge flow | Cross | high | 2026-05-12 | ADR-001, ADR-003, ADR-005, ADR-007, ADR-008 |
+| T-X010 | Fix StandardizedCameraController + INPUT_KEY IPC end-to-end | Cross | high | 2026-05-11 | ADR-003, ADR-006, ADR-012 |
+| T-X011 | Holographic debug layer overlays as per-tile RGBA blend in engine | Cross | normal | 2026-05-11 | ADR-003, ADR-005, ADR-006 |
+| T-X008 | Replace tile-to-tile river carving with vertex-based river and lake worldgen | Cross | high | 2026-05-08 | ADR-001, ADR-003, ADR-005, ADR-007, ADR-008 |
+| T-E108 | Add seamless east-west wrapped-world rendering | Engine | high | 2026-05-07 | ADR-003, ADR-006, ADR-007 |
+| T-E109 | Add curved-horizon vertex deformation for wrapped worlds | Engine | high | 2026-05-07 | ADR-006, ADR-007 |
+| T-L114 | Add wrapped-world hex math and seam-aware pathfinding | Logic | high | 2026-05-07 | ADR-001, ADR-007 |
+| T-E035 | Expand the tile buffer to carry edge masks and resource IDs | Engine | high | 2026-05-06 | ADR-003, ADR-005, ADR-006, ADR-007 |
+| T-E107 | Add generated-world debug overlays and sandbox scenarios | Engine | normal | 2026-05-06 | ADR-003, ADR-005, ADR-006, ADR-007 |
+| T-L107 | Add shared hex-edge ownership for rivers and cliffs | Logic | high | 2026-05-06 | ADR-001, ADR-003, ADR-005, ADR-007, ADR-008 |
+| T-L108 | Finish expansion-era feature taxonomy and legality rules | Logic | high | 2026-05-06 | ADR-001, ADR-005, ADR-007, ADR-008 |
+| T-L110 | Build deterministic seed-based terrain generation foundation | Logic | high | 2026-05-06 | ADR-001, ADR-005, ADR-007 |
+| T-L111 | Verify seeded world generation against the real package toolchain | Logic | high | 2026-05-06 | ADR-001, ADR-005, ADR-007 |
+| T-L112 | Tune seeded world generation and expand regression coverage | Logic | high | 2026-05-06 | ADR-001, ADR-005, ADR-007 |
+| T-L113 | Add biome-aware resource placement and formal spawn validation for generated maps | Logic | normal | 2026-05-06 | ADR-001, ADR-005, ADR-007 |
+| T-X006 | Enforce Civ-style tile legality in the Biome Inspector sandbox | Cross | high | 2026-05-06 | ADR-001, ADR-005, ADR-006, ADR-008 |
+| T-X007 | Expose map seed and map type across portal, logic, and engine boundaries | Cross | normal | 2026-05-06 | ADR-001, ADR-003, ADR-005, ADR-007 |
+| T-E031 | Unit selection highlight | Engine | normal | 2026-05-05 | ADR-003, ADR-006, ADR-007 |
+| T-E032 | Camera bounds clamping | Engine | normal | 2026-05-05 | ADR-007 |
+| T-E033 | Smooth camera pan to selected unit | Engine | low | 2026-05-05 | ADR-003, ADR-007 |
+| T-E034 | Terrain transition blending | Engine | low | 2026-05-05 | ADR-005, ADR-006 |
+| T-L012 | Tech tree scaffold | Logic | high | 2026-05-04 | ADR-001, ADR-002 |
+| T-L013 | Civic tree scaffold | Logic | high | 2026-05-04 | ADR-001, ADR-002 |
+| T-L014 | Religion system stub | Logic | normal | 2026-05-04 | ADR-001 |
+| T-L015 | Era progression tracker | Logic | normal | 2026-05-04 | ADR-001 |
+| T-L016 | HexPath BFS utility | Logic | low | 2026-05-04 | ADR-001 |
+| T-P012 | Game HUD overlay | Portal | high | 2026-05-04 | ADR-003, ADR-004 |
+| T-P013 | City detail panel | Portal | normal | 2026-05-04 | ADR-004 |
+| T-P014 | Unit action toolbar | Portal | normal | 2026-05-04 | ADR-003, ADR-004 |
+| T-P016 | Game state inspector panel | Portal | normal | 2026-05-04 | — |
 | T-E028 | Add a single-tile biome inspector scenario for terrain and feature tuning | Engine | high | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
 | T-E029 | Add animated water and shoreline treatment to the TSL terrain pipeline | Engine | high | 2026-04-30 | ADR-005, ADR-006 |
 | T-E030 | Add procedural variation for plains, grassland, desert, and marsh terrain | Engine | normal | 2026-04-30 | ADR-005, ADR-006, ADR-007 |
+| T-E100 | Architectural spike: hill elevation rendering strategy and elevation-data plumbing | Engine | high | 2026-04-30 | ADR-005, ADR-006, ADR-007, ADR-011 |
+| T-E101 | Expand terrain surfacing to exhaustive biome splats and hill-aware normals | Engine | high | 2026-04-30 | ADR-005, ADR-006, ADR-007, ADR-011 |
+| T-L101 | Expand shared terrain, feature, resource, and improvement taxonomy | Logic | high | 2026-04-30 | ADR-001, ADR-002, ADR-005, ADR-007 |
+| T-L102 | Add builder harvest and clear actions for features and resources | Logic | high | 2026-04-30 | ADR-001, ADR-002 |
+| T-L103 | Unify and harden improvement placement validation | Logic | high | 2026-04-30 | ADR-001, ADR-002 |
+| T-L105 | Extend strategic resource accumulation to the full resource roster | Logic | high | 2026-04-30 | ADR-001, ADR-002 |
 | T-E019 | Unit mesh instanced rendering in UnitManager.tsx | Engine | high | 2026-04-29 | ADR-006, ADR-007 |
 | T-E020 | Add fog-of-war shader layer to TileGrid.tsx | Engine | normal | 2026-04-29 | ADR-005, ADR-006 |
 | T-E021 | Introduce a component-based sandbox scenario registry | Engine | high | 2026-04-29 | ADR-003, ADR-006, ADR-007 |
@@ -194,7 +274,7 @@ Sorted by `completed_date` descending.
 
 | Domain | Pending Items |
 | :----- | :------------ |
-| Logic (`packages/logic`) | 0 |
+| Logic (`packages/logic`) | 1 |
 | Portal (`apps/portal`) | 0 |
-| Engine (`apps/engine`, `packages/math`) | 0 |
-| **Total** | **0** |
+| Engine (`apps/engine`, `packages/math`) | 8 |
+| **Total** | **9** |
