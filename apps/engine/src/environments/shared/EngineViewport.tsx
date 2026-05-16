@@ -433,11 +433,11 @@ function SceneLighting({
 
   return (
     <>
-      <hemisphereLight args={[0xffffff, 0x444466, 1.2]} position={[targetX, 50, targetZ]} />
+      <hemisphereLight args={[0xfff4e0, 0x444466, 1.5]} position={[targetX, 50, targetZ]} />
       <directionalLight
         ref={lightRef}
         color={0xfff4e0}
-        intensity={2.5}
+        intensity={1.6}
         position={[targetX + offsetX, offsetY, targetZ + offsetZ]}
         castShadow
         shadow-bias={-0.0005}
@@ -814,8 +814,10 @@ export default function EngineViewport({
   const showSplineDebug = enableDebugTools && initialParams.has('splines');
   const showYieldsDefault = enableDebugTools && initialParams.has('yields');
 
-  const [lightAzimuth, setLightAzimuth] = useState(63);
-  const [lightElevation, setLightElevation] = useState(61);
+  // Lower elevation = sun closer to horizon = longer side-cast shadows that
+  // reveal vertical relief (hill peaks, cliffs) instead of a flat overhead wash.
+  const [lightAzimuth, setLightAzimuth] = useState(255);
+  const [lightElevation, setLightElevation] = useState(35);
   const [toneMappingExposure, setToneMappingExposure] = useState(
     enableDebugTools
       ? parseClampedNumber(

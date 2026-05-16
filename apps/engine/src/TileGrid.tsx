@@ -4,8 +4,12 @@ import {
   storage,
   instanceIndex,
   color,
+  cross,
+  dFdx,
+  dFdy,
   dot,
   mix,
+  normalize,
   normalWorld,
   positionWorld,
   positionLocal,
@@ -27,8 +31,6 @@ import {
 } from 'three/tsl';
 import type { TerrainPalettePreset } from '@civ/assets';
 import {
-  HEX_GEOMETRY_RADIAL_SEGMENTS,
-  HEX_GEOMETRY_THETA_START,
   HEX_LAYOUT,
   TILE_BUFFER_STRIDE,
 } from '@civ/math';
@@ -40,6 +42,7 @@ import {
 } from './renderer/materials/SplatMaterial';
 import type { TileGridDebugView } from './environments/shared/types';
 import { HILL_ELEVATION_MIN, MOUNTAIN_ELEVATION_MIN } from './terrain/tilePlacement';
+import { getTileHexPrismGeometry } from './terrain/hexPrismGeometry';
 
 interface TileGridProps {
   mapBuffer: Float32Array;
@@ -142,166 +145,63 @@ export default function TileGrid({
         float(HexConstants.SIZE * HexConstants.SIZE),
       );
       const centerFalloff = max(float(0.0), sub(float(1.0), radialRatio));
-      // Hill shape masks
-      const hillTileDriftCoordA = vec3(
-        add(mul(qNode, float(0.63)), mul(rNode, float(0.21))),
-        float(3.17),
-        add(mul(qNode, float(0.17)), mul(rNode, float(0.51))),
+      // Hill shape — world-space fractal noise field. Peaks live in world
+      // coordinates so adjacent hill hexes form continuous rolling terrain
+      // instead of 5 isolated bumps per tile.
+      const hillFieldFrequency = float(0.72);
+      const hillFieldCoarseCoord = vec3(
+        mul(positionWorld.x, hillFieldFrequency),
+        float(2.71),
+        mul(positionWorld.z, hillFieldFrequency),
       );
-      const hillTileDriftCoordB = vec3(
-        add(mul(qNode, float(0.29)), mul(rNode, float(0.57))),
-        float(6.41),
-        add(mul(qNode, float(0.73)), mul(rNode, float(0.19))),
+      const hillFieldFineCoord = vec3(
+        mul(positionWorld.x, mul(hillFieldFrequency, float(2.1))),
+        float(5.93),
+        mul(positionWorld.z, mul(hillFieldFrequency, float(2.1))),
       );
-      const hillTileDriftX = sub(mx_noise_float(hillTileDriftCoordA, float(1.0), float(0.0)), float(0.5));
-      const hillTileDriftZ = sub(mx_noise_float(hillTileDriftCoordB, float(1.0), float(0.0)), float(0.5));
-      const hillDriftedLocalX = add(positionLocal.x, mul(float(HexConstants.SIZE * 0.22), hillTileDriftX));
-      const hillDriftedLocalZ = add(positionLocal.z, mul(float(HexConstants.SIZE * 0.18), hillTileDriftZ));
-      const hillDriftedRadialRatio = div(
-        add(mul(hillDriftedLocalX, hillDriftedLocalX), mul(hillDriftedLocalZ, hillDriftedLocalZ)),
-        float(HexConstants.SIZE * HexConstants.SIZE),
+      const hillFieldCoarse = mx_fractal_noise_float(hillFieldCoarseCoord, 3, 2.15, 0.55, 1.0);
+      const hillFieldFine = mx_fractal_noise_float(hillFieldFineCoord, 2, 2.3, 0.5, 1.0);
+      // mx_fractal_noise_float returns roughly [-1, 1]; remap to [0, 1].
+      const hillFieldBlend = add(
+        mul(add(mul(hillFieldCoarse, float(0.5)), float(0.5)), float(0.78)),
+        mul(add(mul(hillFieldFine, float(0.5)), float(0.5)), float(0.22)),
       );
-      const hillDriftedCenterFalloff = max(float(0.0), sub(float(1.0), hillDriftedRadialRatio));
-      const hillRidgeAxis = add(
-        div(hillDriftedLocalX, float(HexConstants.SIZE)),
-        mul(div(hillDriftedLocalZ, float(HexConstants.SIZE)), float(0.62)),
-      );
-      const hillRidgeBiasMask = smoothstep(float(-0.22), float(0.24), hillRidgeAxis);
-      const hillMotifAxis = add(
-        div(hillDriftedLocalX, float(HexConstants.SIZE)),
-        mul(div(hillDriftedLocalZ, float(HexConstants.SIZE)), float(0.68)),
-      );
-      const hillCrestAnchor = mix(float(-0.08), float(0.12), hillRidgeBiasMask);
+      // Bias the field so most of the cap is at "valley" level and only the
+      // upper third bulges into peaks — produces the rolling-mound silhouette
+      // rather than a uniform dome.
+      const hillFieldShaped = smoothstep(float(0.42), float(0.92), hillFieldBlend);
+      // Rim fade tapers displacement over the outer 45% of the cap radius so
+      // the steep face between displaced inner rings and the zero-displacement
+      // outermost ring is eliminated.
+      const hillRimMask = smoothstep(float(0.02), float(0.55), centerFalloff);
+      const hillPeaksMaskRaw = hillFieldShaped;
+      const hillPeaksMask = mul(hillPeaksMaskRaw, hillRimMask);
+      // Carry the drift coords forward — colour graph still reads these for the
+      // worn-patch envelope and mottle masks.
+      const hillDriftedCenterFalloff = centerFalloff;
+
+      // Backward-compat masks consumed by the hill colour/lighting graph below.
+      // The peak field replaces the ridge/terrace silhouettes, so the legacy
+      // tint masks are re-derived from the combined peak amplitude.
       const hillMotifCapMask = mul(
         topCapMask,
         smoothstep(float(0.22), float(0.84), hillDriftedCenterFalloff),
       );
-      const hillTerraceEnvelopeMask = mul(
-        topCapMask,
-        smoothstep(float(0.08), float(0.72), hillDriftedCenterFalloff),
-      );
-      const hillShoulderBandOuter = smoothstep(float(0.16), float(0.42), radialRatio);
-      const hillShoulderBandInner = smoothstep(float(0.44), float(0.72), radialRatio);
-      const hillShoulderRingMask = mul(
-        topCapMask,
-        mul(hillShoulderBandOuter, sub(float(1.0), hillShoulderBandInner)),
-      );
-      const hillCrownCoordA = vec3(
-        div(positionWorld.x, float(0.94)),
-        add(float(5.36), mul(elevationNode, float(0.42))),
-        div(positionWorld.z, float(0.94)),
-      );
-      const hillCrownCoordB = vec3(
-        div(add(positionWorld.x, mul(positionWorld.z, float(0.34))), float(1.18)),
-        add(float(2.18), mul(elevationNode, float(0.28))),
-        div(sub(positionWorld.z, mul(positionWorld.x, float(0.22))), float(1.04)),
-      );
-      const hillCrownCoordC = vec3(
-        div(sub(positionWorld.x, mul(positionWorld.z, float(0.28))), float(0.86)),
-        add(float(7.14), mul(elevationNode, float(0.36))),
-        div(add(positionWorld.z, mul(positionWorld.x, float(0.18))), float(1.22)),
-      );
-      const hillCrownNoiseA = mx_fractal_noise_float(hillCrownCoordA, 3, 2.05, 0.5, 1.0);
-      const hillCrownNoiseB = mx_fractal_noise_float(hillCrownCoordB, 3, 2.2, 0.52, 1.0);
-      const hillCrownNoiseC = mx_fractal_noise_float(hillCrownCoordC, 3, 2.12, 0.5, 1.0);
-      const hillCrownMaskA = smoothstep(float(0.52), float(0.84), hillCrownNoiseA);
-      const hillCrownMaskB = smoothstep(float(0.48), float(0.8), hillCrownNoiseB);
-      const hillCrownMaskC = smoothstep(float(0.5), float(0.82), hillCrownNoiseC);
-      const hillClusterMask = max(
-        max(mul(hillCrownMaskA, float(0.9)), mul(hillCrownMaskB, float(0.78))),
-        mul(hillCrownMaskC, float(0.72)),
-      );
-      const hillCrestLeadMask = smoothstep(
-        sub(hillCrestAnchor, float(0.18)),
-        add(hillCrestAnchor, float(0.02)),
-        hillMotifAxis,
-      );
-      const hillCrestTailMask = smoothstep(
-        add(hillCrestAnchor, float(0.08)),
-        add(hillCrestAnchor, float(0.3)),
-        hillMotifAxis,
-      );
-      const hillPrimaryCrestMask = mul(
-        hillMotifCapMask,
-        mul(hillCrestLeadMask, sub(float(1.0), hillCrestTailMask)),
-      );
-      const hillTerraceAnchor = sub(hillCrestAnchor, float(0.24));
-      const hillTerraceLeadMask = smoothstep(
-        sub(hillTerraceAnchor, float(0.18)),
-        add(hillTerraceAnchor, float(0.02)),
-        hillMotifAxis,
-      );
-      const hillTerraceTailMask = smoothstep(
-        add(hillTerraceAnchor, float(0.08)),
-        add(hillTerraceAnchor, float(0.28)),
-        hillMotifAxis,
-      );
-      const hillSecondaryTerraceMask = mul(
-        hillTerraceEnvelopeMask,
-        mul(hillTerraceLeadMask, sub(float(1.0), hillTerraceTailMask)),
-      );
-      const hillCrestFillMask = mul(
-        topCapMask,
-        mul(
-          smoothstep(float(0.26), float(0.88), hillDriftedCenterFalloff),
-          smoothstep(
-            sub(hillCrestAnchor, float(0.34)),
-            add(hillCrestAnchor, float(0.18)),
-            hillMotifAxis,
-          ),
-        ),
-      );
-      const hillLeeShoulderLeadMask = smoothstep(
-        sub(hillCrestAnchor, float(0.42)),
-        sub(hillCrestAnchor, float(0.08)),
-        hillMotifAxis,
-      );
-      const hillLeeShoulderTailMask = smoothstep(
-        sub(hillCrestAnchor, float(0.1)),
-        add(hillCrestAnchor, float(0.12)),
-        hillMotifAxis,
-      );
-      const hillLeeShoulderMask = mul(
-        hillShoulderRingMask,
-        mul(hillLeeShoulderLeadMask, sub(float(1.0), hillLeeShoulderTailMask)),
-      );
+      const hillClusterMask = hillPeaksMaskRaw;
+
       const mountainBaseLift = mul(mountainScalar, mul(topWallMask, float(0.22)));
       const mountainPeakLift = mul(
         mountainScalar,
         mul(topCapMask, mul(mul(centerFalloff, centerFalloff), float(0.82))),
       );
       const hillShoulderLift = mul(hillOnlyScalar, mul(topWallMask, float(0.12)));
-      const hillRingLift = mul(
+      const hillPeaksLift = mul(
         hillOnlyScalar,
-        add(
-          mul(hillShoulderRingMask, float(0.08)),
-          mul(hillLeeShoulderMask, float(0.16)),
-        ),
-      );
-      const hillCrownLift = mul(
-        hillOnlyScalar,
-        add(
-          mul(hillCrestFillMask, mix(float(0.66), float(0.9), hillRidgeBiasMask)),
-          mul(hillPrimaryCrestMask, float(0.24)),
-        ),
-      );
-      const hillTerraceLift = mul(
-        hillOnlyScalar,
-        add(
-          mul(hillSecondaryTerraceMask, float(0.22)),
-          mul(mul(hillClusterMask, hillMotifCapMask), float(0.08)),
-        ),
-      );
-      const hillMicroLift = mul(
-        hillOnlyScalar,
-        mul(
-          topCapMask,
-          mul(mul(hillDriftedCenterFalloff, hillClusterMask), float(0.1)),
-        ),
+        mul(topCapMask, mul(hillPeaksMask, float(1.25))),
       );
       const tileSurfaceLift = add(
         add(mountainBaseLift, mountainPeakLift),
-        add(hillShoulderLift, add(hillRingLift, add(hillCrownLift, add(hillTerraceLift, hillMicroLift)))),
+        add(hillShoulderLift, hillPeaksLift),
       );
       const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
       const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
@@ -317,6 +217,11 @@ export default function TileGrid({
         positionLocal,
         vec3(worldPx, sub(add(tileSurfaceLift, metadataNoop), curvatureDrop), worldPz),
       );
+      // Recompute surface normals from the displaced world position so that
+      // hill peaks (which displace only Y on a flat-cap mesh) shade correctly
+      // top-down. dFdx/dFdy give the screen-space tangents of the displaced
+      // surface; their cross product is the true geometric normal.
+      const displacedSurfaceNormal = normalize(cross(dFdy(finalPosition), dFdx(finalPosition)));
       const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
       const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
       const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
@@ -433,7 +338,13 @@ export default function TileGrid({
       );
       const hillHighlightMask = smoothstep(float(-0.18), float(0.26), hillShadeAxis);
       const hillShadowMask = smoothstep(float(0.26), float(0.88), hillClusterMask);
-      const hillMotifLight = smoothstep(float(0.1), float(0.72), hillShadeAxis);
+      // Stylized directional shading. Project the recomputed surface normal onto
+      // a world-space sun vector; NdotL darkens lee slopes and brightens lit
+      // slopes. Applied strongly to hills/mountains, mildly to all land.
+      const fauxSunDir = normalize(vec3(float(-0.62), float(0.45), float(0.64)));
+      const terrainSurfaceDotL = dot(displacedSurfaceNormal, fauxSunDir);
+      const terrainSunLitMask = smoothstep(float(-0.15), float(0.85), terrainSurfaceDotL);
+      const hillSunLitMask = terrainSunLitMask;
 
       const plainsColor = color(terrainPalette.terrain.plains);
       const grasslandColor = color(terrainPalette.terrain.grassland);
@@ -499,6 +410,13 @@ export default function TileGrid({
           select(isTundraNode, tundraSurfaceColor,
           select(isSnowNode, snowSurfaceColor, plainsSurfaceColor)))));
 
+        // Stylized layers below are emphasis only, not multiplicative darkening.
+        // Cool shadow / warm sun tint keeps shadowed terrain readable as colour
+        // rather than collapsing to black.
+        const shadowColorTint = vec3(float(0.74), float(0.80), float(0.94));
+        const sunColorTint = vec3(float(1.06), float(1.02), float(0.94));
+        const directionalTint = mix(shadowColorTint, sunColorTint, terrainSunLitMask);
+
         const marshSurfaceColor = mix(
           mul(landSurfaceColor, mix(float(0.6), float(0.84), marshNoise)),
           marshTint,
@@ -510,149 +428,51 @@ export default function TileGrid({
           smoothstep(float(0.22), float(0.74), floodplainNoise),
         );
         const hillShadeScalar = mul(
-          mix(float(0.92), float(1.06), hillHighlightMask),
-          mix(float(0.96), float(1.08), hillShadowMask),
-        );
-        // Hill surface palette
-        const hillContrastScale = select(
-          isSnowNode,
-          float(0.66),
-          select(
-            isTundraNode,
-            float(0.78),
-            select(isDesertNode, float(0.9), float(1.0)),
+          mul(
+            mix(float(0.92), float(1.06), hillHighlightMask),
+            mix(float(0.96), float(1.08), hillShadowMask),
           ),
-        );
-        const hillHighlightScale = select(
-          isSnowNode,
-          float(0.72),
-          select(
-            isTundraNode,
-            float(0.82),
-            select(isDesertNode, float(0.92), float(0.98)),
-          ),
+          mix(float(0.82), float(1.12), hillSunLitMask),
         );
         const hillBaseTone = mix(landSurfaceColor, landBaseColor, float(0.56));
-        const hillTintedBase = select(
-          isSnowNode,
-          mul(hillBaseTone, vec3(float(0.96), float(0.98), float(1.0))),
-          select(
-            isTundraNode,
-            mul(hillBaseTone, vec3(float(0.92), float(0.97), float(0.99))),
-            select(
-              isDesertNode,
-              mul(hillBaseTone, vec3(float(1.02), float(0.97), float(0.86))),
-              mul(hillBaseTone, vec3(float(0.95), float(0.99), float(0.9))),
-            ),
-          ),
-        );
         const hillMottleMask = smoothstep(float(0.28), float(0.74), hillMottleNoise);
-        const hillWornPatchMask = mul(
-          topCapMask,
-          mul(
-            smoothstep(float(0.46), float(0.88), hillDriftedCenterFalloff),
-            mul(
-              smoothstep(float(0.42), float(0.78), detailNoise),
-              smoothstep(
-                sub(hillCrestAnchor, float(0.02)),
-                add(hillCrestAnchor, float(0.22)),
-                hillMotifAxis,
-              ),
-            ),
-          ),
-        );
-        const hillPrimaryCrestTint = select(
+        // Summit colour — clearly distinct per biome so elevation zones read
+        // at a glance: exposed rock/earth for temperate, stone for tundra,
+        // bleached sand for desert, bright ice for snow.
+        const hillPeakElevColor = select(
           isSnowNode,
-          mul(hillTintedBase, vec3(float(0.86), float(0.9), float(0.96))),
+          mul(hillBaseTone, vec3(float(1.14), float(1.14), float(1.20))),
           select(
             isTundraNode,
-            mul(hillTintedBase, vec3(float(0.82), float(0.89), float(0.96))),
+            mul(hillBaseTone, vec3(float(0.60), float(0.63), float(0.66))),
             select(
               isDesertNode,
-              mul(hillTintedBase, vec3(float(0.96), float(0.84), float(0.62))),
-              mul(hillTintedBase, vec3(float(0.8), float(0.82), float(0.6))),
+              mul(hillBaseTone, vec3(float(1.20), float(1.06), float(0.70))),
+              mul(hillBaseTone, vec3(float(0.50), float(0.48), float(0.36))),
             ),
           ),
         );
-        const hillSecondaryTerraceTint = select(
-          isSnowNode,
-          mul(hillTintedBase, vec3(float(0.92), float(0.95), float(1.0))),
-          select(
-            isTundraNode,
-            mul(hillTintedBase, vec3(float(0.88), float(0.94), float(0.99))),
-            select(
-              isDesertNode,
-              mul(hillTintedBase, vec3(float(1.02), float(0.92), float(0.72))),
-              mul(hillTintedBase, vec3(float(0.9), float(0.92), float(0.72))),
-            ),
-          ),
-        );
-        const hillLeeShoulderTint = select(
-          isSnowNode,
-          mul(hillTintedBase, vec3(float(0.9), float(0.93), float(0.98))),
-          select(
-            isTundraNode,
-            mul(hillTintedBase, vec3(float(0.82), float(0.88), float(0.95))),
-            select(
-              isDesertNode,
-              mul(hillTintedBase, vec3(float(0.9), float(0.8), float(0.62))),
-              mul(hillTintedBase, vec3(float(0.78), float(0.8), float(0.62))),
-            ),
-          ),
-        );
-        const hillWornPatchTint = select(
-          isSnowNode,
-          mul(hillTintedBase, vec3(float(1.03), float(1.04), float(1.05))),
-          select(
-            isTundraNode,
-            mul(hillTintedBase, vec3(float(1.06), float(1.06), float(1.02))),
-            select(
-              isDesertNode,
-              mul(hillTintedBase, vec3(float(1.12), float(1.02), float(0.86))),
-              mul(hillTintedBase, vec3(float(1.08), float(1.06), float(0.94))),
-            ),
-          ),
-        );
+        // Smooth valley→summit colour ramp driven by peak field amplitude.
+        const hillHeightBlend = smoothstep(float(0.18), float(0.78), hillPeaksMask);
+        const hillGradientColor = mix(hillBaseTone, hillPeakElevColor, hillHeightBlend);
+        // Mottle tint for surface micro-variation.
         const hillMottleTint = mix(
-          mul(hillTintedBase, vec3(float(0.95), float(0.96), float(0.92))),
-          mul(hillTintedBase, vec3(float(1.02), float(1.01), float(0.97))),
+          mul(hillGradientColor, vec3(float(0.93), float(0.94), float(0.90))),
+          mul(hillGradientColor, vec3(float(1.04), float(1.02), float(0.98))),
           hillMottleMask,
         );
-        const hillPrimaryCrestBlend = mul(
-          hillPrimaryCrestMask,
-          mul(mix(float(0.72), float(1.0), hillMottleMask), hillContrastScale),
-        );
-        const hillSecondaryTerraceBlend = mul(
-          hillSecondaryTerraceMask,
-          mul(mix(float(0.6), float(0.9), hillMottleMask), hillContrastScale),
-        );
-        const hillLeeShoulderBlend = mul(
-          hillLeeShoulderMask,
-          mul(mix(float(0.34), float(0.46), hillShadowMask), hillContrastScale),
-        );
-        const hillTerracedSurfaceColor = mix(
-          mix(
-            mix(hillTintedBase, hillLeeShoulderTint, hillLeeShoulderBlend),
-            hillSecondaryTerraceTint,
-            hillSecondaryTerraceBlend,
-          ),
-          hillPrimaryCrestTint,
-          hillPrimaryCrestBlend,
-        );
-        const hillTexturedSurfaceColor = mix(
-          hillTerracedSurfaceColor,
+        const hillFinalSurfaceColor = mix(
+          hillGradientColor,
           hillMottleTint,
-          mul(hillMotifCapMask, float(0.14)),
+          mul(hillMotifCapMask, float(0.18)),
         );
-        const hillHighlightedSurfaceColor = mix(
-          hillTexturedSurfaceColor,
-          hillWornPatchTint,
-          mul(hillWornPatchMask, mul(mix(float(0.34), float(0.52), hillMotifLight), hillHighlightScale)),
-        );
-        const styledHillSurfaceColor = mix(
-          hillHighlightedSurfaceColor,
-          mul(hillTintedBase, hillShadeScalar),
-          mul(topSurfaceBlend, float(0.46)),
+        // Apply directional shading + cool/warm colour tint on the cap only
+        // (topSurfaceBlend gates sides). The tint blends biome colour through
+        // shadows instead of letting PBR collapse them to grey-black.
+        const hillCapTinted = mul(hillFinalSurfaceColor, directionalTint);
+        const styledHillSurfaceColor = mul(
+          hillCapTinted,
+          mix(float(1.0), hillShadeScalar, topSurfaceBlend),
         );
         const hillAwareLandSurfaceColor = mix(
           landSurfaceColor,
@@ -904,24 +724,10 @@ export default function TileGrid({
   return (
     <instancedMesh
       ref={meshRef}
-      args={[undefined, materialNode, count]}
+      args={[getTileHexPrismGeometry(), materialNode, count]}
       frustumCulled={false}
       receiveShadow
-      userData={{ groundPicker: true }}
-    >
-      {/* Explicit flat-top hex prism to match the shared axial layout math. */}
-      <cylinderGeometry
-        args={[
-          HexConstants.SIZE,
-          HexConstants.SIZE,
-          0.5,
-          HEX_GEOMETRY_RADIAL_SEGMENTS,
-          1,
-          false,
-          HEX_GEOMETRY_THETA_START,
-        ]}
-        userData={{ hexLayout: HEX_LAYOUT }}
-      />
-    </instancedMesh>
+      userData={{ groundPicker: true, hexLayout: HEX_LAYOUT }}
+    />
   );
 }
