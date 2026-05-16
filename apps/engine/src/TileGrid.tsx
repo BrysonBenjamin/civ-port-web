@@ -188,10 +188,6 @@ export default function TileGrid({
         smoothstep(float(0.22), float(0.84), hillDriftedCenterFalloff),
       );
       const hillClusterMask = hillPeaksMaskRaw;
-      const hillPrimaryCrestMask = mul(hillMotifCapMask, smoothstep(float(0.45), float(0.85), hillPeaksMaskRaw));
-      const hillSecondaryTerraceMask = mul(hillMotifCapMask, smoothstep(float(0.18), float(0.55), hillPeaksMaskRaw));
-      const hillLeeShoulderMask = float(0.0);
-      const hillPeakTopMask = smoothstep(float(0.55), float(0.9), hillPeaksMaskRaw);
 
       const mountainBaseLift = mul(mountainScalar, mul(topWallMask, float(0.22)));
       const mountainPeakLift = mul(
@@ -342,7 +338,6 @@ export default function TileGrid({
       );
       const hillHighlightMask = smoothstep(float(-0.18), float(0.26), hillShadeAxis);
       const hillShadowMask = smoothstep(float(0.26), float(0.88), hillClusterMask);
-      const hillMotifLight = smoothstep(float(0.1), float(0.72), hillShadeAxis);
       // Stylized directional shading. Project the recomputed surface normal onto
       // a world-space sun vector; NdotL darkens lee slopes and brightens lit
       // slopes. Applied strongly to hills/mountains, mildly to all land.
@@ -350,7 +345,6 @@ export default function TileGrid({
       const terrainSurfaceDotL = dot(displacedSurfaceNormal, fauxSunDir);
       const terrainSunLitMask = smoothstep(float(-0.15), float(0.85), terrainSurfaceDotL);
       const hillSunLitMask = terrainSunLitMask;
-      const hillLeeShadowMask = sub(float(1.0), hillSunLitMask);
 
       const plainsColor = color(terrainPalette.terrain.plains);
       const grasslandColor = color(terrainPalette.terrain.grassland);
