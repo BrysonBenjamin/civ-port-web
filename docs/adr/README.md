@@ -18,6 +18,7 @@ This directory tracks architectural decisions using the [Nygard ADR format](http
 | [ADR-010](./ADR-010-layered-unit-stacking.md) | Layered Unit Stacking — Slot System Design | Accepted | 2026-04-27 | Logic | T-L001 (Sprint 1.3) |
 | [ADR-011](./ADR-011-hill-elevation-strategy.md) | Hill Elevation Strategy | Accepted | 2026-04-30 | Engine | T-E100, T-E101 |
 | [ADR-012](./ADR-012-standardized-wrapped-camera.md) | Standardized Wrapped Camera as Canonical Production Camera | Accepted | 2026-05-11 | Engine + Cross | — |
+| [ADR-013](./ADR-013-hill-lighting-approach.md) | Hill Lighting — Stylized colorNode Shading over PBR Displacement Normals | Accepted | 2026-05-16 | Engine | T-E100, T-E101 |
 
 ## Statuses
 
