@@ -1,5 +1,4 @@
 import {
-  createHexEdges,
   isHillRelief,
   isMountainRelief,
   isWaterTerrain,
@@ -9,11 +8,10 @@ import {
   type Tile,
 } from "@civ/types";
 import { clampUnit } from "@civ/math";
-import { hexDistance } from "../utils/hexMath";
+import { hexDistance, hexNeighbours, type HexWrapOptions } from "../utils/hexMath";
 import type { SpawnCandidate, SpawnAssignment } from "./internalTypes";
 import {
   countEdgeType,
-  getNeighborTiles,
   getWrapOptions,
   isSpawnableTile,
 } from "./mapHelpers";
@@ -42,25 +40,42 @@ function scoreSpawnTile(
   tile: Tile,
   sample: SpawnClimateSample,
   map: Record<HexId, Tile>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
+  wrapOptions: HexWrapOptions | undefined,
 ): number {
   if (!isSpawnableTile(tile)) {
     return Number.NEGATIVE_INFINITY;
   }
 
-  const neighbors = getNeighborTiles(map, tile.coord, width, height, isWrapped);
-  const visibleLandNeighbors = neighbors.filter((neighbor) => !isWaterTerrain(neighbor.baseTerrain));
-  const nearbyResources = neighbors.filter((neighbor) => neighbor.resource !== null).length;
-  const nearbyImpassable = neighbors.filter((neighbor) => isMountainRelief(neighbor)).length;
-  const nearbyWater = neighbors.length - visibleLandNeighbors.length;
-  const riverBonus = countEdgeType(createHexEdges(tile.edges), "river") * 0.35;
+  let visibleLandNeighborCount = 0;
+  let nearbyResources = 0;
+  let nearbyImpassable = 0;
+  let nearbyWater = 0;
+
+  for (const neighborHexId of hexNeighbours(tile.coord, wrapOptions)) {
+    const neighbor = map[neighborHexId];
+    if (!neighbor) continue;
+
+    if (isWaterTerrain(neighbor.baseTerrain)) {
+      nearbyWater += 1;
+    } else {
+      visibleLandNeighborCount += 1;
+    }
+
+    if (neighbor.resource !== null) {
+      nearbyResources += 1;
+    }
+
+    if (isMountainRelief(neighbor)) {
+      nearbyImpassable += 1;
+    }
+  }
+
+  const riverBonus = countEdgeType(tile.edges, "river") * 0.35;
   const fertilityBand = clampUnit(1 - (Math.abs(sample.temperature - 0.54) * 1.7));
   const moistureBand = clampUnit(1 - (Math.abs(sample.moisture - 0.54) * 1.5));
 
   let score = BASE_TERRAIN_SPAWN_SCORE[tile.baseTerrain];
-  score += visibleLandNeighbors.length * 0.14;
+  score += visibleLandNeighborCount * 0.14;
   score -= nearbyWater * 0.12;
   score -= nearbyImpassable * 0.14;
   score += nearbyResources * 0.12;
@@ -126,14 +141,16 @@ export function buildWorldgenSpawnScores(
   isWrapped: boolean,
 ): WorldgenSpawnScoreMap {
   const spawnScores: Record<HexId, number> = {};
+  const wrapOptions = getWrapOptions(width, isWrapped);
 
-  for (const tile of Object.values(map)) {
+  for (const hexId in map) {
+    const tile = map[hexId]!;
     const sample = sampledTiles[tile.hex_id];
     if (!sample) {
       continue;
     }
 
-    const score = scoreSpawnTile(tile, sample, map, width, height, isWrapped);
+    const score = scoreSpawnTile(tile, sample, map, wrapOptions);
     if (Number.isFinite(score)) {
       spawnScores[tile.hex_id] = score;
     }
@@ -147,7 +164,39 @@ export function buildWorldgenSpawnRecommendations(
   spawnScores: WorldgenSpawnScoreMap,
   limit = 6,
 ): readonly WorldgenSpawnRecommendation[] {
-  return buildRankedSpawnCandidates(map, spawnScores).slice(0, limit);
+  const recommendations: WorldgenSpawnRecommendation[] = [];
+  const compareRecommendations = (
+    a: Pick<WorldgenSpawnRecommendation, "hexId" | "score">,
+    b: Pick<WorldgenSpawnRecommendation, "hexId" | "score">,
+  ) => b.score - a.score || a.hexId.localeCompare(b.hexId);
+
+  for (const hexId in map) {
+    const tile = map[hexId]!;
+    const score = spawnScores[tile.hex_id];
+    if (typeof score !== "number" || !Number.isFinite(score)) {
+      continue;
+    }
+
+    const recommendation: WorldgenSpawnRecommendation = {
+      hexId: tile.hex_id,
+      coord: tile.coord,
+      score,
+    };
+
+    let insertAt = recommendations.findIndex((entry) => compareRecommendations(recommendation, entry) < 0);
+    if (insertAt === -1) {
+      insertAt = recommendations.length;
+    }
+
+    recommendations.splice(insertAt, 0, recommendation);
+    if (recommendations.length > limit) {
+      recommendations.pop();
+    }
+  }
+
+  return recommendations.length > 0
+    ? recommendations
+    : buildFallbackSpawnCandidates(map).slice(0, limit);
 }
 
 export function buildWorldgenSpawnAnalysis(

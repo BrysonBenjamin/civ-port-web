@@ -14,6 +14,15 @@ export type EngineTileSnapshot = Tile & {
 
 export type WorldgenPreviewKind = "worldgen" | "stage";
 
+export interface WorldgenPerfCaptureMetadata {
+  readonly sceneId: string;
+  readonly portalPrepMs: number;
+  readonly portalPreparedAtEpochMs: number;
+  readonly snapshotMs?: number;
+  readonly scenePreviewMs?: number;
+  readonly overlayMs?: number;
+}
+
 export interface WorldgenScenePayload {
   readonly width: number;
   readonly height: number;
@@ -24,6 +33,7 @@ export interface WorldgenScenePayload {
   readonly edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
   /** Per-tile RGBA overlay packed as Float32Array (4 floats/tile, same row-major order as the map buffer). Alpha 0 = no overlay. */
   readonly overlayColors?: Float32Array;
+  readonly perfCapture?: WorldgenPerfCaptureMetadata;
 }
 
 // Engine → Portal boundary
@@ -46,6 +56,14 @@ export type EngineReadyEvent = {
   type: "ENGINE_READY";
 };
 
+export type EnginePerfMetricEvent = {
+  type: "ENGINE_PERF_METRIC";
+  phase: "scene" | "first-frame" | "steady";
+  sceneId: string;
+  tileCount: number;
+  metrics: Record<string, number>;
+};
+
 // Portal → Engine boundary
 export type InitMapEvent = WorldgenScenePayload & {
   type: "INIT_MAP";
@@ -56,6 +74,12 @@ export type WorldgenPreviewEvent = WorldgenScenePayload & {
   previewKind: WorldgenPreviewKind;
   overlayLayerId?: WorldgenOverlayLayerId;
   stage?: WorldgenStageName;
+};
+
+export type UpdateOverlayEvent = {
+  type: "UPDATE_OVERLAY";
+  overlayColors?: Float32Array;
+  overlayLayerId?: WorldgenOverlayLayerId;
 };
 
 export type InputClickEvent = {
@@ -84,6 +108,7 @@ export type FocusUnitEvent = {
 export type PortalToEngineMessage =
   | InitMapEvent
   | WorldgenPreviewEvent
+  | UpdateOverlayEvent
   | InputClickEvent
   | InputKeyEvent
   | UnitMoveEvent
@@ -93,7 +118,8 @@ export type EngineToPortalMessage =
   | HexClickedEvent
   | HexHoveredEvent
   | HexUnhoveredEvent
-  | EngineReadyEvent;
+  | EngineReadyEvent
+  | EnginePerfMetricEvent;
 
 export type IpcMessage =
   | PortalToEngineMessage
@@ -120,5 +146,18 @@ export function buildWorldgenPreviewEvent(
     previewKind: preview.previewKind ?? "worldgen",
     ...(preview.overlayLayerId ? { overlayLayerId: preview.overlayLayerId } : {}),
     ...(preview.stage ? { stage: preview.stage } : {}),
+  };
+}
+
+export function buildUpdateOverlayEvent(
+  sceneOverlay: { overlayColors?: Float32Array },
+  overlayLayerId?: WorldgenOverlayLayerId,
+): UpdateOverlayEvent {
+  return {
+    type: "UPDATE_OVERLAY",
+    ...(sceneOverlay.overlayColors instanceof Float32Array
+      ? { overlayColors: sceneOverlay.overlayColors }
+      : {}),
+    ...(overlayLayerId ? { overlayLayerId } : {}),
   };
 }

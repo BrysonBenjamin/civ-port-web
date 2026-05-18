@@ -14,6 +14,8 @@ interface UnitManagerProps {
   heightSampler?: (worldX: number, worldZ: number) => number;
   selectedUnitId?: string | null;
   terrainPalette: TerrainPalettePreset;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 }
 
 type EngineUnit = Unit & {
@@ -28,6 +30,7 @@ interface UnitBucket {
 interface BucketLerpState {
   readonly unitIds: readonly string[];
   readonly positions: THREE.Vector3[];
+  animating: boolean;
 }
 
 const UNIT_BUCKET_FALLBACK = 'UNIT';
@@ -38,6 +41,7 @@ const UNIT_SEGMENTS = 16;
 const SELECTION_RING_RADIUS = 0.38;
 const SELECTION_RING_TUBE = 0.04;
 const SELECTION_RING_LIFT = 0.05;
+const UNIT_LERP_REST_EPSILON_SQ = 0.0004;
 
 function buildUnitMaterial(terrainPalette: TerrainPalettePreset): MeshStandardNodeMaterial {
   const mat = new MeshStandardNodeMaterial();
@@ -88,6 +92,8 @@ export function UnitManager({
   heightSampler,
   selectedUnitId,
   terrainPalette,
+  castShadow = true,
+  receiveShadow = true,
 }: UnitManagerProps) {
   const meshRefs = useRef<Record<string, THREE.InstancedMesh | null>>({});
   const bucketLerpStatesRef = useRef<Record<string, BucketLerpState>>({});
@@ -139,6 +145,7 @@ export function UnitManager({
     for (const bucket of unitBuckets) {
       const previousState = bucketLerpStatesRef.current[bucket.typeId];
       const previousPositionsByUnitId = new Map<string, THREE.Vector3>();
+      let animating = false;
 
       if (previousState) {
         previousState.unitIds.forEach((unitId, index) => {
@@ -151,14 +158,25 @@ export function UnitManager({
 
       const positions = bucket.units.map((unit) => {
         const previousPosition = previousPositionsByUnitId.get(unit.unit_id);
-        return previousPosition
-          ? previousPosition.clone()
-          : resolveTargetPosition(scratchTargetPosition, unit, worldScale, heightSampler).clone();
+        const targetPosition = resolveTargetPosition(
+          scratchTargetPosition,
+          unit,
+          worldScale,
+          heightSampler,
+        ).clone();
+        const nextPosition = previousPosition ? previousPosition.clone() : targetPosition.clone();
+
+        if (nextPosition.distanceToSquared(targetPosition) > UNIT_LERP_REST_EPSILON_SQ) {
+          animating = true;
+        }
+
+        return nextPosition;
       });
 
       nextBucketStates[bucket.typeId] = {
         unitIds: bucket.units.map((unit) => unit.unit_id),
         positions,
+        animating,
       };
     }
 
@@ -196,6 +214,19 @@ export function UnitManager({
       const bucketState = bucketLerpStatesRef.current[bucket.typeId];
       if (!mesh || !bucketState) continue;
 
+      if (!bucketState.animating) {
+        if (selectedUnitId) {
+          const selectedIndex = bucketState.unitIds.indexOf(selectedUnitId);
+          if (selectedIndex >= 0) {
+            selectedPositionRef.current = bucketState.positions[selectedIndex] ?? null;
+          }
+        }
+        continue;
+      }
+
+      let stillAnimating = false;
+      let updatedMatrices = false;
+
       bucket.units.forEach((unit, index) => {
         const targetPosition = resolveTargetPosition(
           scratchTargetPosition,
@@ -205,8 +236,20 @@ export function UnitManager({
         );
         const currentPosition = bucketState.positions[index] ?? targetPosition.clone();
 
-        currentPosition.lerp(targetPosition, UNIT_LERP_ALPHA);
+        if (currentPosition.distanceToSquared(targetPosition) > UNIT_LERP_REST_EPSILON_SQ) {
+          currentPosition.lerp(targetPosition, UNIT_LERP_ALPHA);
+          updatedMatrices = true;
+        } else {
+          currentPosition.copy(targetPosition);
+        }
+
         bucketState.positions[index] = currentPosition;
+
+        if (currentPosition.distanceToSquared(targetPosition) > UNIT_LERP_REST_EPSILON_SQ) {
+          stillAnimating = true;
+        } else {
+          currentPosition.copy(targetPosition);
+        }
 
         if (selectedUnitId && unit.unit_id === selectedUnitId) {
           selectedPositionRef.current = currentPosition;
@@ -216,8 +259,11 @@ export function UnitManager({
         mesh.setMatrixAt(index, instanceMatrix);
       });
 
-      mesh.count = bucket.units.length;
-      mesh.instanceMatrix.needsUpdate = true;
+      bucketState.animating = stillAnimating;
+
+      if (updatedMatrices) {
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
 
     if (!selectionRingRef.current) {
@@ -261,8 +307,8 @@ export function UnitManager({
             }
           }}
           args={[unitGeometry, unitMaterial, bucket.units.length]}
-          castShadow
-          receiveShadow
+          castShadow={castShadow}
+          receiveShadow={receiveShadow}
         />
       ))}
     </group>

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import * as THREE from 'three';
 import type { EngineTileSnapshot } from '@civ/protocol';
@@ -121,7 +121,6 @@ function buildBillboardBatches(
 
 function BillboardBatchMesh({ texture, instances }: BillboardBatchMeshProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
-  const { camera } = useThree();
 
   useLayoutEffect(() => {
     if (!meshRef.current || instances.length === 0) return;
@@ -137,11 +136,6 @@ function BillboardBatchMesh({ texture, instances }: BillboardBatchMeshProps) {
 
     mesh.instanceMatrix.needsUpdate = true;
   }, [instances]);
-
-  useFrame(() => {
-    if (!meshRef.current) return;
-    meshRef.current.quaternion.copy(camera.quaternion);
-  });
 
   if (instances.length === 0) return null;
 
@@ -165,12 +159,14 @@ export default function YieldBillboardInstanced({
   wrapBand = { key: 'center', x: 0, z: 0 },
   curvature,
 }: YieldBillboardInstancedProps) {
+  const groupRef = useRef<THREE.Group>(null);
   const batches = useMemo(
-    () => buildBillboardBatches(mapData, wrapBand, curvature),
-    [curvature, mapData, wrapBand],
+    () => (visible ? buildBillboardBatches(mapData, wrapBand, curvature) : []),
+    [curvature, mapData, visible, wrapBand],
   );
   const textures = useMemo(() => {
     const result = new Map<string, THREE.Texture>();
+    if (!visible) return result;
 
     for (const batch of batches) {
       const [yieldKey, amountText] = batch.textureKey.split(':') as [YieldKey, string];
@@ -194,10 +190,15 @@ export default function YieldBillboardInstanced({
     };
   }, [textures]);
 
+  useFrame((state) => {
+    if (!visible || !groupRef.current) return;
+    groupRef.current.quaternion.copy(state.camera.quaternion);
+  });
+
   if (!visible || batches.length === 0) return null;
 
   return (
-    <group>
+    <group ref={groupRef}>
       {batches.map((batch) => {
         const texture = textures.get(batch.textureKey);
         if (!texture) return null;

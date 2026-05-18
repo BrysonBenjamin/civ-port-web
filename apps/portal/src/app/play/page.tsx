@@ -1,12 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   buildWorldgenOverlayColorsFromTiles,
   generateWorldSnapshot,
 } from "@civ/logic";
-import { buildWorldgenPreviewEvent } from "@civ/protocol";
+import {
+  buildUpdateOverlayEvent,
+  buildWorldgenPreviewEvent,
+  type EnginePerfMetricEvent,
+  type WorldgenPerfCaptureMetadata,
+} from "@civ/protocol";
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
 import { useEngine } from "@/components/EngineProvider";
@@ -31,6 +36,12 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
   : null;
 
 type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
+type PlayPerfWindow = Window & typeof globalThis & {
+  __CIV_PLAY_PERF?: {
+    portal?: Record<string, number | string>;
+    engine?: Partial<Record<EnginePerfMetricEvent["phase"], EnginePerfMetricEvent>>;
+  };
+};
 
 const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "mapType",
@@ -61,10 +72,47 @@ function isHexClickedMessage(message: unknown): message is HexClickedMessage {
   );
 }
 
+function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetricEvent {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as {
+    type?: unknown;
+    phase?: unknown;
+    sceneId?: unknown;
+    tileCount?: unknown;
+    metrics?: unknown;
+  };
+
+  return (
+    candidate.type === "ENGINE_PERF_METRIC"
+    && (candidate.phase === "scene" || candidate.phase === "first-frame" || candidate.phase === "steady")
+    && typeof candidate.sceneId === "string"
+    && typeof candidate.tileCount === "number"
+    && candidate.metrics !== null
+    && typeof candidate.metrics === "object"
+  );
+}
+
+function measureSync<T>(fn: () => T): { value: T; durationMs: number } {
+  const start = performance.now();
+  const value = fn();
+  return {
+    value,
+    durationMs: performance.now() - start,
+  };
+}
+
+function roundPerformanceMetric(value: number): number {
+  return Number(value.toFixed(2));
+}
+
 export default function PlayPage() {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
   const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
+  const perfLogRef = useRef<string | null>(null);
+  const perfCaptureRef = useRef<WorldgenPerfCaptureMetadata | null>(null);
+  const lastFullSceneKeyRef = useRef<string | null>(null);
+  const lastOverlayKeyRef = useRef<string | null>(null);
 
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
@@ -94,6 +142,11 @@ export default function PlayPage() {
     const params = new URLSearchParams(locationSearch);
     return params.has("debug") || params.get("devhud") === "1";
   }, [locationSearch]);
+  const perfCaptureEnabled = useMemo(() => {
+    if (!locationSearch) return false;
+    const params = new URLSearchParams(locationSearch);
+    return params.has("perf") || params.get("perf") === "1";
+  }, [locationSearch]);
 
   const setDeveloperHudEnabled = useCallback((enabled: boolean) => {
     const params = new URLSearchParams(window.location.search);
@@ -120,8 +173,8 @@ export default function PlayPage() {
     }
   }, [urlSearch]);
 
-  const snapshot = useMemo(
-    () => {
+  const snapshotMeasurement = useMemo(
+    () => measureSync(() => {
       const viewport = deriveWorldgenViewportDimensions(worldgen.mapSize);
       return generateWorldSnapshot(
         viewport.width,
@@ -129,21 +182,107 @@ export default function PlayPage() {
         normalizeWorldgenViewportSettings(worldgen),
         stageInspectionEnabled ? { captureStages: WORLDGEN_STAGE_NAMES } : {},
       );
-    },
+    }),
     [stageInspectionEnabled, worldgen],
   );
+  const snapshot = snapshotMeasurement.value;
   const stageSnapshot = useMemo(
     () => snapshot.stages?.find((entry) => entry.stage === inspectionStage) ?? null,
     [inspectionStage, snapshot.stages],
   );
-  const scenePreview = useMemo(
-    () => buildWorldgenStagePreviewScene(snapshot, stageInspectionEnabled ? stageSnapshot : null),
+  const scenePreviewMeasurement = useMemo(
+    () => measureSync(() => buildWorldgenStagePreviewScene(snapshot, stageInspectionEnabled ? stageSnapshot : null)),
     [snapshot, stageInspectionEnabled, stageSnapshot],
   );
-  const overlayColors = useMemo(
-    () => buildWorldgenOverlayColorsFromTiles(scenePreview.tiles, snapshot.debug, layer),
+  const scenePreview = scenePreviewMeasurement.value;
+  const overlayMeasurement = useMemo(
+    () => measureSync(() => buildWorldgenOverlayColorsFromTiles(scenePreview.tiles, snapshot.debug, layer)),
     [layer, scenePreview.tiles, snapshot.debug],
   );
+  const overlayColors = overlayMeasurement.value;
+  const fullSceneDispatchKey = useMemo(
+    () => JSON.stringify({
+      worldgen,
+      stageInspectionEnabled,
+      inspectionStage: stageInspectionEnabled ? inspectionStage : null,
+      curvedHorizon,
+      curvatureFactor,
+      selectedHexId,
+    }),
+    [
+      curvedHorizon,
+      curvatureFactor,
+      inspectionStage,
+      selectedHexId,
+      stageInspectionEnabled,
+      worldgen,
+    ],
+  );
+  const perfCaptureBase = useMemo(() => {
+    if (!perfCaptureEnabled) return undefined;
+
+    const stageLabel = stageInspectionEnabled ? inspectionStage : "live";
+    return {
+      sceneId: [
+        snapshot.worldgen.mapType,
+        `${snapshot.width}x${snapshot.height}`,
+        `seed:${snapshot.worldgen.seed}`,
+        `layer:${layer}`,
+        `stage:${stageLabel}`,
+      ].join("|"),
+      portalPrepMs: roundPerformanceMetric(
+        snapshotMeasurement.durationMs
+        + scenePreviewMeasurement.durationMs
+        + overlayMeasurement.durationMs,
+      ),
+      snapshotMs: roundPerformanceMetric(snapshotMeasurement.durationMs),
+      scenePreviewMs: roundPerformanceMetric(scenePreviewMeasurement.durationMs),
+      overlayMs: roundPerformanceMetric(overlayMeasurement.durationMs),
+    };
+  }, [
+    inspectionStage,
+    layer,
+    overlayMeasurement.durationMs,
+    perfCaptureEnabled,
+    scenePreviewMeasurement.durationMs,
+    snapshot.height,
+    snapshot.width,
+    snapshot.worldgen.mapType,
+    snapshot.worldgen.seed,
+    snapshotMeasurement.durationMs,
+    stageInspectionEnabled,
+  ]);
+
+  useEffect(() => {
+    if (!perfCaptureBase) {
+      perfCaptureRef.current = null;
+      return;
+    }
+
+    const nextPerfCapture = {
+      ...perfCaptureBase,
+      portalPreparedAtEpochMs: Date.now(),
+    };
+    perfCaptureRef.current = nextPerfCapture;
+
+    const logKey = `${nextPerfCapture.sceneId}:${nextPerfCapture.portalPreparedAtEpochMs}`;
+    if (perfLogRef.current === logKey) return;
+    perfLogRef.current = logKey;
+
+    const perfWindow = window as PlayPerfWindow;
+    perfWindow.__CIV_PLAY_PERF = {
+      ...(perfWindow.__CIV_PLAY_PERF ?? {}),
+      portal: {
+        ...nextPerfCapture,
+        tiles: snapshot.width * snapshot.height,
+      },
+    };
+
+    console.log("[Perf][portal]", JSON.stringify({
+      ...nextPerfCapture,
+      tiles: snapshot.width * snapshot.height,
+    }));
+  }, [perfCaptureBase, snapshot.height, snapshot.width]);
 
   // URL-driven worldgen sync on mount
   useLayoutEffect(() => {
@@ -179,6 +318,7 @@ export default function PlayPage() {
             ? { focusHexId: selectedHexId, showAllEdges: true }
             : undefined,
           overlayColors: overlayColors ?? undefined,
+          perfCapture: perfCaptureRef.current ?? undefined,
         },
         {
           previewKind: stageInspectionEnabled ? "stage" : "worldgen",
@@ -202,10 +342,29 @@ export default function PlayPage() {
     snapshot.worldgen,
   ]);
 
+  const sendOverlayUpdate = useCallback(() => {
+    sendToEngine(
+      buildUpdateOverlayEvent(
+        { overlayColors: overlayColors ?? undefined },
+        layer,
+      ),
+    );
+  }, [layer, overlayColors, sendToEngine]);
+
+  useEffect(() => {
+    if (connected) return;
+    lastFullSceneKeyRef.current = null;
+    lastOverlayKeyRef.current = null;
+  }, [connected]);
+
   // Send WORLDGEN_PREVIEW — skip if the engine already has this map at default view settings
   // (e.g. navigated here from the landing page which already sent INIT_MAP with this seed)
   useEffect(() => {
     if (!connected) return;
+    if (lastFullSceneKeyRef.current === fullSceneDispatchKey) return;
+
+    lastFullSceneKeyRef.current = fullSceneDispatchKey;
+    lastOverlayKeyRef.current = `${fullSceneDispatchKey}|layer:${layer}`;
     const retryDelays = [0, 250, 750, 1500];
     const timers = retryDelays.map((delay) => window.setTimeout(() => {
       sendWorldgenPreview();
@@ -215,13 +374,38 @@ export default function PlayPage() {
         window.clearTimeout(timer);
       }
     };
-  }, [connected, sendWorldgenPreview]);
+  }, [connected, fullSceneDispatchKey, layer, sendWorldgenPreview]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
+
+    const overlayDispatchKey = `${fullSceneDispatchKey}|layer:${layer}`;
+    if (lastOverlayKeyRef.current === overlayDispatchKey) return;
+
+    lastOverlayKeyRef.current = overlayDispatchKey;
+    sendOverlayUpdate();
+  }, [connected, fullSceneDispatchKey, layer, sendOverlayUpdate]);
 
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
     return onEngineMessage((data) => {
-      if (!isHexClickedMessage(data)) return;
-      setSelectedHexId(`${data.coord.q},${data.coord.r}`);
+      if (isHexClickedMessage(data)) {
+        setSelectedHexId(`${data.coord.q},${data.coord.r}`);
+        return;
+      }
+
+      if (!isEnginePerfMetricMessage(data)) return;
+
+      const perfWindow = window as PlayPerfWindow;
+      perfWindow.__CIV_PLAY_PERF = {
+        ...(perfWindow.__CIV_PLAY_PERF ?? {}),
+        engine: {
+          ...(perfWindow.__CIV_PLAY_PERF?.engine ?? {}),
+          [data.phase]: data,
+        },
+      };
+      console.log("[Perf][play]", JSON.stringify(data));
     });
   }, [onEngineMessage]);
 

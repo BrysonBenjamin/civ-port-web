@@ -6,6 +6,7 @@ import type {
   HexUnhoveredEvent,
   InitMapEvent,
   PortalToEngineMessage,
+  UpdateOverlayEvent,
   WorldgenPreviewEvent,
   WorldgenPreviewKind,
   UnitMoveEvent,
@@ -28,6 +29,18 @@ function isPositiveInteger(value: unknown): value is number {
 
 function isWorldgenPreviewKind(value: unknown): value is WorldgenPreviewKind {
   return value === 'worldgen' || value === 'stage';
+}
+
+function isWorldgenPerfCaptureMetadata(value: unknown): value is EngineSceneData['perfCapture'] {
+  return (
+    isRecord(value) &&
+    typeof value.sceneId === 'string' &&
+    typeof value.portalPrepMs === 'number' &&
+    typeof value.portalPreparedAtEpochMs === 'number' &&
+    (value.snapshotMs === undefined || typeof value.snapshotMs === 'number') &&
+    (value.scenePreviewMs === undefined || typeof value.scenePreviewMs === 'number') &&
+    (value.overlayMs === undefined || typeof value.overlayMs === 'number')
+  );
 }
 
 function isWorldgenScenePayload(value: unknown): value is WorldgenScenePayload {
@@ -59,6 +72,10 @@ function isWorldgenScenePayload(value: unknown): value is WorldgenScenePayload {
     (
       value.overlayColors === undefined ||
       value.overlayColors instanceof Float32Array
+    ) &&
+    (
+      value.perfCapture === undefined ||
+      isWorldgenPerfCaptureMetadata(value.perfCapture)
     )
   );
 }
@@ -95,6 +112,21 @@ export function isUnitMoveEvent(value: unknown): value is UnitMoveEvent {
   );
 }
 
+export function isUpdateOverlayEvent(value: unknown): value is UpdateOverlayEvent {
+  if (!isRecord(value) || value.type !== 'UPDATE_OVERLAY') return false;
+
+  return (
+    (
+      value.overlayColors === undefined ||
+      value.overlayColors instanceof Float32Array
+    ) &&
+    (
+      value.overlayLayerId === undefined ||
+      WORLDGEN_OVERLAY_LAYER_IDS.includes(value.overlayLayerId as typeof WORLDGEN_OVERLAY_LAYER_IDS[number])
+    )
+  );
+}
+
 export function isFocusUnitEvent(value: unknown): value is FocusUnitEvent {
   if (!isRecord(value)) return false;
 
@@ -111,6 +143,7 @@ export function isPortalToEngineMessage(
   return (
     value.type === 'INIT_MAP' ||
     value.type === 'WORLDGEN_PREVIEW' ||
+    value.type === 'UPDATE_OVERLAY' ||
     value.type === 'INPUT_CLICK' ||
     value.type === 'INPUT_KEY' ||
     value.type === 'UNIT_MOVE' ||
@@ -125,7 +158,8 @@ export function isEngineToPortalMessage(
   return (
     value.type === 'HEX_CLICKED' ||
     value.type === 'HEX_HOVERED' ||
-    value.type === 'HEX_UNHOVERED'
+    value.type === 'HEX_UNHOVERED' ||
+    value.type === 'ENGINE_PERF_METRIC'
   );
 }
 
@@ -139,6 +173,7 @@ function sceneDataFromWorldgenScenePayload(message: WorldgenScenePayload): Engin
     ...(message.wrappedWorld ? { wrappedWorld: message.wrappedWorld } : {}),
     ...(message.edgeOverlay ? { edgeOverlay: message.edgeOverlay } : {}),
     ...(message.overlayColors instanceof Float32Array ? { overlayColors: message.overlayColors } : {}),
+    ...(isWorldgenPerfCaptureMetadata(message.perfCapture) ? { perfCapture: message.perfCapture } : {}),
   };
 }
 
@@ -200,6 +235,7 @@ function validateWorldgenSceneMessageForRender(
     ...(isRecord(value.wrappedWorld) ? { wrappedWorld: value.wrappedWorld as EngineSceneData['wrappedWorld'] } : {}),
     ...(isRecord(value.edgeOverlay) ? { edgeOverlay: value.edgeOverlay as EngineSceneData['edgeOverlay'] } : {}),
     ...(value.overlayColors instanceof Float32Array ? { overlayColors: value.overlayColors } : {}),
+    ...(isWorldgenPerfCaptureMetadata(value.perfCapture) ? { perfCapture: value.perfCapture } : {}),
   };
 
   try {
@@ -235,6 +271,26 @@ function applyUnitMove(
   return { ...sceneData, units };
 }
 
+function applyOverlayUpdate(
+  sceneData: EngineSceneData,
+  message: UpdateOverlayEvent,
+): EngineSceneData {
+  const expectedLength = sceneData.width * sceneData.height * 4;
+  if (
+    message.overlayColors instanceof Float32Array &&
+    message.overlayColors.length !== expectedLength
+  ) {
+    return sceneData;
+  }
+
+  return {
+    ...sceneData,
+    ...(message.overlayColors instanceof Float32Array
+      ? { overlayColors: message.overlayColors }
+      : { overlayColors: undefined }),
+  };
+}
+
 export function applyPortalMessageToSceneData(
   current: EngineSceneData | null,
   message: PortalToEngineMessage,
@@ -243,6 +299,8 @@ export function applyPortalMessageToSceneData(
     case 'INIT_MAP':
     case 'WORLDGEN_PREVIEW':
       return sceneDataFromWorldgenScenePayload(message);
+    case 'UPDATE_OVERLAY':
+      return current ? applyOverlayUpdate(current, message) : current;
     case 'UNIT_MOVE':
       return current ? applyUnitMove(current, message) : current;
     case 'FOCUS_UNIT':
@@ -262,6 +320,8 @@ export function summarizeEngineMessage(message: EngineToPortalMessage): string {
       return `HEX_HOVERED @ ${message.coord.q},${message.coord.r}`;
     case 'HEX_UNHOVERED':
       return 'HEX_UNHOVERED';
+    case 'ENGINE_PERF_METRIC':
+      return `ENGINE_PERF_METRIC ${message.phase} ${message.sceneId}`;
   }
 
   return 'UNKNOWN_ENGINE_MESSAGE';
@@ -273,6 +333,8 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
       return `INIT_MAP ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
     case 'WORLDGEN_PREVIEW':
       return `WORLDGEN_PREVIEW ${message.previewKind} ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.stage ? ` [stage=${message.stage}]` : ''}${message.overlayLayerId ? ` [layer=${message.overlayLayerId}]` : ''}${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
+    case 'UPDATE_OVERLAY':
+      return `UPDATE_OVERLAY ${message.overlayLayerId ? `[layer=${message.overlayLayerId}] ` : ''}${message.overlayColors ? `(${message.overlayColors.length / 4} tiles)` : '[clear]'}`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'INPUT_KEY':

@@ -42,6 +42,7 @@ import type {
 } from '../../renderer/materials/SplatMaterial';
 import type {
   EngineCameraPolicy,
+  EngineRenderProfile,
   EngineSceneData,
   TileGridDebugView,
   UnitFocusRequest,
@@ -53,6 +54,8 @@ const SHOW_TERRAIN_PALETTE_DEBUG = true;
 const ENABLE_TERRAIN_SPLAT_SHADER = false;
 const MIN_CAMERA_DISTANCE_FLOOR = 14;
 const MAX_CAMERA_DISTANCE_FLOOR = 160;
+const PERF_STEADY_SAMPLE_FRAMES = 240;
+const PERF_LONG_FRAME_MS = 20;
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -180,6 +183,37 @@ function parseClampedNumber(
   if (value === null) return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
+}
+
+function roundPerformanceMetric(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+function summarizeFrameSamples(samples: readonly number[]) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  const total = samples.reduce((sum, sample) => sum + sample, 0);
+  const percentileIndex = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+
+  return {
+    meanMs: total / samples.length,
+    p95Ms: sorted[percentileIndex] ?? 0,
+    maxMs: sorted[sorted.length - 1] ?? 0,
+  };
+}
+
+function postEnginePerfMetric(
+  phase: 'scene' | 'first-frame' | 'steady',
+  sceneId: string,
+  tileCount: number,
+  metrics: Record<string, number>,
+) {
+  window.parent.postMessage({
+    type: 'ENGINE_PERF_METRIC',
+    phase,
+    sceneId,
+    tileCount,
+    metrics,
+  }, '*');
 }
 
 function sphericalToCartesian(
@@ -390,11 +424,13 @@ function TerrainPaletteDebugPanel({
 function SceneLighting({
   azimuth,
   elevation,
+  enableDirectionalShadows,
   bounds,
   fallbackTarget,
 }: {
   azimuth: number;
   elevation: number;
+  enableDirectionalShadows: boolean;
   bounds: WorldBounds | null;
   fallbackTarget: [number, number, number];
 }) {
@@ -439,7 +475,7 @@ function SceneLighting({
         color={0xfff4e0}
         intensity={1.6}
         position={[targetX + offsetX, offsetY, targetZ + offsetZ]}
-        castShadow
+        castShadow={enableDirectionalShadows}
         shadow-bias={-0.0005}
         shadow-normalBias={0.008}
         shadow-mapSize-width={1024}
@@ -769,6 +805,139 @@ function StandardizedCameraController({
   return null;
 }
 
+function EnginePerformanceProbe({
+  perfCapture,
+  tileCount,
+}: {
+  perfCapture?: EngineSceneData['perfCapture'];
+  tileCount: number;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const runRef = useRef<{
+    key: string | null;
+    sceneId: string;
+    portalPrepMs: number;
+    portalPreparedAtEpochMs: number;
+    tileCount: number;
+    firstFrameLogged: boolean;
+    frameSamples: number[];
+    completed: boolean;
+  }>({
+    key: null,
+    sceneId: '',
+    portalPrepMs: 0,
+    portalPreparedAtEpochMs: 0,
+    tileCount: 0,
+    firstFrameLogged: false,
+    frameSamples: [],
+    completed: true,
+  });
+
+  useEffect(() => {
+    if (!perfCapture) {
+      runRef.current.completed = true;
+      return;
+    }
+
+    const runKey = `${perfCapture.sceneId}:${perfCapture.portalPreparedAtEpochMs}`;
+    if (runRef.current.key === runKey) {
+      return;
+    }
+
+    runRef.current = {
+      key: runKey,
+      sceneId: perfCapture.sceneId,
+      portalPrepMs: perfCapture.portalPrepMs,
+      portalPreparedAtEpochMs: perfCapture.portalPreparedAtEpochMs,
+      tileCount,
+      firstFrameLogged: false,
+      frameSamples: [],
+      completed: false,
+    };
+
+    const sceneMetrics = {
+      portalPrepMs: roundPerformanceMetric(perfCapture.portalPrepMs),
+    };
+    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, sceneMetrics);
+    console.log('[Perf][engine][scene]', JSON.stringify({
+      sceneId: perfCapture.sceneId,
+      tiles: tileCount,
+      ...sceneMetrics,
+    }));
+  }, [
+    perfCapture,
+    tileCount,
+  ]);
+
+  useEffect(() => {
+    if (!perfCapture) {
+      return undefined;
+    }
+
+    let frameId = 0;
+    const requestPerfFrame = () => {
+      if (runRef.current.completed) {
+        return;
+      }
+
+      invalidate();
+      frameId = window.requestAnimationFrame(requestPerfFrame);
+    };
+
+    frameId = window.requestAnimationFrame(requestPerfFrame);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [invalidate, perfCapture]);
+
+  useFrame((_, delta) => {
+    const currentRun = runRef.current;
+    if (currentRun.completed || !currentRun.key) {
+      return;
+    }
+
+    if (!currentRun.firstFrameLogged) {
+      currentRun.firstFrameLogged = true;
+      const engineReadyMs = Date.now() - currentRun.portalPreparedAtEpochMs;
+      const firstFrameMetrics = {
+        portalPrepMs: roundPerformanceMetric(currentRun.portalPrepMs),
+        engineReadyMs: roundPerformanceMetric(engineReadyMs),
+        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + engineReadyMs),
+      };
+      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, firstFrameMetrics);
+      console.log('[Perf][engine][first-frame]', JSON.stringify({
+        sceneId: currentRun.sceneId,
+        tiles: currentRun.tileCount,
+        ...firstFrameMetrics,
+      }));
+      return;
+    }
+
+    currentRun.frameSamples.push(delta * 1000);
+    if (currentRun.frameSamples.length < PERF_STEADY_SAMPLE_FRAMES) {
+      return;
+    }
+
+    const summary = summarizeFrameSamples(currentRun.frameSamples);
+    const longFrames = currentRun.frameSamples.filter((sample) => sample > PERF_LONG_FRAME_MS).length;
+    const steadyMetrics = {
+      sampleFrames: currentRun.frameSamples.length,
+      meanFrameMs: roundPerformanceMetric(summary.meanMs),
+      p95FrameMs: roundPerformanceMetric(summary.p95Ms),
+      maxFrameMs: roundPerformanceMetric(summary.maxMs),
+      meanFps: roundPerformanceMetric(1000 / summary.meanMs),
+      longFramePct: roundPerformanceMetric((longFrames / currentRun.frameSamples.length) * 100),
+    };
+    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, steadyMetrics);
+    console.log('[Perf][engine][steady]', JSON.stringify({
+      sceneId: currentRun.sceneId,
+      tiles: currentRun.tileCount,
+      ...steadyMetrics,
+    }));
+    currentRun.completed = true;
+  });
+
+  return null;
+}
+
 interface EngineViewportProps {
   sceneData: EngineSceneData | null;
   cameraPosition?: [number, number, number];
@@ -778,6 +947,7 @@ interface EngineViewportProps {
   focusRequest?: UnitFocusRequest | null;
   background?: string;
   enableDebugTools?: boolean;
+  renderProfile?: EngineRenderProfile;
   splatThresholds?: {
     edge0: number;
     edge1: number;
@@ -796,6 +966,7 @@ export default function EngineViewport({
   focusRequest,
   background = '#0a0a0a',
   enableDebugTools = false,
+  renderProfile = 'default',
   splatThresholds,
   tileDebugView = 'terrain',
   canvasOverlay,
@@ -813,6 +984,8 @@ export default function EngineViewport({
   const showTerrainGrid = enableDebugTools && initialParams.has('terraingrid');
   const showSplineDebug = enableDebugTools && initialParams.has('splines');
   const showYieldsDefault = enableDebugTools && initialParams.has('yields');
+  const isProductionProfile = renderProfile === 'production';
+  const enableSceneShadows = !isProductionProfile;
 
   // Lower elevation = sun closer to horizon = longer side-cast shadows that
   // reveal vertical relief (hill peaks, cliffs) instead of a flat overhead wash.
@@ -966,18 +1139,26 @@ export default function EngineViewport({
           return renderer;
         }}
         camera={{ position: cameraPosition, fov: 45 }}
-        shadows
+        shadows={enableSceneShadows}
         style={{ width: '100%', height: '100%' }}
       >
         <SceneLighting
           azimuth={lightAzimuth}
           elevation={lightElevation}
+          enableDirectionalShadows={enableSceneShadows}
           bounds={worldBounds}
           fallbackTarget={fallbackCameraTarget}
         />
         {sceneData && (
           <InputManager
             onToggleYieldBillboards={() => setShowYieldBillboards((value) => !value)}
+          />
+        )}
+
+        {sceneData?.perfCapture && (
+          <EnginePerformanceProbe
+            perfCapture={sceneData.perfCapture}
+            tileCount={sceneData.width * sceneData.height}
           />
         )}
 
@@ -997,6 +1178,8 @@ export default function EngineViewport({
                 worldOffset={{ x: band.x, z: band.z }}
                 curvature={curvature ?? undefined}
                 overlayBuffer={sceneData.overlayColors}
+                receiveShadow={enableSceneShadows}
+                renderProfile={renderProfile}
                 onSplatReady={(uniforms) => {
                   splatUniformsRef.current = uniforms;
                   if (splatThresholds) {
@@ -1036,6 +1219,9 @@ export default function EngineViewport({
                   terrainPalette={terrainPalette}
                   wrapBand={band}
                   curvature={curvature}
+                  animate={!isProductionProfile}
+                  castShadow={enableSceneShadows}
+                  receiveShadow={enableSceneShadows}
                 />
               </Suspense>
             ))}
@@ -1051,6 +1237,8 @@ export default function EngineViewport({
             worldScale={1.0}
             selectedUnitId={selectedUnitId}
             terrainPalette={terrainPalette}
+            castShadow={enableSceneShadows}
+            receiveShadow={enableSceneShadows}
           />
         )}
 
