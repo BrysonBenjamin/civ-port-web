@@ -137,7 +137,6 @@ export function buildWorldgenSpawnScores(
   map: Record<HexId, Tile>,
   sampledTiles: Record<HexId, SpawnClimateSample>,
   width: number,
-  height: number,
   isWrapped: boolean,
 ): WorldgenSpawnScoreMap {
   const spawnScores: Record<HexId, number> = {};
@@ -206,7 +205,6 @@ export function buildWorldgenSpawnAnalysis(
     synthesis.map,
     synthesis.sampledTiles,
     synthesis.width,
-    synthesis.height,
     synthesis.worldgen.isWrapped,
   );
 

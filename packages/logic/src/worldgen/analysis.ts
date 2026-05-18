@@ -1,6 +1,5 @@
 import type {
   BaseTerrainType,
-  HexCoordinate,
   HexEdgeMap,
   HexId,
   ReliefType,
