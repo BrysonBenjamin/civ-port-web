@@ -1,7 +1,7 @@
 import type { GameState, HexId, Player, Tile, Unit, UnitSlots, WorldgenSettings } from "../types";
 import { slotKey, UNIT_TEMPLATES } from "../types";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
-import { selectSpawnAssignments } from "../worldgen/analysis";
+import { selectSpawnAssignments } from "../worldgen/spawn";
 import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "../worldgen/settings";
 import { generateWorldSnapshot } from "./initial";
 import type { GeneratedWorldSnapshot } from "../worldgen/types";
@@ -55,7 +55,7 @@ function buildUnits(
 ): { units: Unit[]; unitSlots: Record<HexId, UnitSlots> } {
   const [playerOneSpawn, playerTwoSpawn] = selectSpawnAssignments(
     map,
-    snapshot.debug,
+    snapshot.spawnScores,
     snapshot.width,
     snapshot.height,
     snapshot.worldgen.isWrapped,

@@ -43,6 +43,7 @@ const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "landmassBlendStrength",
   "equatorThickness",
   "rainforestDensity",
+  "tropicalRainforestBias",
   "tectonicPlateDensity",
   "mountainUpliftFalloff",
   "inlandLakeDensity",
@@ -278,6 +279,7 @@ export default function PlayPage() {
 
   const focusedTile = selectedHexId ? snapshot.map[selectedHexId] ?? null : null;
   const focusedDebug = selectedHexId ? snapshot.debug[selectedHexId] ?? null : null;
+  const focusedSpawnScore = selectedHexId ? snapshot.spawnScores[selectedHexId] ?? null : null;
   const { summary } = snapshot;
   const dockSummaryChips = [
     worldgen.mapType,
@@ -306,6 +308,7 @@ export default function PlayPage() {
       {developerHudEnabled ? (
         <PlayTileInspector
           focusedDebug={focusedDebug}
+          focusedSpawnScore={focusedSpawnScore}
           focusedTile={focusedTile}
         />
       ) : null}

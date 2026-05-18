@@ -10,7 +10,10 @@ import {
   WORLDGEN_PRESET_DEFINITIONS,
 } from "@civ/logic";
 import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, type WorldgenBlendMode, type WorldgenOverlayLayerId } from "@civ/types";
-import { buildWorldgenComparisonData } from "@/lib/worldgenComparison";
+import {
+  buildWorldgenComparisonData,
+  type ComparisonRow,
+} from "@/lib/worldgenComparison";
 import {
   buildWorldgenSearchParams,
   buildWorldgenShareUrl,
@@ -136,6 +139,64 @@ const TERRAIN_ACCENTS: Record<string, string> = {
   snow: "text-white",
 };
 
+type DistributionRow = {
+  readonly key: string;
+  readonly label: string;
+  readonly count: number;
+  readonly share: number;
+};
+
+function formatWorldgenLabel(value: string): string {
+  return value
+    .split("_")
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(" ");
+}
+
+function sumCountValues(counts: Record<string, number | undefined>): number {
+  return Object.values(counts).reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+function buildDistributionRows(
+  counts: Record<string, number | undefined>,
+  options: {
+    readonly exclude?: readonly string[];
+    readonly limit?: number;
+    readonly orderedKeys?: readonly string[];
+    readonly total?: number;
+  } = {},
+): DistributionRow[] {
+  const excluded = new Set(options.exclude ?? []);
+  const orderedKeys = options.orderedKeys ?? [];
+  const orderIndex = new Map(orderedKeys.map((key, index) => [key, index]));
+  const rows = Object.entries(counts)
+    .filter(([key, count]) => !excluded.has(key) && (count ?? 0) > 0)
+    .sort(([leftKey, leftCount], [rightKey, rightCount]) => {
+      const leftOrder = orderIndex.get(leftKey);
+      const rightOrder = orderIndex.get(rightKey);
+      if (leftOrder !== undefined || rightOrder !== undefined) {
+        if (leftOrder === undefined) return 1;
+        if (rightOrder === undefined) return -1;
+        return leftOrder - rightOrder;
+      }
+
+      if ((rightCount ?? 0) !== (leftCount ?? 0)) {
+        return (rightCount ?? 0) - (leftCount ?? 0);
+      }
+
+      return leftKey.localeCompare(rightKey);
+    });
+  const limitedRows = rows.slice(0, options.limit ?? rows.length);
+  const total = Math.max(options.total ?? sumCountValues(Object.fromEntries(limitedRows)), 1);
+
+  return limitedRows.map(([key, count]) => ({
+    key,
+    label: formatWorldgenLabel(key),
+    count: count ?? 0,
+    share: (count ?? 0) / total,
+  }));
+}
+
 function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>, recipeText?: string): void {
   const params = new URLSearchParams(window.location.search);
   for (const key of ["v", "mapType", "seed", "riverDensity", "mapSize", "wrapped", "recipe"]) {
@@ -193,6 +254,17 @@ interface AdvancedRangeControlProps {
   value: number;
 }
 
+interface ComparisonTableProps {
+  readonly rows: readonly ComparisonRow[];
+  readonly title: string;
+}
+
+interface DistributionSectionProps {
+  readonly emptyText: string;
+  readonly rows: readonly DistributionRow[];
+  readonly title: string;
+}
+
 function formatOneDecimal(value: number): string {
   return value.toFixed(1);
 }
@@ -233,6 +305,66 @@ function AdvancedRangeControl({
         <span>{minLabel}</span>
         <span>{maxLabel}</span>
       </div>
+    </div>
+  );
+}
+
+function ComparisonTable({ rows, title }: ComparisonTableProps) {
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+      <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] gap-2 text-[10px] uppercase tracking-[0.2em] text-slate-500">
+        <span>{title}</span>
+        <span>Current</span>
+        <span>Comparison</span>
+        <span>Delta</span>
+      </div>
+      <div className="mt-2 grid gap-2">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] items-center gap-2 rounded-2xl border border-white/6 bg-slate-950/40 px-3 py-2 text-xs"
+          >
+            <span className="text-slate-200">{row.label}</span>
+            <span className="text-slate-300">{row.current}</span>
+            <span className="text-slate-300">{row.comparison}</span>
+            <span className={`font-mono ${row.delta.startsWith("+") ? "text-emerald-300" : row.delta.startsWith("-") ? "text-rose-300" : "text-slate-400"}`}>
+              {row.delta}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DistributionSection({ emptyText, rows, title }: DistributionSectionProps) {
+  return (
+    <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+      <p className="text-xs uppercase tracking-[0.24em] text-slate-400">{title}</p>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-xs text-slate-500">{emptyText}</p>
+      ) : (
+        <div className="mt-2 grid gap-2">
+          {rows.map((row) => (
+            <div key={row.key}>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-200">{row.label}</span>
+                <span className="text-xs text-slate-500">{row.count.toLocaleString()} · {Math.round(row.share * 100)}%</span>
+              </div>
+              <div className="mt-1 h-1 w-full rounded-full bg-white/8">
+                <div
+                  className="h-1 rounded-full bg-white/25"
+                  style={{ width: `${Math.max(4, Math.round(row.share * 100))}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -305,6 +437,7 @@ export function MapgenSidebar({
   const [draftLandmassBlendStrength, setDraftLandmassBlendStrength] = useState(worldgen.landmassBlendStrength);
   const [draftEquatorThickness, setDraftEquatorThickness] = useState(worldgen.equatorThickness);
   const [draftRainforestDensity, setDraftRainforestDensity] = useState(worldgen.rainforestDensity);
+  const [draftTropicalRainforestBias, setDraftTropicalRainforestBias] = useState(worldgen.tropicalRainforestBias);
   const [draftTectonicPlateDensity, setDraftTectonicPlateDensity] = useState(worldgen.tectonicPlateDensity);
   const [draftMountainUpliftFalloff, setDraftMountainUpliftFalloff] = useState(worldgen.mountainUpliftFalloff);
   const [draftInlandLakeDensity, setDraftInlandLakeDensity] = useState(worldgen.inlandLakeDensity);
@@ -338,6 +471,7 @@ export function MapgenSidebar({
     setDraftLandmassBlendStrength(worldgen.landmassBlendStrength);
     setDraftEquatorThickness(worldgen.equatorThickness);
     setDraftRainforestDensity(worldgen.rainforestDensity);
+    setDraftTropicalRainforestBias(worldgen.tropicalRainforestBias);
     setDraftTectonicPlateDensity(worldgen.tectonicPlateDensity);
     setDraftMountainUpliftFalloff(worldgen.mountainUpliftFalloff);
     setDraftInlandLakeDensity(worldgen.inlandLakeDensity);
@@ -387,6 +521,7 @@ export function MapgenSidebar({
       landmassBlendStrength: nextBlendStrength,
       equatorThickness: draftEquatorThickness,
       rainforestDensity: draftRainforestDensity,
+      tropicalRainforestBias: draftTropicalRainforestBias,
       tectonicPlateDensity: draftTectonicPlateDensity,
       mountainUpliftFalloff: draftMountainUpliftFalloff,
       inlandLakeDensity: draftInlandLakeDensity,
@@ -404,6 +539,7 @@ export function MapgenSidebar({
     draftMapType,
     draftMountainUpliftFalloff,
     draftRainforestDensity,
+    draftTropicalRainforestBias,
     draftSecondaryMapType,
     draftTectonicPlateDensity,
     draftWrapped,
@@ -435,6 +571,7 @@ export function MapgenSidebar({
     || nextWorldgen.landmassBlendStrength !== worldgen.landmassBlendStrength
     || nextWorldgen.equatorThickness !== worldgen.equatorThickness
     || nextWorldgen.rainforestDensity !== worldgen.rainforestDensity
+    || nextWorldgen.tropicalRainforestBias !== worldgen.tropicalRainforestBias
     || nextWorldgen.tectonicPlateDensity !== worldgen.tectonicPlateDensity
     || nextWorldgen.mountainUpliftFalloff !== worldgen.mountainUpliftFalloff
     || nextWorldgen.inlandLakeDensity !== worldgen.inlandLakeDensity
@@ -667,7 +804,30 @@ export function MapgenSidebar({
     const sorted = (Object.entries(summary.terrainCounts) as [string, number][])
       .filter(([, count]) => count > 0)
       .sort((a, b) => b[1] - a[1]);
-    return { total, sorted };
+    const reliefRows = buildDistributionRows(
+      summary.reliefCounts as Record<string, number | undefined>,
+      {
+        orderedKeys: ["flat", "hills", "mountains"],
+        total: sumCountValues(summary.reliefCounts as Record<string, number | undefined>),
+      },
+    );
+    const featureTotal = sumCountValues(summary.featureCounts as Record<string, number | undefined>) - (summary.featureCounts.none ?? 0);
+    const featureRows = buildDistributionRows(
+      summary.featureCounts as Record<string, number | undefined>,
+      {
+        exclude: ["none"],
+        limit: 6,
+        total: featureTotal,
+      },
+    );
+    const resourceRows = buildDistributionRows(
+      summary.resourceCounts as Record<string, number | undefined>,
+      {
+        limit: 6,
+        total: sumCountValues(summary.resourceCounts as Record<string, number | undefined>),
+      },
+    );
+    return { total, sorted, reliefRows, featureRows, resourceRows };
   }, [summary]);
 
   const riverPathPreview = snapshot.riverPaths.slice(0, 4);
@@ -989,8 +1149,18 @@ export function MapgenSidebar({
                   step={0.05}
                   value={draftRainforestDensity}
                   onChange={setDraftRainforestDensity}
-                  minLabel="Sparse"
-                  maxLabel="Lush"
+                  minLabel="Global sparse"
+                  maxLabel="Global lush"
+                />
+                <AdvancedRangeControl
+                  label="Tropical Rainforest Bias"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={draftTropicalRainforestBias}
+                  onChange={setDraftTropicalRainforestBias}
+                  minLabel="Neutral tropics"
+                  maxLabel="Rainforest favored"
                 />
               </div>
 
@@ -1526,50 +1696,11 @@ export function MapgenSidebar({
               </p>
             ) : comparisonWorldgen && comparisonData ? (
               <div className="mt-4 grid gap-4">
-                <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
-                  <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] gap-2 text-[10px] uppercase tracking-[0.2em] text-slate-500">
-                    <span>Summary</span>
-                    <span>Current</span>
-                    <span>Comparison</span>
-                    <span>Delta</span>
-                  </div>
-                  <div className="mt-2 grid gap-2">
-                    {comparisonData.summaryRows.map((row) => (
-                      <div
-                        key={row.label}
-                        className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] items-center gap-2 rounded-2xl border border-white/6 bg-slate-950/40 px-3 py-2 text-xs"
-                      >
-                        <span className="text-slate-200">{row.label}</span>
-                        <span className="text-slate-300">{row.current}</span>
-                        <span className="text-slate-300">{row.comparison}</span>
-                        <span className={`font-mono ${row.delta.startsWith("+") ? "text-emerald-300" : row.delta.startsWith("-") ? "text-rose-300" : "text-slate-400"}`}>
-                          {row.delta}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {comparisonData.resourceRows.length > 0 && (
-                  <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Resource Mix</p>
-                    <div className="mt-2 grid gap-2">
-                      {comparisonData.resourceRows.map((row) => (
-                        <div
-                          key={row.label}
-                          className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] items-center gap-2 rounded-2xl border border-white/6 bg-slate-950/40 px-3 py-2 text-xs"
-                        >
-                          <span className="text-slate-200">{row.label}</span>
-                          <span className="text-slate-300">{row.current}</span>
-                          <span className="text-slate-300">{row.comparison}</span>
-                          <span className={`font-mono ${row.delta.startsWith("+") ? "text-emerald-300" : row.delta.startsWith("-") ? "text-rose-300" : "text-slate-400"}`}>
-                            {row.delta}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <ComparisonTable title="Overview" rows={comparisonData.overviewRows} />
+                <ComparisonTable title="Climate & Tropics" rows={comparisonData.climateRows} />
+                <ComparisonTable title="Relief Mix" rows={comparisonData.reliefRows} />
+                <ComparisonTable title="Feature Mix" rows={comparisonData.featureRows} />
+                <ComparisonTable title="Resource Mix" rows={comparisonData.resourceRows} />
               </div>
             ) : (
               <p className="mt-3 text-xs text-rose-300">
@@ -1602,50 +1733,104 @@ export function MapgenSidebar({
         >
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-slate-400">
-              Terrain share and summary rollups for the active generated world.
+              Terrain share plus climate, relief, feature, and resource rollups for the active generated world.
             </p>
           </div>
 
-          <div className="mt-3 grid gap-1 font-mono text-xs">
-            <div className="flex justify-between text-slate-400">
-              <span>Land</span>
-              <span className="text-slate-200">{Math.round(summary.landRatio * 100)}% · {summary.landClusters} clusters</span>
-            </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Rivers</span>
-              <span className="text-slate-200">{summary.riverEdges} edges · {summary.riverSources} src · avg {summary.averageRiverLength.toFixed(1)}</span>
-            </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Lakes / Cliffs</span>
-              <span className="text-slate-200">{summary.lakeTiles} / {summary.cliffEdges}</span>
-            </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Avg temp / moisture</span>
-              <span className="text-slate-200">{summary.averageTemperature.toFixed(2)} / {summary.averageMoisture.toFixed(2)}</span>
-            </div>
-          </div>
-
-          <div className="mt-4 grid gap-2">
-            {mapStats.sorted.map(([terrain, count]) => {
-              const pct = Math.round((count / mapStats.total) * 100);
-
-              return (
-                <div key={terrain}>
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-medium ${TERRAIN_ACCENTS[terrain] ?? "text-slate-300"}`}>
-                      {TERRAIN_LABELS[terrain] ?? terrain}
-                    </span>
-                    <span className="text-xs text-slate-500">{pct}%</span>
+          <div className="mt-4 grid gap-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Overview</p>
+                <div className="mt-3 grid gap-1 font-mono text-xs">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Land</span>
+                    <span className="text-slate-200">{Math.round(summary.landRatio * 100)}% · {summary.landClusters} clusters</span>
                   </div>
-                  <div className="mt-1 h-1 w-full rounded-full bg-white/8">
-                    <div
-                      className="h-1 rounded-full bg-white/25"
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="flex justify-between text-slate-400">
+                    <span>Rivers</span>
+                    <span className="text-slate-200">{summary.riverEdges} edges · {summary.riverSources} src · avg {summary.averageRiverLength.toFixed(1)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Lakes / Cliffs</span>
+                    <span className="text-slate-200">{summary.lakeTiles} / {summary.cliffEdges}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Avg temp / moisture</span>
+                    <span className="text-slate-200">{summary.averageTemperature.toFixed(2)} / {summary.averageMoisture.toFixed(2)}</span>
                   </div>
                 </div>
-              );
-            })}
+              </div>
+
+              <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Climate & Tropics</p>
+                <div className="mt-3 grid gap-1 font-mono text-xs">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Warm / Cold land</span>
+                    <span className="text-slate-200">{summary.warmLandTiles} / {summary.coldLandTiles}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Wet / Dry land</span>
+                    <span className="text-slate-200">{summary.wetLandTiles} / {summary.dryLandTiles}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Tropical land</span>
+                    <span className="text-slate-200">{summary.tropicalLandTiles}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Tropical rainforest</span>
+                    <span className="text-slate-200">{summary.tropicalRainforestTiles}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Hill woods / rainforest</span>
+                    <span className="text-slate-200">{summary.hillWoodsTiles} / {summary.hillRainforestTiles}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+              <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Terrain Share</p>
+              <div className="mt-3 grid gap-2">
+                {mapStats.sorted.map(([terrain, count]) => {
+                  const pct = Math.round((count / mapStats.total) * 100);
+
+                  return (
+                    <div key={terrain}>
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-medium ${TERRAIN_ACCENTS[terrain] ?? "text-slate-300"}`}>
+                          {TERRAIN_LABELS[terrain] ?? terrain}
+                        </span>
+                        <span className="text-xs text-slate-500">{pct}%</span>
+                      </div>
+                      <div className="mt-1 h-1 w-full rounded-full bg-white/8">
+                        <div
+                          className="h-1 rounded-full bg-white/25"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <DistributionSection
+                title="Relief Mix"
+                rows={mapStats.reliefRows}
+                emptyText="No relief distribution available."
+              />
+              <DistributionSection
+                title="Feature Mix"
+                rows={mapStats.featureRows}
+                emptyText="No placed terrain features yet."
+              />
+              <DistributionSection
+                title="Resource Mix"
+                rows={mapStats.resourceRows}
+                emptyText="No placed resources yet."
+              />
+            </div>
           </div>
         </StudioSection>
       )}

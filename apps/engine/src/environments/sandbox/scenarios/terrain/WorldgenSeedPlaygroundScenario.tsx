@@ -3,10 +3,11 @@ import { folder, useControls } from 'leva';
 import { generateWorldSnapshot } from '@civ/logic';
 import { axialToWorld } from '@civ/math';
 import type { EngineToPortalMessage } from '@civ/protocol';
-import { WORLDGEN_OVERLAY_LAYERS, type WorldgenOverlayLayerId } from '@civ/types';
+import { WORLDGEN_OVERLAY_LAYERS, resolveTileRelief, type WorldgenOverlayLayerId } from '@civ/types';
 import type {
   BaseTerrainType,
   MapGenerationType,
+  ReliefType,
   TerrainFeature,
   Tile,
 } from '@civ/types';
@@ -55,6 +56,14 @@ function formatFloat(value: number): string {
   return value.toFixed(2);
 }
 
+function formatPercent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatScale(value: number): string {
+  return `${value.toFixed(2)}x`;
+}
+
 function resolveBandTerrain(value: number): BaseTerrainType {
   if (value < 0.2) return 'snow';
   if (value < 0.38) return 'tundra';
@@ -68,6 +77,8 @@ function transformTileForLayer(
   layer: PlaygroundLayer,
   debug: ReturnType<typeof generateWorldSnapshot>['debug'][string],
 ): Tile {
+  const relief = debug.relief;
+
   if (layer === 'terrain') {
     return tile;
   }
@@ -82,7 +93,8 @@ function transformTileForLayer(
           : tile.baseTerrain === 'lake'
             ? 'lake'
             : 'plains',
-      feature: tile.feature === 'mountains' || tile.feature === 'volcano' ? tile.feature : 'none',
+      relief,
+      feature: tile.feature === 'volcano' ? 'volcano' : 'none',
     };
   }
 
@@ -90,6 +102,7 @@ function transformTileForLayer(
     if (tile.baseTerrain === 'ocean' || tile.baseTerrain === 'coast' || tile.baseTerrain === 'lake') {
       return {
         ...tile,
+        relief: 'flat',
         feature: 'none',
       };
     }
@@ -98,7 +111,8 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: 'snow',
-        feature: 'mountains',
+        relief: 'mountains',
+        feature: 'none',
       };
     }
 
@@ -106,6 +120,7 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: 'grassland',
+        relief,
         feature: 'woods',
       };
     }
@@ -114,6 +129,7 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: 'desert',
+        relief,
         feature: 'none',
       };
     }
@@ -122,6 +138,7 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: 'lake',
+        relief: 'flat',
         feature: 'none',
       };
     }
@@ -130,6 +147,7 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: 'coast',
+        relief: 'flat',
         feature: 'none',
       };
     }
@@ -139,7 +157,8 @@ function transformTileForLayer(
         return {
           ...tile,
           baseTerrain: 'snow',
-          feature: 'mountains',
+          relief: 'mountains',
+          feature: 'none',
         };
       }
 
@@ -147,7 +166,8 @@ function transformTileForLayer(
         return {
           ...tile,
           baseTerrain: 'tundra',
-          feature: tile.feature === 'hills' ? 'hills' : 'woods',
+          relief,
+          feature: 'woods',
         };
       }
 
@@ -155,14 +175,16 @@ function transformTileForLayer(
         return {
           ...tile,
           baseTerrain: 'grassland',
-          feature: tile.feature === 'hills' ? 'hills' : 'woods',
+          relief,
+          feature: 'woods',
         };
       }
 
       return {
         ...tile,
         baseTerrain: 'plains',
-        feature: tile.feature === 'hills' ? 'hills' : 'none',
+        relief,
+        feature: 'none',
       };
     }
 
@@ -170,31 +192,38 @@ function transformTileForLayer(
       return {
         ...tile,
         baseTerrain: (debug.riverDistanceToWater <= 2 ? 'grassland' : 'plains'),
-        feature: tile.feature === 'hills' ? 'hills' : 'none',
+        relief,
+        feature: 'none',
       };
     }
 
     return {
       ...tile,
       baseTerrain: debug.riverDistanceToWater <= 2 ? 'tundra' : 'snow',
+      relief,
       feature: 'none',
     };
   }
 
   if (layer === 'elevation') {
     if (debug.heightValue < 0.36) {
-      return { ...tile, baseTerrain: 'ocean', feature: 'none' };
+      return { ...tile, baseTerrain: 'ocean', relief: 'flat', feature: 'none' };
     }
     if (debug.heightValue < 0.43) {
-      return { ...tile, baseTerrain: 'coast', feature: 'none' };
+      return { ...tile, baseTerrain: 'coast', relief: 'flat', feature: 'none' };
     }
     if (debug.elevation > 0.84) {
-      return { ...tile, baseTerrain: 'snow', feature: tile.feature === 'volcano' ? 'volcano' : 'mountains' };
+      return {
+        ...tile,
+        baseTerrain: 'snow',
+        relief: 'mountains',
+        feature: tile.feature === 'volcano' ? 'volcano' : 'none',
+      };
     }
     if (debug.elevation > 0.56) {
-      return { ...tile, baseTerrain: 'tundra', feature: 'hills' };
+      return { ...tile, baseTerrain: 'tundra', relief: 'hills', feature: 'none' };
     }
-    return { ...tile, baseTerrain: resolveBandTerrain(debug.heightValue), feature: 'none' };
+    return { ...tile, baseTerrain: resolveBandTerrain(debug.heightValue), relief: 'flat', feature: 'none' };
   }
 
   if (layer === 'moisture') {
@@ -216,9 +245,10 @@ function transformTileForLayer(
             ? 'plains'
             : debug.moisture < 0.64
               ? 'grassland'
-              : debug.moisture < 0.82
+            : debug.moisture < 0.82
                 ? 'tundra'
                 : 'grassland',
+      relief,
       feature,
     };
   }
@@ -227,6 +257,7 @@ function transformTileForLayer(
     return {
       ...tile,
       baseTerrain: resolveBandTerrain(debug.temperature),
+      relief,
       feature:
         debug.temperature > 0.76
           ? 'none'
@@ -247,15 +278,20 @@ function transformTileForLayer(
           ? 'tundra'
           : debug.tectonicPressure < 0.52
             ? 'plains'
-            : debug.tectonicPressure < 0.7
+          : debug.tectonicPressure < 0.7
               ? 'grassland'
               : 'desert',
-    feature:
+    relief: (
       debug.tectonicPressure > 0.82
-        ? tile.feature === 'volcano' ? 'volcano' : 'mountains'
+        ? 'mountains'
         : debug.tectonicPressure > 0.6
           ? 'hills'
-          : 'none',
+          : 'flat'
+    ) satisfies ReliefType,
+    feature:
+      debug.tectonicPressure > 0.82 && tile.feature === 'volcano'
+        ? 'volcano'
+        : 'none',
   };
 }
 
@@ -301,6 +337,12 @@ function summarizeOwnedEdges(tile: Tile | null): string {
     .filter(([, edgeType]) => edgeType !== 'flat')
     .map(([edge, edgeType]) => `${edge}:${edgeType}`)
     .join(', ')) || 'none';
+}
+
+function summarizeClimateGates(
+  focusedDebug: ReturnType<typeof generateWorldSnapshot>["debug"][string],
+): string {
+  return `tropics ${formatPercent(focusedDebug.tropicalBiomeBias)} · tropical bias ${formatScale(focusedDebug.tropicalRainforestBias)} · rain ${focusedDebug.rainforestClimateMatch ? 'open' : 'closed'} · woods ${focusedDebug.woodsClimateMatch ? 'open' : 'closed'}`;
 }
 
 export function WorldgenSeedPlaygroundScenario() {
@@ -424,6 +466,7 @@ export function WorldgenSeedPlaygroundScenario() {
   const viewportPreset = useMemo(() => buildViewportPreset(sceneData), [sceneData]);
   const focusedTile = focusHexId ? snapshot.map[focusHexId] ?? null : null;
   const focusedDebug = focusHexId ? snapshot.debug[focusHexId] ?? null : null;
+  const focusedSpawnScore = focusHexId ? snapshot.spawnScores[focusHexId] ?? null : null;
   const focusedWorld = focusHexId && focusedTile
     ? axialToWorld(focusedTile.coord.q, focusedTile.coord.r, 1)
     : null;
@@ -447,6 +490,8 @@ export function WorldgenSeedPlaygroundScenario() {
         <div>sources {snapshot.summary.riverSources} · paths {snapshot.riverPaths.length} · avg len {formatFloat(snapshot.summary.averageRiverLength)}</div>
         <div>mouths {snapshot.summary.riverWaterTerminations} · confluences {snapshot.summary.riverConfluenceTerminations} · outlets {snapshot.summary.riverOutletTerminations} · lake sinks {snapshot.summary.riverLakeTerminations}</div>
         <div>avg temp {formatFloat(snapshot.summary.averageTemperature)} · avg moisture {formatFloat(snapshot.summary.averageMoisture)}</div>
+        <div>tropics {snapshot.summary.tropicalLandTiles} · rainforest {snapshot.summary.tropicalRainforestTiles}</div>
+        <div>hill woods {snapshot.summary.hillWoodsTiles} · hill rainforest {snapshot.summary.hillRainforestTiles}</div>
         <div style={{ marginTop: 8, opacity: 0.8 }}>
           Click a tile to inspect its worldgen values and owned river/cliff edges.
         </div>
@@ -479,15 +524,16 @@ export function WorldgenSeedPlaygroundScenario() {
         {(!focusedTile || !focusedDebug) && <div>Select a tile to inspect.</div>}
         {focusedTile && focusedDebug && (
           <>
-            <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · {focusedTile.feature}</div>
+            <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · relief {resolveTileRelief(focusedTile)} · feature {focusedTile.feature}</div>
             <div>resource: {focusedTile.resource ?? 'none'} · elevation {formatFloat(focusedDebug.elevation)}</div>
             <div>temperature {formatFloat(focusedDebug.temperature)} · moisture {formatFloat(focusedDebug.moisture)}</div>
+            <div>climate gates: {summarizeClimateGates(focusedDebug)}</div>
             <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
             <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
             <div>river dist: {formatFloat(focusedDebug.riverDistanceToWater)} · source score {focusedDebug.riverSourceScore === null ? 'none' : formatFloat(focusedDebug.riverSourceScore)}</div>
             <div>river path: {focusedDebug.riverPathLength === null ? 'none' : focusedDebug.riverPathLength} · flow {focusedDebug.riverFlowProgress === null ? 'none' : formatRatio(focusedDebug.riverFlowProgress)} · termination {focusedDebug.riverTermination ?? 'none'}</div>
             <div>flow source: {focusedDebug.riverPathSourceHexId ?? 'none'}</div>
-            <div>spawn score: {focusedDebug.spawnScore === null ? 'blocked' : formatFloat(focusedDebug.spawnScore)}</div>
+            <div>spawn score: {focusedSpawnScore === null ? 'blocked' : formatFloat(focusedSpawnScore)}</div>
             <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
             <div>
               world: {focusedWorld ? `${formatFloat(focusedWorld[0])}, ${formatFloat(focusedWorld[1])}` : 'n/a'}

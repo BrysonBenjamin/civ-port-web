@@ -21,6 +21,8 @@ import { createPerlinNoise2D, fractalNoise2D } from "@civ/math";
 import { hexDistance, hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
 import { hexKey } from "../types";
 import { createWorldgenSubstream, deriveWorldgenSubstreamSeed } from "./random";
+import { resolveGeneratedElevation } from "./resources";
+import { WORLDGEN_SUBSTREAM } from "./substreams";
 import type {
   GeneratedRiverPath,
   GeneratedRiverPathSegment,
@@ -148,44 +150,12 @@ function resolveMinimumLakeInlandDistance(
   );
 }
 
-function resolveGeneratedElevation(sample: WorldgenTileSample, feature: string): number {
-  if (sample.baseTerrain === "ocean") {
-    return 0.02 + (sample.heightValue / 0.36) * 0.05;
-  }
-
-  if (sample.baseTerrain === "coast" || sample.baseTerrain === "lake") {
-    const coastDepth = clampUnit((sample.heightValue - 0.36) / (0.43 - 0.36));
-    return 0.08 + (coastDepth * 0.06);
-  }
-
-  switch (feature) {
-    case "hills":
-      return 0.52 + (clampUnit((sample.mountainSignal - 0.65) / 0.2) * 0.16);
-    case "mountains":
-      return 0.82 + (clampUnit((sample.mountainSignal - 0.85) / 0.15) * 0.12);
-    case "volcano":
-      return 0.86 + (sample.volcanicSignal * 0.08);
-    case "geothermal_fissure":
-      return 0.56 + (sample.tectonicPressure * 0.12);
-    case "floodplains":
-    case "marsh":
-    case "oasis":
-    case "volcanic_soil":
-      return 0.3 + (sample.heightValue * 0.08);
-    default:
-      return sample.baseTerrain === "snow"
-        ? 0.36 + (sample.heightValue * 0.08)
-        : 0.32 + (sample.heightValue * 0.12);
-  }
-}
-
 function isFlatlandSample(sample: WorldgenTileSample): boolean {
   return (
     !isWaterTerrain(sample.baseTerrain)
-    && sample.provisionalFeature !== "hills"
-    && sample.provisionalFeature !== "mountains"
+    && sample.provisionalRelief === "flat"
     && sample.provisionalFeature !== "volcano"
-    && resolveGeneratedElevation(sample, "none") <= 0.45
+    && resolveGeneratedElevation(sample, sample.provisionalFeature, sample.provisionalRelief) <= 0.45
   );
 }
 
@@ -437,8 +407,8 @@ function buildRiverSourceVertices(
       const rainfallScore = getVertexSourceRainfallScore(vertex, samples);
       if (rainfallScore < minimumRainfallScore) return null;
       if (!touching.some((sample) => (
-        sample.provisionalFeature === "mountains"
-        || sample.provisionalFeature === "hills"
+        sample.provisionalRelief === "mountains"
+        || sample.provisionalRelief === "hills"
         || sample.mountainSignal > 0.58
         || sample.tectonicPressure > 0.52
         || sample.heightValue > 0.62
@@ -497,8 +467,12 @@ function seedInlandLakes(
 ): void {
   const wrapOptions = getWrapOptions(width, options.isWrapped);
   const waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
-  const lakeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "hydrology:lakes"));
-  const lakeShapeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "hydrology:lakes:shape"));
+  const lakeNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.HYDROLOGY_LAKES),
+  );
+  const lakeShapeNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.HYDROLOGY_LAKES_SHAPE),
+  );
   const minInlandDistance = resolveMinimumLakeInlandDistance(width, height, options.mapType);
   const minimumLakeSpacing = options.inlandLakeDensity >= 1.35 ? 2 : 3;
   const baseLakeCap = options.mapType === "pangaea" ? 5 : 4;
@@ -716,7 +690,9 @@ function resolveFloodplainHexes(
   seed: number,
   isWrapped: boolean,
 ): Set<HexId> {
-  const floodplainNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(seed, "hydrology:floodplains"));
+  const floodplainNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(seed, WORLDGEN_SUBSTREAM.HYDROLOGY_FLOODPLAINS),
+  );
   const riverProgressByHex = new Map<HexId, number>();
   const riverTerminationByHex = new Map<HexId, RiverTerminationType>();
   const riverSourceHexes = new Set<HexId>();
@@ -814,7 +790,7 @@ function generateRiverEdges(
 ): RiverGenerationResult {
   const edgesByHex: Record<HexId, HexEdgeMap> = {};
   const paths: GeneratedRiverPath[] = [];
-  const rand = createWorldgenSubstream(options.seed, "hydrology:river");
+  const rand = createWorldgenSubstream(options.seed, WORLDGEN_SUBSTREAM.HYDROLOGY_RIVER);
   const wrapOptions = getWrapOptions(width, options.isWrapped);
   let waterDistances = buildNearestCoastDistanceField(samples, wrapOptions);
   const minimumRiverEdges = resolveMinimumRiverEdgeCount(width, height, options.mapType);
@@ -986,18 +962,8 @@ export function runHydrologyPass(
 export function runCliffPass(
   draft: HydrologyWorldgenDraft,
 ): HydrologyWorldgenDraft {
-  if (!draft.riverGeneration || !draft.sampledTiles) {
-    return draft;
-  }
-
-  applyCliffEdges(
-    draft.sampledTiles,
-    draft.riverGeneration.edgesByHex,
-    draft.width,
-    draft.height,
-    draft.options.isWrapped,
-  );
-
+  // Auto-generated cliff edges are currently disabled so elevation contrast
+  // stays readable without introducing impassable-looking seams across the map.
   return draft;
 }
 

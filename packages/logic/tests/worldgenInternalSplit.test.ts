@@ -11,11 +11,14 @@ import {
   type Tile,
 } from "@civ/types";
 import {
+  getWorldgenZoneSubstream,
+  WORLDGEN_SUBSTREAM,
   createWorldgenDraftBuffers,
   deriveWorldgenSubstreamSeed,
   generateAuthoredWorldSnapshot,
   generateWorldSnapshot,
   materializeWorldgenTileSamples,
+  selectSpawnAssignments,
 } from "../src/worldgen";
 
 const ZERO_YIELDS = {
@@ -66,9 +69,14 @@ function buildTile(
 
 describe("worldgen substreams", () => {
   it("keeps the known pass labels stable", () => {
-    expect(deriveWorldgenSubstreamSeed(42, "landmass:macro")).toBe(42 ^ 0x1b873593);
-    expect(deriveWorldgenSubstreamSeed(42, "landmass:relief")).toBe(42 ^ 0x85ebca6b);
-    expect(deriveWorldgenSubstreamSeed(42, "hydrology:river")).toBe(42 ^ 0x9e3779b9);
+    expect(deriveWorldgenSubstreamSeed(42, WORLDGEN_SUBSTREAM.LANDMASS_MACRO)).toBe(42 ^ 0x1b873593);
+    expect(deriveWorldgenSubstreamSeed(42, WORLDGEN_SUBSTREAM.LANDMASS_RELIEF)).toBe(42 ^ 0x85ebca6b);
+    expect(deriveWorldgenSubstreamSeed(42, WORLDGEN_SUBSTREAM.HYDROLOGY_RIVER)).toBe(42 ^ 0x9e3779b9);
+  });
+
+  it("builds structured zone labels through the shared inventory helper", () => {
+    expect(getWorldgenZoneSubstream(0)).toBe("landmass:zone0");
+    expect(getWorldgenZoneSubstream(3)).toBe("landmass:zone3");
   });
 
   it("falls back to distinct deterministic seeds for unknown labels", () => {
@@ -150,7 +158,18 @@ describe("authored world snapshots", () => {
     expect(snapshot.summary.tileCount).toBe(9);
     expect(snapshot.summary.landTiles).toBe(9);
     expect(snapshot.spawnRecommendations.length).toBeGreaterThan(0);
+    expect(snapshot.spawnScores[snapshot.spawnRecommendations[0]!.hexId]).toBe(
+      snapshot.spawnRecommendations[0]!.score,
+    );
     expect(snapshot.debug["1,1"]?.baseTerrain).toBe("grassland");
+    expect(Object.prototype.hasOwnProperty.call(snapshot.debug["1,1"]!, "spawnScore")).toBe(false);
+    expect(() => selectSpawnAssignments(
+      snapshot.map,
+      snapshot.spawnScores,
+      snapshot.width,
+      snapshot.height,
+      snapshot.worldgen.isWrapped,
+    )).not.toThrow();
     expect(snapshot.stages?.map((stage) => stage.stage)).toEqual(["assembly"]);
   });
 });

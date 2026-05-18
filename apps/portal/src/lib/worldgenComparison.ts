@@ -8,8 +8,18 @@ export interface ComparisonRow {
 }
 
 export interface WorldgenComparisonData {
-  readonly summaryRows: ComparisonRow[];
+  readonly overviewRows: ComparisonRow[];
+  readonly climateRows: ComparisonRow[];
+  readonly reliefRows: ComparisonRow[];
+  readonly featureRows: ComparisonRow[];
   readonly resourceRows: ComparisonRow[];
+}
+
+interface CountRowDraft {
+  readonly label: string;
+  readonly current: number;
+  readonly comparison: number;
+  readonly delta: number;
 }
 
 function formatRatio(value: number): string {
@@ -59,34 +69,66 @@ function buildRow(
   };
 }
 
-function buildResourceRows(current: WorldgenSummary, comparison: WorldgenSummary): ComparisonRow[] {
-  const resourceTypes = new Set<string>([
-    ...Object.keys(current.resourceCounts),
-    ...Object.keys(comparison.resourceCounts),
+function formatBucketLabel(value: string): string {
+  return value
+    .split("_")
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(" ");
+}
+
+function buildCountRows(
+  currentCounts: Record<string, number | undefined>,
+  comparisonCounts: Record<string, number | undefined>,
+  options: {
+    readonly exclude?: readonly string[];
+    readonly limit?: number;
+    readonly orderedKeys?: readonly string[];
+  } = {},
+): ComparisonRow[] {
+  const excluded = new Set(options.exclude ?? []);
+  const orderedKeys = options.orderedKeys ?? [];
+  const orderIndex = new Map(orderedKeys.map((key, index) => [key, index]));
+  const labels = new Set<string>([
+    ...Object.keys(currentCounts),
+    ...Object.keys(comparisonCounts),
   ]);
 
-  return [...resourceTypes]
-    .map((resource) => {
-      const currentCount = current.resourceCounts[resource as keyof typeof current.resourceCounts] ?? 0;
-      const comparisonCount = comparison.resourceCounts[resource as keyof typeof comparison.resourceCounts] ?? 0;
+  const rows = [...labels]
+    .filter((label) => !excluded.has(label))
+    .map((label): CountRowDraft => {
+      const current = currentCounts[label] ?? 0;
+      const comparison = comparisonCounts[label] ?? 0;
       return {
-        label: resource,
-        current: currentCount,
-        comparison: comparisonCount,
-        delta: comparisonCount - currentCount,
+        label,
+        current,
+        comparison,
+        delta: comparison - current,
       };
     })
-    .sort((a, b) => {
-      const deltaDiff = Math.abs(b.delta) - Math.abs(a.delta);
-      if (deltaDiff !== 0) return deltaDiff;
-      const currentTotalDiff = b.comparison + b.current - (a.comparison + a.current);
-      if (currentTotalDiff !== 0) return currentTotalDiff;
-      return a.label.localeCompare(b.label);
-    })
-    .filter((row) => row.current !== 0 || row.comparison !== 0)
-    .slice(0, 6)
+    .filter((row) => row.current !== 0 || row.comparison !== 0);
+
+  rows.sort((left, right) => {
+    const leftOrder = orderIndex.get(left.label);
+    const rightOrder = orderIndex.get(right.label);
+    if (leftOrder !== undefined || rightOrder !== undefined) {
+      if (leftOrder === undefined) return 1;
+      if (rightOrder === undefined) return -1;
+      return leftOrder - rightOrder;
+    }
+
+    const deltaDiff = Math.abs(right.delta) - Math.abs(left.delta);
+    if (deltaDiff !== 0) return deltaDiff;
+
+    const totalDiff = (right.current + right.comparison) - (left.current + left.comparison);
+    if (totalDiff !== 0) return totalDiff;
+
+    return left.label.localeCompare(right.label);
+  });
+
+  return rows
+    .slice(0, options.limit ?? rows.length)
     .map((row) => ({
-      label: row.label,
+      label: formatBucketLabel(row.label),
       current: formatCount(row.current),
       comparison: formatCount(row.comparison),
       delta: formatSignedNumber(row.delta, "count"),
@@ -98,25 +140,45 @@ export function buildWorldgenComparisonData(
   comparison: WorldgenSummary,
 ): WorldgenComparisonData {
   return {
-    summaryRows: [
+    overviewRows: [
       buildRow("Land ratio", current.landRatio, comparison.landRatio, "ratio"),
       buildRow("Land clusters", current.landClusters, comparison.landClusters, "count"),
       buildRow("Center land", current.centerLandRatio, comparison.centerLandRatio, "ratio"),
       buildRow("Edge water", current.edgeWaterRatio, comparison.edgeWaterRatio, "ratio"),
+      buildRow("Ocean tiles", current.oceanTiles, comparison.oceanTiles, "count"),
+      buildRow("Coast tiles", current.coastTiles, comparison.coastTiles, "count"),
       buildRow("River edges", current.riverEdges, comparison.riverEdges, "count"),
       buildRow("River sources", current.riverSources, comparison.riverSources, "count"),
       buildRow("Avg river length", current.averageRiverLength, comparison.averageRiverLength, "float"),
       buildRow("Lakes", current.lakeTiles, comparison.lakeTiles, "count"),
       buildRow("Cliffs", current.cliffEdges, comparison.cliffEdges, "count"),
+    ],
+    climateRows: [
       buildRow("Avg temp", current.averageTemperature, comparison.averageTemperature, "float"),
       buildRow("Avg moisture", current.averageMoisture, comparison.averageMoisture, "float"),
       buildRow("Warm land", current.warmLandTiles, comparison.warmLandTiles, "count"),
       buildRow("Cold land", current.coldLandTiles, comparison.coldLandTiles, "count"),
       buildRow("Dry land", current.dryLandTiles, comparison.dryLandTiles, "count"),
       buildRow("Wet land", current.wetLandTiles, comparison.wetLandTiles, "count"),
-      buildRow("Ocean tiles", current.oceanTiles, comparison.oceanTiles, "count"),
-      buildRow("Coast tiles", current.coastTiles, comparison.coastTiles, "count"),
+      buildRow("Tropical land", current.tropicalLandTiles, comparison.tropicalLandTiles, "count"),
+      buildRow("Tropical rainforest", current.tropicalRainforestTiles, comparison.tropicalRainforestTiles, "count"),
+      buildRow("Hill woods", current.hillWoodsTiles, comparison.hillWoodsTiles, "count"),
+      buildRow("Hill rainforest", current.hillRainforestTiles, comparison.hillRainforestTiles, "count"),
     ],
-    resourceRows: buildResourceRows(current, comparison),
+    reliefRows: buildCountRows(
+      current.reliefCounts as Record<string, number | undefined>,
+      comparison.reliefCounts as Record<string, number | undefined>,
+      { orderedKeys: ["flat", "hills", "mountains"] },
+    ),
+    featureRows: buildCountRows(
+      current.featureCounts as Record<string, number | undefined>,
+      comparison.featureCounts as Record<string, number | undefined>,
+      { exclude: ["none"], limit: 6 },
+    ),
+    resourceRows: buildCountRows(
+      current.resourceCounts as Record<string, number | undefined>,
+      comparison.resourceCounts as Record<string, number | undefined>,
+      { limit: 6 },
+    ),
   };
 }

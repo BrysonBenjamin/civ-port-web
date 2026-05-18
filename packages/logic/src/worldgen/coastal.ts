@@ -6,6 +6,7 @@ import {
   OCEAN_HEIGHT_THRESHOLD,
   SHALLOW_COAST_MARGIN,
   resolveBaseTerrain,
+  resolveProvisionalRelief,
   resolveProvisionalFeature,
 } from "./terrain";
 import { DEFAULT_WORLDGEN_SETTINGS } from "./settings";
@@ -45,14 +46,19 @@ export function applyShallowCoastlines(
     adjusted[sample.hexId] = {
       ...sample,
       baseTerrain: "coast",
-      provisionalFeature: resolveProvisionalFeature(
+      provisionalRelief: resolveProvisionalRelief(
         "coast",
         sample.mountainSignal,
+      ),
+      provisionalFeature: resolveProvisionalFeature(
+        "coast",
+        "flat",
         sample.tectonicPressure,
         sample.volcanicSignal,
         sample.temperature,
         sample.moisture,
         DEFAULT_WORLDGEN_SETTINGS.rainforestDensity,
+        DEFAULT_WORLDGEN_SETTINGS.tropicalRainforestBias,
       ),
     };
   }
@@ -66,6 +72,7 @@ export function applyCoastalMoisture(
   height: number,
   isWrapped: boolean,
   rainforestDensity: number,
+  tropicalRainforestBias: number,
 ): Record<HexId, GeneratedTileSample> {
   const adjusted: Record<HexId, GeneratedTileSample> = {};
 
@@ -82,20 +89,26 @@ export function applyCoastalMoisture(
       }, 0);
     const moisture = clampUnit(sample.moisture + (waterNeighbours * 0.08));
     const baseTerrain = resolveBaseTerrain(sample.heightValue, sample.temperature, moisture);
-    const provisionalFeature = resolveProvisionalFeature(
+    const provisionalRelief = resolveProvisionalRelief(
       baseTerrain,
       sample.mountainSignal,
+    );
+    const provisionalFeature = resolveProvisionalFeature(
+      baseTerrain,
+      provisionalRelief,
       sample.tectonicPressure,
       sample.volcanicSignal,
       sample.temperature,
       moisture,
       rainforestDensity,
+      tropicalRainforestBias,
     );
 
     adjusted[sample.hexId] = {
       ...sample,
       moisture,
       baseTerrain,
+      provisionalRelief,
       provisionalFeature,
     };
   }

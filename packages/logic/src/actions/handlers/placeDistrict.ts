@@ -15,7 +15,7 @@ import type {
   District,
 } from "../../types";
 import { areHexesSeparatedByRiver } from "@civ/math";
-import { getActivePlayer } from "../../types";
+import { getActivePlayer, isMountainRelief } from "../../types";
 import { HexMath } from "../../utils";
 
 export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
@@ -79,7 +79,7 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
       const targetTile = state.map[targetHexId];
       const adjacentToMountain = neighbours.some((hexId) => {
         const tile = state.map[hexId];
-        return tile?.feature === "mountains";
+        return tile ? isMountainRelief(tile) : false;
       });
       const adjacentToRiver = targetTile
         ? neighbours.some((hexId) => {

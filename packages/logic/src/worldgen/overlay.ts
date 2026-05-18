@@ -1,4 +1,4 @@
-import type { HexId, Tile, WorldgenOverlayLayerId } from "@civ/types";
+import { isMountainRelief, type HexId, type Tile, type WorldgenOverlayLayerId } from "@civ/types";
 import type { WorldgenDebugTile } from "./types";
 
 type RGBA = [number, number, number, number];
@@ -81,7 +81,7 @@ function getTileOverlayColor(
 
   if (layer === "ownership") {
     if (isWater) return [0.22, 0.45, 0.75, 0.42];
-    if (tile.feature === "mountains" || tile.feature === "volcano") return [0.62, 0.62, 0.62, 0.52];
+    if (isMountainRelief(tile)) return [0.62, 0.62, 0.62, 0.52];
     return [0.78, 0.72, 0.55, 0.42];
   }
 

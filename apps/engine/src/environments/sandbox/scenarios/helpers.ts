@@ -7,6 +7,7 @@ import type { EngineTileSnapshot } from '@civ/protocol';
 import type {
   BaseTerrainType,
   HexEdgeMap,
+  ReliefType,
   TerrainFeature,
   Unit,
   UnitLayer,
@@ -31,6 +32,7 @@ export type FogVisibilityMode =
 
 interface TileSnapshotOptions {
   baseTerrain?: BaseTerrainType;
+  relief?: ReliefType;
   feature?: TerrainFeature;
   visibility?: number;
   elevation?: number;
@@ -69,6 +71,7 @@ export function createTileSnapshot(
   r: number,
   {
     baseTerrain = 'plains',
+    relief,
     feature = 'none',
     visibility = TILE_VISIBILITY_VISIBLE,
     elevation,
@@ -79,6 +82,7 @@ export function createTileSnapshot(
     hex_id: `${q},${r}`,
     coord: { q, r },
     baseTerrain,
+    relief,
     feature,
     yields: ZERO_YIELDS,
     ownerId: null,

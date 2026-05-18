@@ -2,7 +2,7 @@ import { TILE_VISIBILITY_VISIBLE } from "@civ/math";
 import type { Tile, WorldgenStageName } from "@civ/types";
 import { createHexEdges } from "@civ/types";
 import type { GeneratedRiverPath, GeneratedWorldSnapshot, WorldgenStageSnapshot, WorldgenTileSample } from "@civ/logic";
-import { sortWorldgenTilesByAxialRowMajor } from "@civ/logic";
+import { resolveGeneratedElevation, sortWorldgenTilesByAxialRowMajor } from "@civ/logic";
 
 type StagePreviewTile = Tile & {
   readonly visibility?: number;
@@ -44,8 +44,13 @@ function createStagePreviewTile(
     hex_id: sample.hexId,
     coord: { ...sample.coord },
     baseTerrain: sample.baseTerrain,
+    relief: sample.provisionalRelief,
     feature: sample.provisionalFeature,
-    elevation: sample.heightValue,
+    elevation: resolveGeneratedElevation(
+      sample,
+      sample.provisionalFeature,
+      sample.provisionalRelief,
+    ),
     visibility: TILE_VISIBILITY_VISIBLE,
     edges: createHexEdges(riverEdges),
     yields: ZERO_YIELDS,

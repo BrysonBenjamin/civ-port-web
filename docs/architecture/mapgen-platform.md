@@ -365,7 +365,9 @@ flowchart TD
     L -->|no| NONE2[none]
 ```
 
-**`rainforestDensity`** (0.35–1.85) scales both the temperature and moisture threshold for rainforest placement.
+**`rainforestDensity`** (0.35–1.85) now controls general rainforest permissiveness by lowering the baseline heat and moisture thresholds.
+
+**`tropicalRainforestBias`** (0–2) adds an extra rainforest preference inside hot tropical bands, letting mapgen favor rainforest over woods or marsh without globally raising rainforest prevalence.
 
 **Elevation deltas** folded in during `resolveTileElevation`:
 
@@ -541,11 +543,11 @@ Rendered by `apps/engine/src/HexEdgeOverlay.tsx` as a separate mesh layer above 
 
 **`analysis.ts` / `buildWorldgenAnalysis()`**
 
-Produces per-tile `WorldgenDebugTile` objects containing raw intermediate values: height field sample, mountainSignal, tectonicPressure, volcanicSignal, river metadata, temperature, moisture, and spawnScore. Used by debug overlay IPC messages.
+Produces per-tile `WorldgenDebugTile` objects containing raw intermediate values: height field sample, mountainSignal, tectonicPressure, volcanicSignal, river metadata, temperature, and moisture. Used by debug overlay IPC messages and inspector surfaces.
 
 **`spawn.ts` — civilization start position scoring**
 
-Scores every land tile for suitability as a starting position. Factors:
+Owns the active spawn-analysis contract separately from passive debug export. `GeneratedWorldSnapshot` now carries `spawnScores` and `spawnRecommendations`, both produced from `spawn.ts` helpers. Scoring factors:
 
 | Factor | Weight / rule |
 |---|---|
@@ -572,7 +574,8 @@ Scores every land tile for suitability as a starting position. Factors:
 | `mapSize` | int | — | Tile count (sets grid dimensions) |
 | `isWrapped` | bool | — | Whether east/west edges connect |
 | `riverDensity` | float | 0.2–3.0 | River source count scalar |
-| `rainforestDensity` | float | 0.35–1.85 | Rainforest placement threshold |
+| `rainforestDensity` | float | 0.35–1.85 | General rainforest heat/moisture permissiveness |
+| `tropicalRainforestBias` | float | 0–2 | Extra rainforest preference in hot tropical bands |
 | `tectonicPlateDensity` | float | 0.45–2.5 | Plate count scalar |
 | `inlandLakeDensity` | float | 0.3–2.2 | Lake count scalar |
 | `inlandLakeVariation` | float | 0–1.8 | Lake size variation |
@@ -650,7 +653,7 @@ Assets exist for feature models (forest-tree, mountain, palm-tree). A `FeatureMo
 
 ### 7. Separate spawn scoring from debug visualization
 
-`analysis.ts` conflates two concerns: raw intermediate signal export (`WorldgenDebugTile`) and spawn scoring (`spawnScore` field on the same struct). Spawn scoring logic belongs in `spawn.ts` as a standalone function with its own tested interface. The debug analysis struct should remain a passive data carrier; the spawn score should be computed on demand by `spawn.ts`, not embedded in the analysis output.
+This cleanup is now in place: `analysis.ts` owns passive `WorldgenDebugTile` export, while `spawn.ts` owns the authoritative spawn-analysis surface (`spawnScores`, `spawnRecommendations`, and assignment selection). Inspector UIs request spawn information intentionally instead of reading a `spawnScore` field from every debug tile.
 
 ---
 

@@ -1,5 +1,5 @@
 import type { ImprovementType, ResourceType, Tile } from "../types";
-import { isWaterTerrain } from "../types";
+import { isHillRelief, isMountainRelief, isWaterTerrain } from "../types";
 
 const FARM_RESOURCES = new Set<ResourceType>(["maize", "rice", "wheat"]);
 const MINE_RESOURCES = new Set<ResourceType>([
@@ -50,7 +50,7 @@ export function validateImprovementPlacement(
   tile: Tile,
   improvementType: ImprovementType,
 ): string | null {
-  if (tile.feature === "mountains") {
+  if (isMountainRelief(tile)) {
     return "Cannot improve mountain tiles.";
   }
 
@@ -64,7 +64,7 @@ export function validateImprovementPlacement(
       }
       if (
         (tile.baseTerrain === "plains" || tile.baseTerrain === "grassland")
-        && tile.feature !== "hills"
+        && !isHillRelief(tile)
       ) {
         return null;
       }
@@ -74,7 +74,7 @@ export function validateImprovementPlacement(
       if (isWaterTerrain(tile.baseTerrain)) {
         return "Mines require land tiles.";
       }
-      if (tile.feature === "hills" || tileHasResource(tile, MINE_RESOURCES)) {
+      if (isHillRelief(tile) || tileHasResource(tile, MINE_RESOURCES)) {
         return null;
       }
       return "Mines require hills or a mine-compatible resource.";

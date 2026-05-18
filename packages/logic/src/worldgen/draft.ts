@@ -1,15 +1,18 @@
 import type {
   HexCoordinate,
   HexId,
+  ReliefType,
   Tile,
   WorldgenSettings,
 } from "@civ/types";
 import {
   encodeEdgeMask,
   encodeFeatureType,
+  encodeReliefType,
   encodeResourceType,
   encodeTerrainType,
   FEATURE_ID_TO_TYPE,
+  RELIEF_ID_TO_TYPE,
   TERRAIN_ID_TO_TYPE,
 } from "@civ/math";
 import { hexKey } from "../types";
@@ -29,6 +32,7 @@ export interface WorldgenDraftBuffers {
   readonly temperature: Float32Array;
   readonly moisture: Float32Array;
   readonly terrainType: Uint8Array;
+  readonly reliefType: Uint8Array;
   readonly featureType: Uint8Array;
   readonly resourceType: Uint8Array;
   readonly edgeMask: Uint8Array;
@@ -84,6 +88,7 @@ export function createWorldgenDraftBuffers(
     temperature: new Float32Array(cellCount),
     moisture: new Float32Array(cellCount),
     terrainType: new Uint8Array(cellCount),
+    reliefType: new Uint8Array(cellCount),
     featureType: new Uint8Array(cellCount),
     resourceType: new Uint8Array(cellCount),
     edgeMask: new Uint8Array(cellCount),
@@ -102,15 +107,17 @@ export function writeWorldgenDraftSample(
   draft.temperature[index] = sample.temperature;
   draft.moisture[index] = sample.moisture;
   draft.terrainType[index] = encodeTerrainType(sample.baseTerrain);
+  draft.reliefType[index] = encodeReliefType(sample.provisionalRelief);
   draft.featureType[index] = encodeFeatureType(sample.provisionalFeature);
 }
 
 export function patchWorldgenDraftTile(
   draft: WorldgenDraftBuffers,
   index: number,
-  tile: Pick<Tile, "baseTerrain" | "feature" | "edges" | "resource">,
+  tile: Pick<Tile, "baseTerrain" | "relief" | "feature" | "edges" | "resource">,
 ): void {
   draft.terrainType[index] = encodeTerrainType(tile.baseTerrain);
+  draft.reliefType[index] = encodeReliefType(tile.relief ?? "flat");
   draft.featureType[index] = encodeFeatureType(tile.feature);
   draft.resourceType[index] = encodeResourceType(tile.resource);
   draft.edgeMask[index] = encodeEdgeMask(tile.edges);
@@ -132,6 +139,7 @@ export function materializeWorldgenTileSample(
     temperature: draft.temperature[index] ?? 0,
     moisture: draft.moisture[index] ?? 0,
     baseTerrain: TERRAIN_ID_TO_TYPE[draft.terrainType[index] ?? 0] ?? "ocean",
+    provisionalRelief: RELIEF_ID_TO_TYPE[draft.reliefType[index] ?? 0] ?? "flat",
     provisionalFeature: FEATURE_ID_TO_TYPE[draft.featureType[index] ?? 0] ?? "none",
   };
 }

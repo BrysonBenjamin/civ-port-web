@@ -78,6 +78,7 @@ export function findMatchingWorldgenPreset(
       && nearlyEqual(presetWorldgen.riverDensity, worldgen.riverDensity)
       && nearlyEqual(presetWorldgen.equatorThickness, worldgen.equatorThickness)
       && nearlyEqual(presetWorldgen.rainforestDensity, worldgen.rainforestDensity)
+      && nearlyEqual(presetWorldgen.tropicalRainforestBias, worldgen.tropicalRainforestBias)
       && nearlyEqual(presetWorldgen.tectonicPlateDensity, worldgen.tectonicPlateDensity)
       && nearlyEqual(presetWorldgen.mountainUpliftFalloff, worldgen.mountainUpliftFalloff)
       && nearlyEqual(presetWorldgen.inlandLakeDensity, worldgen.inlandLakeDensity)

@@ -4,7 +4,9 @@ import {
   isWaterTerrain,
   type BaseTerrainType,
   type HexEdgeMap,
+  type ReliefType,
   type TerrainFeature,
+  resolveReliefFromFeature,
 } from "@civ/types";
 
 export interface TileConfigurationValidation {
@@ -15,7 +17,18 @@ export interface TileConfigurationValidation {
 interface TileValidationInput {
   readonly baseTerrain: BaseTerrainType;
   readonly elevation: number;
+  readonly relief?: ReliefType;
   readonly feature: TerrainFeature;
+  readonly edges?: Partial<HexEdgeMap> | null;
+}
+
+type OverlayTerrainFeature = Exclude<TerrainFeature, "hills" | "mountains">;
+
+interface NormalizedTileValidationInput {
+  readonly baseTerrain: BaseTerrainType;
+  readonly elevation: number;
+  readonly relief: ReliefType;
+  readonly feature: OverlayTerrainFeature;
   readonly edges?: Partial<HexEdgeMap> | null;
 }
 
@@ -32,35 +45,75 @@ function invalid(reason: string): TileConfigurationValidation {
   return { isValid: false, reason };
 }
 
+function normalizeTileInput({
+  baseTerrain,
+  elevation,
+  relief,
+  feature,
+  edges,
+}: TileValidationInput): NormalizedTileValidationInput {
+  return {
+    baseTerrain,
+    elevation,
+    relief: relief ?? resolveReliefFromFeature(feature),
+    feature: feature === "hills" || feature === "mountains" ? "none" : feature,
+    edges,
+  };
+}
+
 function validateTileInput({
   baseTerrain,
   elevation,
   feature,
+  relief,
   edges,
 }: TileValidationInput): TileConfigurationValidation {
+  const normalized = normalizeTileInput({
+    baseTerrain,
+    elevation,
+    feature,
+    relief,
+    edges,
+  });
+
+  ({
+    baseTerrain,
+    elevation,
+    feature,
+    relief,
+    edges,
+  } = normalized);
+
   if (!Number.isFinite(elevation) || elevation < 0 || elevation > 1) {
     return invalid("Elevation must stay within the 0.00 to 1.00 range.");
   }
 
   const isWater = isWaterTerrain(baseTerrain);
+  const isMountainGrade = relief === "mountains" || elevation >= MOUNTAIN_ELEVATION_MIN;
+
   if (isWater && elevation > WATER_ELEVATION_MAX) {
     return invalid("Ocean and Coast tiles must stay near sea level.");
   }
 
-  switch (feature) {
-    case "none":
-      return valid();
+  switch (relief) {
+    case "flat":
+      break;
     case "hills":
       if (isWater) return invalid("Hills cannot be painted on Ocean or Coast.");
       if (elevation < HILL_ELEVATION_MIN) {
         return invalid("Hills require elevated land.");
       }
-      return valid();
+      break;
     case "mountains":
       if (isWater) return invalid("Mountains cannot be painted on Ocean or Coast.");
       if (elevation < MOUNTAIN_ELEVATION_MIN) {
         return invalid("Mountains require mountain-grade elevation.");
       }
+      break;
+  }
+
+  switch (feature) {
+    case "none":
       return valid();
     case "reef":
       return baseTerrain === "coast"
@@ -68,7 +121,7 @@ function validateTileInput({
         : invalid("Reef must be on Coast.");
     case "geothermal_fissure":
       if (isWater) return invalid("Geothermal Fissures must be on land.");
-      if (elevation >= MOUNTAIN_ELEVATION_MIN) {
+      if (isMountainGrade) {
         return invalid("Geothermal Fissures cannot be placed on mountain-grade relief.");
       }
       return valid();
@@ -76,7 +129,7 @@ function validateTileInput({
       if (!["desert", "plains", "grassland"].includes(baseTerrain)) {
         return invalid("Floodplains only belong on Desert, Plains, or Grassland.");
       }
-      if (elevation > FLAT_ELEVATION_MAX) {
+      if (relief !== "flat" || elevation > FLAT_ELEVATION_MAX) {
         return invalid("Floodplains must stay on flat land.");
       }
       return hasRiverEdge(edges)
@@ -88,12 +141,15 @@ function validateTileInput({
         : invalid("Ice must be on Ocean or Coast.");
     case "oasis":
       if (baseTerrain !== "desert") return invalid("Oasis must be on Desert.");
-      if (elevation > FLAT_ELEVATION_MAX) {
+      if (relief !== "flat" || elevation > FLAT_ELEVATION_MAX) {
         return invalid("Oasis must be on flat Desert.");
       }
       return valid();
     case "volcano":
       if (isWater) return invalid("Volcanoes must be on land.");
+      if (relief !== "mountains") {
+        return invalid("Volcanoes require mountain-grade relief.");
+      }
       if (elevation < MOUNTAIN_ELEVATION_MIN) {
         return invalid("Volcanoes require mountain-grade elevation.");
       }
@@ -103,7 +159,7 @@ function validateTileInput({
       if (baseTerrain === "snow" || baseTerrain === "desert") {
         return invalid("Volcanic Soil belongs on fertile land, not Snow or Desert.");
       }
-      if (elevation >= MOUNTAIN_ELEVATION_MIN) {
+      if (isMountainGrade) {
         return invalid("Volcanic Soil can mix with hills, but not mountain-grade relief.");
       }
       return valid();
@@ -112,15 +168,19 @@ function validateTileInput({
       if (isWater || baseTerrain === "snow" || baseTerrain === "desert") {
         return invalid(`${feature === "woods" ? "Forest" : "Rainforest"} cannot be placed on water, Snow, or Desert.`);
       }
-      if (elevation >= MOUNTAIN_ELEVATION_MIN) {
+      if (isMountainGrade) {
         return invalid(`${feature === "woods" ? "Forest" : "Rainforest"} cannot be placed on mountain-grade relief.`);
       }
       return valid();
     case "marsh":
       if (baseTerrain !== "grassland") return invalid("Marsh must be on flat Grassland.");
-      if (elevation > FLAT_ELEVATION_MAX) return invalid("Marsh must be on flat Grassland.");
+      if (relief !== "flat" || elevation > FLAT_ELEVATION_MAX) {
+        return invalid("Marsh must be on flat Grassland.");
+      }
       return valid();
   }
+
+  return valid();
 }
 
 export function validateTileConfiguration(

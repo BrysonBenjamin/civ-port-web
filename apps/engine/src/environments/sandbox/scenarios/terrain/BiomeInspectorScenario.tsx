@@ -5,15 +5,17 @@ import {
   FEATURE_ID_TO_TYPE,
   FEATURE_TYPE_IDS,
   encodeEdgeMask,
+  generateMapBuffer,
   hexKey,
   resolveVisibleHexBorderOwner,
   TERRAIN_ID_TO_TYPE,
   TERRAIN_TYPE_IDS,
+  TILE_BUFFER_OFFSETS,
   TILE_VISIBILITY_FOG_OF_WAR,
   TILE_VISIBILITY_VISIBLE,
   type VisibleHexSide,
 } from '@civ/math';
-import { createHexEdges, type OwnedHexEdge } from '@civ/types';
+import { createHexEdges, resolveTileRelief, type OwnedHexEdge } from '@civ/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 import { createTileSnapshot } from '../helpers';
 
@@ -109,27 +111,27 @@ const HILL_PRESET_CONFIG = {
   'plains-hill': {
     relief: RELIEF_OPTIONS.Hills,
     terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.hills,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'grassland-hill': {
     relief: RELIEF_OPTIONS.Hills,
     terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.hills,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'desert-hill': {
     relief: RELIEF_OPTIONS.Hills,
     terrainType: TERRAIN_TYPE_IDS.desert,
-    featureType: FEATURE_TYPE_IDS.hills,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'tundra-hill': {
     relief: RELIEF_OPTIONS.Hills,
     terrainType: TERRAIN_TYPE_IDS.tundra,
-    featureType: FEATURE_TYPE_IDS.hills,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'snow-hill': {
     relief: RELIEF_OPTIONS.Hills,
     terrainType: TERRAIN_TYPE_IDS.snow,
-    featureType: FEATURE_TYPE_IDS.hills,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'plains-woods-hill': {
     relief: RELIEF_OPTIONS.Hills,
@@ -164,12 +166,12 @@ const HILL_PRESET_CONFIG = {
   'plains-mountain': {
     relief: RELIEF_OPTIONS.Mountains,
     terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.mountains,
+    featureType: FEATURE_TYPE_IDS.none,
   },
   'grassland-mountain': {
     relief: RELIEF_OPTIONS.Mountains,
     terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.mountains,
+    featureType: FEATURE_TYPE_IDS.none,
   },
 } as const;
 
@@ -352,11 +354,12 @@ export function BiomeInspectorScenario() {
     () =>
       validateTileSnapshot({
         baseTerrain,
+        relief,
         feature,
         elevation,
         edges: validationEdges,
       }),
-    [baseTerrain, elevation, feature, validationEdges],
+    [baseTerrain, elevation, feature, relief, validationEdges],
   );
 
   const candidateSceneData = useMemo(() => {
@@ -368,6 +371,7 @@ export function BiomeInspectorScenario() {
           hexKey(coord),
           createTileSnapshot(coord.q, coord.r, {
             baseTerrain: isCenter ? baseTerrain : neighborTerrain,
+            relief: isCenter ? relief : undefined,
             feature: isCenter ? feature : 'none',
             visibility: isCenter ? TILE_VISIBILITY_VISIBLE : TILE_VISIBILITY_FOG_OF_WAR,
             elevation: isCenter ? elevation : neighborElevation,
@@ -408,7 +412,8 @@ export function BiomeInspectorScenario() {
 
   const renderedTile = sceneData.mapData['1,1'];
   const renderedTerrainId = TERRAIN_TYPE_IDS[renderedTile.baseTerrain];
-  const renderedFeatureId = FEATURE_TYPE_IDS[renderedTile.feature];
+  const renderedBuffer = generateMapBuffer(1, 1, { [renderedTile.hex_id]: renderedTile });
+  const renderedFeatureId = renderedBuffer[TILE_BUFFER_OFFSETS.featureType];
   const renderedEdges = createHexEdges(renderedTile.edges);
   const renderedEdgeMask = encodeEdgeMask(renderedEdges);
 
@@ -434,6 +439,7 @@ export function BiomeInspectorScenario() {
         <div>Selected Visible Sides: N={northLine}, NE={northEastLine}, SE={southEastLine}</div>
         <div>Selected Visible Sides: S={southLine}, SW={southWestLine}, NW={northWestLine}</div>
         <div>Rendered Terrain: {renderedTile.baseTerrain}</div>
+        <div>Rendered Relief: {resolveTileRelief(renderedTile)}</div>
         <div>Rendered Feature: {renderedTile.feature}</div>
         <div>Center Owned Edges: NE={renderedEdges.NE}, E={renderedEdges.E}, SE={renderedEdges.SE}</div>
         <div>Visible Owner Map: N=&gt;SE, NE=&gt;E, SE=&gt;NE</div>

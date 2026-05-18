@@ -59,6 +59,7 @@ const WORLDGEN_WORLDGEN_KEYS = [
   "landmassBlendStrength",
   "equatorThickness",
   "rainforestDensity",
+  "tropicalRainforestBias",
   "tectonicPlateDensity",
   "mountainUpliftFalloff",
   "inlandLakeDensity",
@@ -152,6 +153,7 @@ interface WorldgenSettingsDraft {
   landmassBlendStrength?: number;
   equatorThickness?: number;
   rainforestDensity?: number;
+  tropicalRainforestBias?: number;
   tectonicPlateDensity?: number;
   mountainUpliftFalloff?: number;
   inlandLakeDensity?: number;
@@ -344,6 +346,15 @@ function normalizeWorldgenSettingsInput(
       pushIssue(issues, [...path, "rainforestDensity"], "invalid_value", "rainforestDensity must be a finite number.");
     } else {
       result.rainforestDensity = Math.max(0.35, Math.min(1.85, value));
+    }
+  }
+
+  if ("tropicalRainforestBias" in input) {
+    const value = input.tropicalRainforestBias;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      pushIssue(issues, [...path, "tropicalRainforestBias"], "invalid_value", "tropicalRainforestBias must be a finite number.");
+    } else {
+      result.tropicalRainforestBias = Math.max(0, Math.min(2, value));
     }
   }
 
