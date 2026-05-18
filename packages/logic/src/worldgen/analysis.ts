@@ -12,7 +12,7 @@ import {
   buildNearestCoastDistanceField,
   findNearestCoast,
 } from "@civ/math";
-import { createHexEdges, hasRiverEdge, isHillRelief, isMountainRelief, resolveTileRelief } from "@civ/types";
+import { createHexEdges, hasRiverEdge, resolveTileRelief } from "@civ/types";
 import { hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
 import { type GeneratedRiverPath, type RiverTerminationType, type WorldgenAnalysisResult, type WorldgenDebugTile, type WorldgenSynthesisResult, type WorldgenSummary } from "./types";
 import { resolveBiomeClimateSignals } from "./terrain";

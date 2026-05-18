@@ -7,7 +7,6 @@ import type {
 } from "@civ/types";
 import {
   buildNearestCoastDistanceField,
-  clampUnit,
   findNearestCoast,
   getEdgesFromVertex,
   getHexVertices,

@@ -1,7 +1,6 @@
 import type {
   HexCoordinate,
   HexId,
-  ReliefType,
   Tile,
   WorldgenSettings,
 } from "@civ/types";
