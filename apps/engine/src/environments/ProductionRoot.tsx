@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import EngineViewport from './shared/EngineViewport';
 import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset, UnitFocusRequest } from './shared/types';
 import { computeWorldBoundsFromMapData } from '../constants';
@@ -97,11 +97,9 @@ export function ProductionRoot() {
           return;
         }
 
-        startTransition(() => {
-          setSceneData(validation.sceneData);
-          setSelectedUnitId(null);
-          setFocusRequest(null);
-        });
+        setSceneData(validation.sceneData);
+        setSelectedUnitId(null);
+        setFocusRequest(null);
         return;
       }
 
@@ -113,21 +111,17 @@ export function ProductionRoot() {
         return;
       }
 
-      if (message.type === 'UNIT_MOVE') {
-        startTransition(() => {
-          setSceneData((current) => applyPortalMessageToSceneData(current, message));
-        });
+      if (message.type === 'UNIT_MOVE' || message.type === 'UPDATE_OVERLAY') {
+        setSceneData((current) => applyPortalMessageToSceneData(current, message));
         return;
       }
 
       if (message.type === 'FOCUS_UNIT') {
         focusRequestIdRef.current += 1;
-        startTransition(() => {
-          setSelectedUnitId(message.unitId);
-          setFocusRequest({
-            unitId: message.unitId,
-            requestId: focusRequestIdRef.current,
-          });
+        setSelectedUnitId(message.unitId);
+        setFocusRequest({
+          unitId: message.unitId,
+          requestId: focusRequestIdRef.current,
         });
       }
     };
@@ -159,6 +153,7 @@ export function ProductionRoot() {
   return (
     <EngineViewport
       sceneData={sceneData}
+      renderProfile="production"
       selectedUnitId={selectedUnitId}
       focusRequest={focusRequest}
       cameraPosition={viewportPreset?.cameraPosition}

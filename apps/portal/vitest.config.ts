@@ -10,6 +10,7 @@ export default defineConfig({
       "@": path.resolve(rootDir, "src"),
       "@civ/assets": path.resolve(rootDir, "../../packages/assets/src/index.ts"),
       "@civ/logic": path.resolve(rootDir, "../../packages/logic/src/index.ts"),
+      "@civ/math": path.resolve(rootDir, "../../packages/math/src/index.ts"),
       "@civ/protocol": path.resolve(rootDir, "../../packages/protocol/src/index.ts"),
       "@civ/types": path.resolve(rootDir, "../../packages/types/src/index.ts"),
     },

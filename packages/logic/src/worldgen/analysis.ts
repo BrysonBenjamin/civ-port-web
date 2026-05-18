@@ -1,6 +1,5 @@
 import type {
   BaseTerrainType,
-  HexCoordinate,
   HexEdgeMap,
   HexId,
   ReliefType,
@@ -10,9 +9,8 @@ import type {
 } from "@civ/types";
 import {
   buildNearestCoastDistanceField,
-  findNearestCoast,
 } from "@civ/math";
-import { createHexEdges, hasRiverEdge, resolveTileRelief } from "@civ/types";
+import { hasRiverEdge, isWaterTerrain, resolveTileRelief } from "@civ/types";
 import { hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
 import { type GeneratedRiverPath, type RiverTerminationType, type WorldgenAnalysisResult, type WorldgenDebugTile, type WorldgenSynthesisResult, type WorldgenSummary } from "./types";
 import { resolveBiomeClimateSignals } from "./terrain";
@@ -21,11 +19,21 @@ function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | und
   return isWrapped ? { wrap: true, mapWidth: width } : undefined;
 }
 
-function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
-  return Object.values(edges).reduce(
-    (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
-    0,
-  );
+function countEdgeType(
+  edges: Partial<HexEdgeMap> | null | undefined,
+  edgeType: "river" | "cliff",
+): number {
+  const resolved = edges ?? {};
+  let count = 0;
+  if (resolved.NE === edgeType) count += 1;
+  if (resolved.E === edgeType) count += 1;
+  if (resolved.SE === edgeType) count += 1;
+  return count;
+}
+
+function hasCliffEdge(edges: Partial<HexEdgeMap> | null | undefined): boolean {
+  const resolved = edges ?? {};
+  return resolved.NE === "cliff" || resolved.E === "cliff" || resolved.SE === "cliff";
 }
 
 function countLandClusters(
@@ -33,11 +41,13 @@ function countLandClusters(
   width: number,
   isWrapped: boolean,
 ): number {
-  const unvisited = new Set(
-    Object.values(map)
-      .filter((tile) => !(["coast", "ocean", "lake"] as const).includes(tile.baseTerrain as "coast" | "ocean" | "lake"))
-      .map((tile) => tile.hex_id),
-  );
+  const unvisited = new Set<HexId>();
+  for (const hexId in map) {
+    const tile = map[hexId];
+    if (tile && !isWaterTerrain(tile.baseTerrain)) {
+      unvisited.add(hexId);
+    }
+  }
   let clusters = 0;
   const wrapOptions = getWrapOptions(width, isWrapped);
 
@@ -49,20 +59,22 @@ function countLandClusters(
       continue;
     }
 
-    const queue: HexCoordinate[] = [startTile.coord];
+    const queue: HexId[] = [startHexId];
+    let cursor = 0;
     unvisited.delete(startHexId);
     clusters += 1;
 
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const neighbor of hexNeighbours(current, wrapOptions).map(parseHexKey)) {
-        const neighborHexId = `${neighbor.q},${neighbor.r}`;
+    while (cursor < queue.length) {
+      const currentHexId = queue[cursor]!;
+      cursor += 1;
+      const current = parseHexKey(currentHexId);
+      for (const neighborHexId of hexNeighbours(current, wrapOptions)) {
         if (!unvisited.has(neighborHexId)) continue;
 
         const neighborTile = map[neighborHexId];
-        if (!neighborTile || (["coast", "ocean", "lake"] as const).includes(neighborTile.baseTerrain as "coast" | "ocean" | "lake")) continue;
+        if (!neighborTile || isWaterTerrain(neighborTile.baseTerrain)) continue;
         unvisited.delete(neighborHexId);
-        queue.push(neighbor);
+        queue.push(neighborHexId);
       }
     }
   }
@@ -91,7 +103,7 @@ function buildWorldgenSummary(
   const reliefCounts: Partial<Record<ReliefType, number>> = {};
   const featureCounts: Partial<Record<TerrainFeature, number>> = {};
   const resourceCounts: Partial<Record<ResourceType, number>> = {};
-  const tileCount = Object.keys(map).length;
+  let tileCount = 0;
   let landTiles = 0;
   let coastTiles = 0;
   let oceanTiles = 0;
@@ -118,14 +130,16 @@ function buildWorldgenSummary(
   let moistureTotal = 0;
   let tectonicTotal = 0;
 
-  for (const tile of Object.values(map)) {
+  for (const hexId in map) {
+    const tile = map[hexId]!;
     const tileDebug = debug[tile.hex_id];
+    tileCount += 1;
     terrainCounts[tile.baseTerrain] += 1;
     const relief = resolveTileRelief(tile);
     reliefCounts[relief] = (reliefCounts[relief] ?? 0) + 1;
     featureCounts[tile.feature] = (featureCounts[tile.feature] ?? 0) + 1;
-    riverEdges += countEdgeType(createHexEdges(tile.edges), "river");
-    cliffEdges += countEdgeType(createHexEdges(tile.edges), "cliff");
+    riverEdges += countEdgeType(tile.edges, "river");
+    cliffEdges += countEdgeType(tile.edges, "cliff");
 
     if (tile.resource) {
       resourceCounts[tile.resource] = (resourceCounts[tile.resource] ?? 0) + 1;
@@ -140,7 +154,7 @@ function buildWorldgenSummary(
     );
     if (isEdgeTile) {
       edgeTiles += 1;
-      if (["coast", "ocean", "lake"].includes(tile.baseTerrain)) edgeWaterTiles += 1;
+      if (isWaterTerrain(tile.baseTerrain)) edgeWaterTiles += 1;
     }
 
     const isCenterTile = (
@@ -151,7 +165,7 @@ function buildWorldgenSummary(
     );
     if (isCenterTile) {
       centerTiles += 1;
-      if (!["coast", "ocean", "lake"].includes(tile.baseTerrain)) centerLandTiles += 1;
+      if (!isWaterTerrain(tile.baseTerrain)) centerLandTiles += 1;
     }
 
     if (tile.baseTerrain === "coast") {
@@ -266,7 +280,9 @@ export function buildWorldgenAnalysis(
     }
   }
 
-  const debug = Object.values(synthesis.map).reduce<Record<HexId, WorldgenDebugTile>>((debugMap, tile) => {
+  const debug: Record<HexId, WorldgenDebugTile> = {};
+  for (const hexId in synthesis.map) {
+    const tile = synthesis.map[hexId]!;
     const sample = synthesis.sampledTiles[tile.hex_id];
     const climateSignals = resolveBiomeClimateSignals(
       sample.temperature,
@@ -282,7 +298,7 @@ export function buildWorldgenAnalysis(
         ? 1
         : riverFlow?.progress ?? null;
 
-    debugMap[tile.hex_id] = {
+    debug[tile.hex_id] = {
       hexId: tile.hex_id,
       coord: tile.coord,
       baseTerrain: tile.baseTerrain,
@@ -301,7 +317,7 @@ export function buildWorldgenAnalysis(
       temperature: sample.temperature,
       moisture: sample.moisture,
       hasRiver: hasRiverEdge(tile.edges),
-      hasCliff: countEdgeType(createHexEdges(tile.edges), "cliff") > 0,
+      hasCliff: hasCliffEdge(tile.edges),
       riverSourceScore: riverSource?.score ?? null,
       riverPathLength: riverSource?.pathLength ?? null,
       riverFlowProgress,
@@ -309,10 +325,9 @@ export function buildWorldgenAnalysis(
         ? tile.hex_id
         : riverFlow?.sourceHexId ?? null,
       riverTermination: riverTerminationDebug.get(tile.hex_id) ?? null,
-      riverDistanceToWater: findNearestCoast(tile.coord, waterDistances),
+      riverDistanceToWater: waterDistances[tile.hex_id] ?? Number.POSITIVE_INFINITY,
     };
-    return debugMap;
-  }, {});
+  }
 
   return {
     debug,

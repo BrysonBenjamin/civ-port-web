@@ -29,6 +29,9 @@ interface ClutterInstancedProps {
   terrainPalette: TerrainPalettePreset;
   wrapBand?: WrappedWorldBand;
   curvature?: WorldCurvatureSettings | null;
+  animate?: boolean;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 }
 
 interface MapTile {
@@ -211,6 +214,9 @@ export default function ClutterInstanced({
   terrainPalette,
   wrapBand = { key: 'center', x: 0, z: 0 },
   curvature,
+  animate = true,
+  castShadow = true,
+  receiveShadow = true,
 }: ClutterInstancedProps) {
   const featureBatches = useMemo(
     () => buildFeatureBatches(mapData, wrapBand, curvature, heightSampler),
@@ -385,44 +391,57 @@ export default function ClutterInstanced({
         instances={featureBatches.woods.visible}
         targetHeight={FOREST_TREE_HEIGHT}
         materialRules={woodsMaterialRules}
-        sway={TREE_SWAY}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
+        sway={animate ? TREE_SWAY : undefined}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.WOODS}
         instances={featureBatches.woods.fog}
         targetHeight={FOREST_TREE_HEIGHT}
         materialRules={woodsFogMaterialRules}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.RAINFOREST}
         instances={featureBatches.rainforest.visible}
         targetHeight={RAINFOREST_TREE_HEIGHT}
         materialRules={rainforestMaterialRules}
-        sway={TREE_SWAY}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
+        sway={animate ? TREE_SWAY : undefined}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.RAINFOREST}
         instances={featureBatches.rainforest.fog}
         targetHeight={RAINFOREST_TREE_HEIGHT}
         materialRules={rainforestFogMaterialRules}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.MOUNTAINS}
         instances={featureBatches.mountains.visible}
         targetHeight={MOUNTAIN_HEIGHT}
         materialRules={mountainMaterialRules}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.MOUNTAINS}
         instances={featureBatches.mountains.fog}
         targetHeight={MOUNTAIN_HEIGHT}
         materialRules={mountainFogMaterialRules}
+        castShadow={castShadow}
+        receiveShadow={receiveShadow}
       />
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.POND}
         instances={featureBatches.marsh.visible}
         targetHeight={POND_HEIGHT}
         materialRules={marshMaterialRules}
+        castShadow={castShadow}
         receiveShadow={false}
       />
       <FeatureAssetInstanced
@@ -430,6 +449,7 @@ export default function ClutterInstanced({
         instances={featureBatches.marsh.fog}
         targetHeight={POND_HEIGHT}
         materialRules={marshFogMaterialRules}
+        castShadow={castShadow}
         receiveShadow={false}
       />
       <FeatureAssetInstanced
@@ -437,6 +457,7 @@ export default function ClutterInstanced({
         instances={featureBatches.oasis.visible}
         targetHeight={POND_HEIGHT}
         materialRules={oasisMaterialRules}
+        castShadow={castShadow}
         receiveShadow={false}
       />
       <FeatureAssetInstanced
@@ -444,6 +465,7 @@ export default function ClutterInstanced({
         instances={featureBatches.oasis.fog}
         targetHeight={POND_HEIGHT}
         materialRules={oasisFogMaterialRules}
+        castShadow={castShadow}
         receiveShadow={false}
       />
     </group>

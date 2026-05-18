@@ -1,7 +1,8 @@
-import type { EngineTileSnapshot } from '@civ/protocol';
+import type { EngineTileSnapshot, WorldgenPerfCaptureMetadata } from '@civ/protocol';
 import type { Unit, WorldgenSettings } from '@civ/types';
 
 export type TileGridDebugView = 'terrain' | 'normalWorld' | 'positionWorld';
+export type EngineRenderProfile = 'default' | 'production';
 
 export type EngineCameraMode = 'orbit' | 'standardizedWrapped';
 
@@ -47,4 +48,5 @@ export interface EngineSceneData {
   edgeOverlay?: EngineEdgeOverlayConfig;
   wrappedWorld?: EngineWrappedWorldConfig;
   overlayColors?: Float32Array;
+  perfCapture?: WorldgenPerfCaptureMetadata;
 }

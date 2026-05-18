@@ -205,8 +205,8 @@ export function createHexEdges(overrides?: Partial<HexEdgeMap> | null): HexEdgeM
 }
 
 export function hasRiverEdge(edges?: Partial<HexEdgeMap> | null): boolean {
-  const resolved = createHexEdges(edges);
-  return OWNED_HEX_EDGES.some((edge) => resolved[edge] === "river");
+  const resolved = edges ?? FLAT_HEX_EDGES;
+  return resolved.NE === "river" || resolved.E === "river" || resolved.SE === "river";
 }
 
 export const LAND_TERRAIN_TYPES: readonly BaseTerrainType[] = [

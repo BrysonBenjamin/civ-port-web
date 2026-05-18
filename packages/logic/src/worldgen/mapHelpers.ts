@@ -65,11 +65,16 @@ export function clampCount(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
-  return Object.values(edges).reduce(
-    (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
-    0,
-  );
+export function countEdgeType(
+  edges: Partial<HexEdgeMap> | null | undefined,
+  edgeType: "river" | "cliff",
+): number {
+  const resolved = edges ?? {};
+  let count = 0;
+  if (resolved.NE === edgeType) count += 1;
+  if (resolved.E === edgeType) count += 1;
+  if (resolved.SE === edgeType) count += 1;
+  return count;
 }
 
 export function isSpawnableTile(tile: Tile): boolean {

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
 import {
   storage,
@@ -40,7 +40,7 @@ import {
   type SplatUniforms,
   type TerrainTextureSet,
 } from './renderer/materials/SplatMaterial';
-import type { TileGridDebugView } from './environments/shared/types';
+import type { EngineRenderProfile, TileGridDebugView } from './environments/shared/types';
 import { HILL_ELEVATION_MIN, MOUNTAIN_ELEVATION_MIN } from './terrain/tilePlacement';
 import { getTileHexPrismGeometry } from './terrain/hexPrismGeometry';
 
@@ -61,6 +61,8 @@ interface TileGridProps {
     focusZ: number;
   };
   overlayBuffer?: Float32Array;
+  receiveShadow?: boolean;
+  renderProfile?: EngineRenderProfile;
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
   onSplatReady?: (uniforms: SplatUniforms) => void;
 }
@@ -77,22 +79,40 @@ export default function TileGrid({
   worldOffset = { x: 0, z: 0 },
   curvature,
   overlayBuffer,
+  receiveShadow = true,
+  renderProfile = 'default',
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const hillElevationThreshold = float(HILL_ELEVATION_MIN);
   const mountainElevationThreshold = float(MOUNTAIN_ELEVATION_MIN);
+  const isProductionProfile = renderProfile === 'production';
 
   const bufferAttr = useMemo(() => {
     return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
   }, [mapBuffer]);
 
-  const overlayAttr = useMemo(() => {
-    return new THREE.StorageInstancedBufferAttribute(
-      overlayBuffer ?? new Float32Array(count * 4),
-      4,
-    );
-  }, [overlayBuffer, count]);
+  const overlayArray = useMemo(() => {
+    const next = new Float32Array(count * 4);
+    if (overlayBuffer instanceof Float32Array && overlayBuffer.length === next.length) {
+      next.set(overlayBuffer);
+    }
+    return next;
+  }, [count]);
+  const overlayAttr = useMemo(
+    () => new THREE.StorageInstancedBufferAttribute(overlayArray, 4),
+    [overlayArray],
+  );
+
+  useLayoutEffect(() => {
+    if (overlayBuffer instanceof Float32Array && overlayBuffer.length === overlayArray.length) {
+      overlayArray.set(overlayBuffer);
+    } else {
+      overlayArray.fill(0);
+    }
+
+    overlayAttr.needsUpdate = true;
+  }, [overlayArray, overlayAttr, overlayBuffer]);
 
   const materialNode = useMemo(() => {
     try {
@@ -145,6 +165,154 @@ export default function TileGrid({
         float(HexConstants.SIZE * HexConstants.SIZE),
       );
       const centerFalloff = max(float(0.0), sub(float(1.0), radialRatio));
+      const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
+      const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
+      const focusX = float(curvature?.focusX ?? 0);
+      const focusZ = float(curvature?.focusZ ?? 0);
+      const curvatureDx = sub(worldPx, focusX);
+      const curvatureDz = sub(worldPz, focusZ);
+      const curvatureDrop = mul(
+        add(mul(curvatureDx, curvatureDx), mul(curvatureDz, curvatureDz)),
+        curvatureFactor,
+      );
+      const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
+      const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
+      const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
+      const topSurfaceBlend = smoothstep(float(0.72), float(0.97), normalWorld.y);
+      const isPlains = equal(typeIdNode, float(1.0)) as any;
+      const isGrassland = equal(typeIdNode, float(2.0)) as any;
+      const isTundra = equal(typeIdNode, float(3.0)) as any;
+      const isDesert = equal(typeIdNode, float(4.0)) as any;
+      const isOcean = equal(typeIdNode, float(5.0)) as any;
+      const isSnow = equal(typeIdNode, float(6.0)) as any;
+      const isCoast = equal(typeIdNode, float(7.0)) as any;
+      const isLake = equal(typeIdNode, float(8.0)) as any;
+      const isMarsh = equal(featureTypeNode, float(4.0)) as any;
+      const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
+
+      if (isProductionProfile) {
+        const hillDomeMask = smoothstep(float(0.12), float(0.92), centerFalloff);
+        const mountainPeakMask = mul(centerFalloff, centerFalloff);
+        const productionHillLift = add(
+          mul(hillOnlyScalar, mul(topWallMask, float(0.055))),
+          mul(hillOnlyScalar, mul(topCapMask, mul(hillDomeMask, float(0.74)))),
+        );
+        const productionMountainLift = add(
+          mul(mountainScalar, mul(topWallMask, float(0.14))),
+          mul(mountainScalar, mul(topCapMask, mul(mountainPeakMask, float(0.76)))),
+        );
+        const productionSurfaceLift = add(productionMountainLift, productionHillLift);
+        const productionPosition = add(
+          positionLocal,
+          vec3(worldPx, sub(add(productionSurfaceLift, metadataNoop), curvatureDrop), worldPz),
+        );
+
+        const plainsColor = color(terrainPalette.terrain.plains);
+        const grasslandColor = color(terrainPalette.terrain.grassland);
+        const tundraColor = color(terrainPalette.terrain.tundra);
+        const desertColor = color(terrainPalette.terrain.desert);
+        const coastColor = color(terrainPalette.terrain.coast);
+        const oceanColor = color(terrainPalette.terrain.ocean);
+        const lakeColor = color(terrainPalette.terrain.lake);
+        const snowColor = color(terrainPalette.terrain.snow);
+        const productionBiomeColor = select(
+          isPlains,
+          plainsColor,
+          select(
+            isGrassland,
+            grasslandColor,
+            select(
+              isTundra,
+              tundraColor,
+              select(
+                isDesert,
+                desertColor,
+                select(
+                  isOcean,
+                  oceanColor,
+                  select(
+                    isSnow,
+                    snowColor,
+                    select(isCoast, coastColor, select(isLake, lakeColor, oceanColor)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        const productionCliffColor = mix(
+          color(terrainPalette.cliffShadow),
+          color(terrainPalette.cliffBase),
+          smoothstep(float(-0.05), float(0.72), normalWorld.y),
+        );
+        const productionTerrainColor = mix(productionCliffColor, vec3(productionBiomeColor as any), topSurfaceBlend);
+        const hillTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.56), float(0.52), float(0.38)),
+          float(0.36),
+        );
+        const mountainTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.56), float(0.56), float(0.52)),
+          float(0.62),
+        );
+        const productionReliefColor = mix(
+          mix(vec3(productionTerrainColor as any), hillTintColor, hillSurfaceMask),
+          mountainTintColor,
+          mountainMask,
+        );
+        const productionFoggedColor = mul(
+          mix(vec3(productionReliefColor as any), vec3(float(0.6), float(0.4), float(0.2)), float(0.72)),
+          float(0.72),
+        );
+        const productionUnexploredColor = vec3(float(0.62), float(0.55), float(0.43));
+        const productionFogBlend = smoothstep(float(0.25), float(1.05), visibilityNode);
+        const productionVisibleBlend = smoothstep(float(1.15), float(1.85), visibilityNode);
+        const productionVisibleColor = mix(
+          mix(productionUnexploredColor, productionFoggedColor, productionFogBlend),
+          vec3(productionReliefColor as any),
+          productionVisibleBlend,
+        );
+        const productionResolvedColor = debugView === 'normalWorld'
+          ? normalDebugColor
+          : debugView === 'positionWorld'
+            ? positionDebugColor
+            : productionVisibleColor;
+        const productionOverlayData = storage(overlayAttr, 'vec4', count).element(instanceIndex);
+        const productionOverlayAlpha = mul(productionOverlayData.w, topSurfaceBlend);
+        const productionColorWithOverlay = mix(
+          vec3(productionResolvedColor as any),
+          productionOverlayData.xyz,
+          productionOverlayAlpha,
+        );
+        const reliefMask = max(hillSurfaceMask, mountainMask);
+        const productionRoughnessNode = select(
+          isOcean,
+          float(0.2),
+          select(
+            isCoast,
+            float(0.3),
+            select(isLake, float(0.36), mix(float(0.88), float(0.74), reliefMask)),
+          ),
+        ) as any;
+        const productionMetalnessNode = select(
+          isOcean,
+          float(0.32),
+          select(isCoast, float(0.22), select(isLake, float(0.12), float(0.02))),
+        ) as any;
+
+        const mat = new THREE.MeshStandardNodeMaterial();
+        mat.flatShading = false;
+        mat.wireframe = showGrid;
+        mat.positionNode = productionPosition;
+        mat.colorNode = productionColorWithOverlay as any;
+        mat.roughnessNode = productionRoughnessNode;
+        mat.metalnessNode = productionMetalnessNode;
+        mat.aoNode = float(1.0);
+
+        return mat;
+      }
+
       // Hill shape — world-space fractal noise field. Peaks live in world
       // coordinates so adjacent hill hexes form continuous rolling terrain
       // instead of 5 isolated bumps per tile.
@@ -169,13 +337,8 @@ export default function TileGrid({
       // Bias the field so most of the cap is at "valley" level and only the
       // upper third bulges into peaks — produces the rolling-mound silhouette
       // rather than a uniform dome.
-      const hillFieldShaped = smoothstep(float(0.42), float(0.92), hillFieldBlend);
-      // Rim fade tapers displacement over the outer 45% of the cap radius so
-      // the steep face between displaced inner rings and the zero-displacement
-      // outermost ring is eliminated.
-      const hillRimMask = smoothstep(float(0.02), float(0.55), centerFalloff);
-      const hillPeaksMaskRaw = hillFieldShaped;
-      const hillPeaksMask = mul(hillPeaksMaskRaw, hillRimMask);
+      const hillPeaksMaskRaw = smoothstep(float(0.42), float(0.92), hillFieldBlend);
+      const hillPeaksMask = mul(hillPeaksMaskRaw, smoothstep(float(0.02), float(0.55), centerFalloff));
       // Carry the drift coords forward — colour graph still reads these for the
       // worn-patch envelope and mottle masks.
       const hillDriftedCenterFalloff = centerFalloff;
@@ -203,39 +366,11 @@ export default function TileGrid({
         add(mountainBaseLift, mountainPeakLift),
         add(hillShoulderLift, hillPeaksLift),
       );
-      const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
-      const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
-      const focusX = float(curvature?.focusX ?? 0);
-      const focusZ = float(curvature?.focusZ ?? 0);
-      const curvatureDx = sub(worldPx, focusX);
-      const curvatureDz = sub(worldPz, focusZ);
-      const curvatureDrop = mul(
-        add(mul(curvatureDx, curvatureDx), mul(curvatureDz, curvatureDz)),
-        curvatureFactor,
-      );
       const finalPosition = add(
         positionLocal,
         vec3(worldPx, sub(add(tileSurfaceLift, metadataNoop), curvatureDrop), worldPz),
       );
-      // Recompute surface normals from the displaced world position so that
-      // hill peaks (which displace only Y on a flat-cap mesh) shade correctly
-      // top-down. dFdx/dFdy give the screen-space tangents of the displaced
-      // surface; their cross product is the true geometric normal.
       const displacedSurfaceNormal = normalize(cross(dFdy(finalPosition), dFdx(finalPosition)));
-      const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
-      const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
-      const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
-      const topSurfaceBlend = smoothstep(float(0.72), float(0.97), normalWorld.y);
-      const isPlains = equal(typeIdNode, float(1.0)) as any;
-      const isGrassland = equal(typeIdNode, float(2.0)) as any;
-      const isTundra = equal(typeIdNode, float(3.0)) as any;
-      const isDesert = equal(typeIdNode, float(4.0)) as any;
-      const isOcean = equal(typeIdNode, float(5.0)) as any;
-      const isSnow = equal(typeIdNode, float(6.0)) as any;
-      const isCoast = equal(typeIdNode, float(7.0)) as any;
-      const isLake = equal(typeIdNode, float(8.0)) as any;
-      const isMarsh = equal(featureTypeNode, float(4.0)) as any;
-      const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
       const parchmentTint = vec3(float(0.843), float(0.769), float(0.627));
       const parchmentFallbackColor = vec3(float(0.788), float(0.694), float(0.545));
       const oceanHighlightColor = vec3(float(0.659), float(0.863), float(0.910));
@@ -294,11 +429,6 @@ export default function TileGrid({
         add(float(1.36), mul(elevationNode, float(0.28))),
         div(positionWorld.z, float(5.6)),
       );
-      const hillMottleCoord = vec3(
-        div(positionWorld.x, float(1.45)),
-        add(float(6.48), mul(elevationNode, float(1.24))),
-        div(positionWorld.z, float(1.45)),
-      );
       const staticWaterCoord = vec3(
         div(positionWorld.x, float(5.2)),
         add(float(0.41), mul(elevationNode, float(0.18))),
@@ -326,6 +456,11 @@ export default function TileGrid({
       const marshNoise = mx_fractal_noise_float(marshCoord, 4, 2.1, 0.56, 1.0);
       const floodplainNoise = mx_fractal_noise_float(floodplainCoord, 5, 2.25, 0.52, 1.0);
       const floodplainRibbonNoise = mx_noise_float(floodplainRibbonCoord, float(1.0), float(0.0));
+      const hillMottleCoord = vec3(
+        div(positionWorld.x, float(1.45)),
+        add(float(6.48), mul(elevationNode, float(1.24))),
+        div(positionWorld.z, float(1.45)),
+      );
       const hillMottleNoise = mx_fractal_noise_float(hillMottleCoord, 4, 2.28, 0.52, 1.0);
       const staticWaterNoise = mx_fractal_noise_float(staticWaterCoord, 4, 2.0, 0.55, 1.0);
       const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
@@ -708,6 +843,7 @@ export default function TileGrid({
     cloudMaskTexture,
     count,
     debugView,
+    isProductionProfile,
     onSplatReady,
     parchmentTexture,
     showGrid,
@@ -724,9 +860,9 @@ export default function TileGrid({
   return (
     <instancedMesh
       ref={meshRef}
-      args={[getTileHexPrismGeometry(), materialNode, count]}
+      args={[getTileHexPrismGeometry(isProductionProfile ? 'production' : 'default'), materialNode, count]}
       frustumCulled={false}
-      receiveShadow
+      receiveShadow={receiveShadow}
       userData={{ groundPicker: true, hexLayout: HEX_LAYOUT }}
     />
   );
