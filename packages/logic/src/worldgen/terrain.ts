@@ -1,10 +1,61 @@
-import type { BaseTerrainType, TerrainFeature } from "@civ/types";
+import type { BaseTerrainType, ReliefType, TerrainFeature } from "@civ/types";
 
 export const OCEAN_HEIGHT_THRESHOLD = 0.36;
 export const COAST_HEIGHT_THRESHOLD = 0.43;
 export const HILLS_SIGNAL_THRESHOLD = 0.65;
 export const MOUNTAIN_SIGNAL_THRESHOLD = 0.85;
 export const SHALLOW_COAST_MARGIN = 0.08;
+
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+export function resolveTropicalBiomeBias(temperature: number): number {
+  return clampUnit((temperature - 0.6) / 0.16);
+}
+
+export interface BiomeClimateSignals {
+  readonly tropicalBiomeBias: number;
+  readonly tropicalRainforestBias: number;
+  readonly rainforestHeatThreshold: number;
+  readonly rainforestMoistureThreshold: number;
+  readonly woodsMoistureThreshold: number;
+  readonly rainforestEligible: boolean;
+  readonly woodsEligible: boolean;
+}
+
+export function resolveBiomeClimateSignals(
+  temperature: number,
+  moisture: number,
+  rainforestDensity: number,
+  tropicalRainforestBias: number,
+): BiomeClimateSignals {
+  const tropicalBiomeBias = resolveTropicalBiomeBias(temperature);
+  const tropicalRainforestPreference = tropicalBiomeBias * tropicalRainforestBias;
+  const rainforestHeatThreshold = (
+    0.56
+    - ((rainforestDensity - 1) * 0.08)
+    - (tropicalRainforestPreference * 0.02)
+  );
+  const rainforestMoistureThreshold = (
+    0.72
+    - ((rainforestDensity - 1) * 0.12)
+    - (tropicalRainforestPreference * 0.08)
+  );
+  const woodsMoistureThreshold = temperature > rainforestHeatThreshold
+    ? 0.54 + ((rainforestDensity - 1) * 0.05) + (tropicalRainforestPreference * 0.08)
+    : 0.46 + (tropicalRainforestPreference * 0.02);
+
+  return {
+    tropicalBiomeBias,
+    tropicalRainforestBias,
+    rainforestHeatThreshold,
+    rainforestMoistureThreshold,
+    woodsMoistureThreshold,
+    rainforestEligible: temperature > rainforestHeatThreshold && moisture > rainforestMoistureThreshold,
+    woodsEligible: moisture > woodsMoistureThreshold,
+  };
+}
 
 export function resolveBaseTerrain(heightValue: number, temperature: number, moisture: number): BaseTerrainType {
   if (heightValue < OCEAN_HEIGHT_THRESHOLD) return "ocean";
@@ -17,14 +68,34 @@ export function resolveBaseTerrain(heightValue: number, temperature: number, moi
   return "plains";
 }
 
-export function resolveProvisionalFeature(
+export function resolveProvisionalRelief(
   baseTerrain: BaseTerrainType,
   mountainSignal: number,
+): ReliefType {
+  if (baseTerrain === "ocean" || baseTerrain === "coast" || baseTerrain === "lake") {
+    return "flat";
+  }
+
+  if (mountainSignal > MOUNTAIN_SIGNAL_THRESHOLD) {
+    return "mountains";
+  }
+
+  if (mountainSignal > HILLS_SIGNAL_THRESHOLD) {
+    return "hills";
+  }
+
+  return "flat";
+}
+
+export function resolveProvisionalFeature(
+  baseTerrain: BaseTerrainType,
+  relief: ReliefType,
   tectonicPressure: number,
   volcanicSignal: number,
   temperature: number,
   moisture: number,
   rainforestDensity: number,
+  tropicalRainforestBias: number,
 ): TerrainFeature {
   if (baseTerrain === "ocean") {
     return temperature < 0.12 ? "ice" : "none";
@@ -35,32 +106,33 @@ export function resolveProvisionalFeature(
     return (temperature > 0.58 && moisture > 0.62) ? "reef" : "none";
   }
 
-  if (mountainSignal > MOUNTAIN_SIGNAL_THRESHOLD) {
-    return volcanicSignal > 0.93 ? "volcano" : "mountains";
-  }
-
-  if (mountainSignal > HILLS_SIGNAL_THRESHOLD) {
-    return "hills";
+  if (relief === "mountains") {
+    return volcanicSignal > 0.93 ? "volcano" : "none";
   }
 
   if (tectonicPressure > 0.74 && volcanicSignal > 0.72) {
     return "geothermal_fissure";
   }
 
-  if (baseTerrain === "grassland" && moisture > 0.82) {
-    return "marsh";
-  }
-
-  const rainforestHeatThreshold = 0.56 - ((rainforestDensity - 1) * 0.08);
-  const rainforestMoistureThreshold = 0.72 - ((rainforestDensity - 1) * 0.12);
-  if (temperature > rainforestHeatThreshold && moisture > rainforestMoistureThreshold) {
+  const climateSignals = resolveBiomeClimateSignals(
+    temperature,
+    moisture,
+    rainforestDensity,
+    tropicalRainforestBias,
+  );
+  if (climateSignals.rainforestEligible) {
     return "rainforest";
   }
 
-  const woodsMoistureThreshold = temperature > rainforestHeatThreshold
-    ? 0.54 + ((rainforestDensity - 1) * 0.05)
-    : 0.46;
-  if (baseTerrain !== "desert" && baseTerrain !== "snow" && moisture > woodsMoistureThreshold) {
+  if (baseTerrain === "grassland" && relief === "flat" && moisture > 0.82) {
+    return "marsh";
+  }
+
+  if (
+    baseTerrain !== "desert"
+    && baseTerrain !== "snow"
+    && climateSignals.woodsEligible
+  ) {
     return "woods";
   }
 

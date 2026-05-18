@@ -4,6 +4,7 @@ import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset } from '
 import {
   buildWorldgenOverlayColorsFromTiles,
   generateWorldSnapshot,
+  resolveGeneratedElevation,
   sortWorldgenTilesByAxialRowMajor,
 } from '@civ/logic';
 import type {
@@ -11,7 +12,7 @@ import type {
   WorldgenStageName,
   WorldgenStageSnapshot,
 } from '@civ/logic';
-import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES } from '@civ/types';
+import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, resolveTileRelief } from '@civ/types';
 import type { WorldgenOverlayLayerId } from '@civ/types';
 import { axialToWorld } from '@civ/math';
 import { isEngineToPortalMessage } from '../../../shared/portalMessages';
@@ -64,12 +65,26 @@ function formatFloat(value: number): string {
   return value.toFixed(2);
 }
 
+function formatPercent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatScale(value: number): string {
+  return `${value.toFixed(2)}x`;
+}
+
 function summarizeOwnedEdges(tile: ReturnType<typeof createTileSnapshot> | null): string {
   if (!tile) return 'none';
   return (Object.entries(tile.edges ?? {})
     .filter(([, edgeType]) => edgeType !== 'flat')
     .map(([edge, edgeType]) => `${edge}:${edgeType}`)
     .join(', ')) || 'none';
+}
+
+function summarizeClimateGates(
+  focusedDebug: ReturnType<typeof generateWorldSnapshot>["debug"][string],
+): string {
+  return `tropics ${formatPercent(focusedDebug.tropicalBiomeBias)} · tropical bias ${formatScale(focusedDebug.tropicalRainforestBias)} · rain ${focusedDebug.rainforestClimateMatch ? 'open' : 'closed'} · woods ${focusedDebug.woodsClimateMatch ? 'open' : 'closed'}`;
 }
 
 function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset | null {
@@ -137,8 +152,13 @@ function buildSceneTiles(
       Object.values(stageSnapshot.sampledTiles).map((sample) =>
         createTileSnapshot(sample.coord.q, sample.coord.r, {
           baseTerrain: sample.baseTerrain,
+          relief: sample.provisionalRelief,
           feature: sample.provisionalFeature,
-          elevation: sample.heightValue,
+          elevation: resolveGeneratedElevation(
+            sample,
+            sample.provisionalFeature,
+            sample.provisionalRelief,
+          ),
           visibility: 1,
           edges: riverAssignments.get(sample.hexId),
         })),
@@ -288,6 +308,7 @@ export function WorldgenStageReplayScenario() {
   const viewportPreset = useMemo(() => buildViewportPreset(sceneData), [sceneData]);
   const focusedTile = focusHexId ? sceneData.mapData[focusHexId] ?? null : null;
   const focusedDebug = focusHexId ? snapshot.debug[focusHexId] ?? null : null;
+  const focusedSpawnScore = focusHexId ? snapshot.spawnScores[focusHexId] ?? null : null;
   const focusedWorld = focusHexId && focusedTile
     ? axialToWorld(focusedTile.coord.q, focusedTile.coord.r, 1)
     : null;
@@ -306,6 +327,8 @@ export function WorldgenStageReplayScenario() {
         <div style={{ marginTop: 8, fontWeight: 700 }}>Replay Notes</div>
         <div>{LAYER_DESCRIPTION_BY_ID[layer]}</div>
         <div>land {formatRatio(snapshot.summary.landRatio)} · rivers {snapshot.summary.riverEdges} · lakes {snapshot.summary.lakeTiles}</div>
+        <div>tropics {snapshot.summary.tropicalLandTiles} · rainforest {snapshot.summary.tropicalRainforestTiles}</div>
+        <div>hill woods {snapshot.summary.hillWoodsTiles} · hill rainforest {snapshot.summary.hillRainforestTiles}</div>
         <div>sources {snapshot.summary.riverSources} · avg len {formatFloat(snapshot.summary.averageRiverLength)}</div>
         <div>camera: standardized · arrows move · wheel zoom</div>
         <div style={{ marginTop: 8, opacity: 0.8 }}>Click a tile to inspect the replayed stage and final analysis side by side.</div>
@@ -323,15 +346,16 @@ export function WorldgenStageReplayScenario() {
         {(!focusedTile || !focusedDebug) && <div>Select a tile to inspect.</div>}
         {focusedTile && focusedDebug && (
           <>
-            <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · {focusedTile.feature}</div>
+            <div>{focusedTile.hex_id} · {focusedTile.baseTerrain} · relief {resolveTileRelief(focusedTile)} · feature {focusedTile.feature}</div>
             <div>resource: {focusedTile.resource ?? 'none'} · elevation {formatFloat(focusedDebug.elevation)}</div>
             <div>temperature {formatFloat(focusedDebug.temperature)} · moisture {formatFloat(focusedDebug.moisture)}</div>
+            <div>climate gates: {summarizeClimateGates(focusedDebug)}</div>
             <div>height {formatFloat(focusedDebug.heightValue)} · mountain {formatFloat(focusedDebug.mountainSignal)}</div>
             <div>tectonic {formatFloat(focusedDebug.tectonicPressure)} · volcanic {formatFloat(focusedDebug.volcanicSignal)}</div>
             <div>river dist: {formatFloat(focusedDebug.riverDistanceToWater)} · source score {focusedDebug.riverSourceScore === null ? 'none' : formatFloat(focusedDebug.riverSourceScore)}</div>
             <div>river path: {focusedDebug.riverPathLength === null ? 'none' : focusedDebug.riverPathLength} · flow {focusedDebug.riverFlowProgress === null ? 'none' : formatRatio(focusedDebug.riverFlowProgress)} · termination {focusedDebug.riverTermination ?? 'none'}</div>
             <div>flow source: {focusedDebug.riverPathSourceHexId ?? 'none'}</div>
-            <div>spawn score: {focusedDebug.spawnScore === null ? 'blocked' : formatFloat(focusedDebug.spawnScore)}</div>
+            <div>spawn score: {focusedSpawnScore === null ? 'blocked' : formatFloat(focusedSpawnScore)}</div>
             <div>owned edges: {summarizeOwnedEdges(focusedTile)}</div>
             <div>
               world: {focusedWorld ? `${formatFloat(focusedWorld[0])}, ${formatFloat(focusedWorld[1])}` : 'n/a'}

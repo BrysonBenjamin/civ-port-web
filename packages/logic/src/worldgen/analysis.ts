@@ -3,6 +3,7 @@ import type {
   HexCoordinate,
   HexEdgeMap,
   HexId,
+  ReliefType,
   ResourceType,
   TerrainFeature,
   Tile,
@@ -11,10 +12,10 @@ import {
   buildNearestCoastDistanceField,
   findNearestCoast,
 } from "@civ/math";
-import { createHexEdges, hasRiverEdge } from "@civ/types";
-import { hexDistance, hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
-import { type GeneratedRiverPath, type RiverTerminationType, type WorldgenAnalysisResult, type WorldgenDebugTile, type WorldgenSpawnRecommendation, type WorldgenSynthesisResult, type WorldgenTileSample, type WorldgenSummary } from "./types";
-import { BASE_TERRAIN_SPAWN_SCORE } from "./spawn";
+import { createHexEdges, hasRiverEdge, resolveTileRelief } from "@civ/types";
+import { hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
+import { type GeneratedRiverPath, type RiverTerminationType, type WorldgenAnalysisResult, type WorldgenDebugTile, type WorldgenSynthesisResult, type WorldgenSummary } from "./types";
+import { resolveBiomeClimateSignals } from "./terrain";
 
 function getWrapOptions(width: number, isWrapped: boolean): HexWrapOptions | undefined {
   return isWrapped ? { wrap: true, mapWidth: width } : undefined;
@@ -25,28 +26,6 @@ function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): number {
     (count, currentEdgeType) => count + (currentEdgeType === edgeType ? 1 : 0),
     0,
   );
-}
-
-function isSpawnableTile(tile: Tile): boolean {
-  return (
-    !(["coast", "ocean", "lake"] as const).includes(tile.baseTerrain as "coast" | "ocean" | "lake")
-    && tile.feature !== "mountains"
-    && tile.feature !== "volcano"
-  );
-}
-
-function getNeighborTiles(
-  map: Record<HexId, Tile>,
-  coord: HexCoordinate,
-  width: number,
-  height: number,
-  isWrapped = false,
-): Tile[] {
-  return hexNeighbours(coord, getWrapOptions(width, isWrapped))
-    .map(parseHexKey)
-    .filter((neighbor) => neighbor.r >= 0 && neighbor.r < height)
-    .map((neighbor) => map[`${neighbor.q},${neighbor.r}`])
-    .filter((neighbor): neighbor is Tile => Boolean(neighbor));
 }
 
 function countLandClusters(
@@ -91,180 +70,6 @@ function countLandClusters(
   return clusters;
 }
 
-function scoreSpawnTile(
-  tile: Tile,
-  sample: Pick<WorldgenTileSample, "temperature" | "moisture">,
-  map: Record<HexId, Tile>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): number {
-  if (!isSpawnableTile(tile)) {
-    return Number.NEGATIVE_INFINITY;
-  }
-
-  const neighbors = getNeighborTiles(map, tile.coord, width, height, isWrapped);
-  const visibleLandNeighbors = neighbors.filter((neighbor) => !(["coast", "ocean", "lake"] as const).includes(neighbor.baseTerrain as "coast" | "ocean" | "lake"));
-  const nearbyResources = neighbors.filter((neighbor) => neighbor.resource !== null).length;
-  const nearbyImpassable = neighbors.filter((neighbor) => (
-    neighbor.feature === "mountains" || neighbor.feature === "volcano"
-  )).length;
-  const nearbyWater = neighbors.length - visibleLandNeighbors.length;
-  const riverBonus = countEdgeType(createHexEdges(tile.edges), "river") * 0.35;
-  const fertilityBand = Math.max(0, Math.min(1, 1 - (Math.abs(sample.temperature - 0.54) * 1.7)));
-  const moistureBand = Math.max(0, Math.min(1, 1 - (Math.abs(sample.moisture - 0.54) * 1.5)));
-
-  let score = BASE_TERRAIN_SPAWN_SCORE[tile.baseTerrain];
-  score += visibleLandNeighbors.length * 0.14;
-  score -= nearbyWater * 0.12;
-  score -= nearbyImpassable * 0.14;
-  score += nearbyResources * 0.12;
-  score += riverBonus;
-  score += fertilityBand * 0.38;
-  score += moistureBand * 0.28;
-
-  if (tile.resource) score += 0.55;
-  if (tile.feature === "floodplains") score += 0.24;
-  if (tile.feature === "woods" || tile.feature === "rainforest") score += 0.12;
-  if (tile.feature === "marsh") score -= 0.08;
-  if (tile.feature === "hills") score += 0.08;
-
-  return score;
-}
-
-function buildSpawnCandidates(
-  map: Record<HexId, Tile>,
-  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): WorldgenSpawnRecommendation[] {
-  return Object.values(map)
-    .map((tile) => {
-      const sample = debug[tile.hex_id];
-      const score = sample
-        ? scoreSpawnTile(tile, sample, map, width, height, isWrapped)
-        : Number.NEGATIVE_INFINITY;
-
-      return {
-        hexId: tile.hex_id,
-        coord: tile.coord,
-        score,
-      };
-    })
-    .filter((candidate) => Number.isFinite(candidate.score))
-    .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
-}
-
-function buildFallbackSpawnCandidates(
-  map: Record<HexId, Tile>,
-): WorldgenSpawnRecommendation[] {
-  const tiles = Object.values(map);
-  const fallbackTiles = tiles.filter((tile) => isSpawnableTile(tile));
-  const sourceTiles = fallbackTiles.length > 0 ? fallbackTiles : tiles;
-
-  return sourceTiles
-    .map((tile) => ({
-      hexId: tile.hex_id,
-      coord: tile.coord,
-      score: 0,
-    }))
-    .sort((a, b) => a.hexId.localeCompare(b.hexId));
-}
-
-export function selectSpawnAssignments(
-  map: Record<HexId, Tile>,
-  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): readonly [
-  { readonly primary: WorldgenSpawnRecommendation; readonly escort: WorldgenSpawnRecommendation },
-  { readonly primary: WorldgenSpawnRecommendation; readonly escort: WorldgenSpawnRecommendation },
-] {
-  const scoredCandidates = buildSpawnCandidates(map, debug, width, height, isWrapped);
-  const candidates = scoredCandidates.length > 0
-    ? scoredCandidates
-    : buildFallbackSpawnCandidates(map);
-
-  if (candidates.length === 0) {
-    throw new Error("Cannot assign spawn positions because the world map is empty.");
-  }
-
-  const minPlayerDistance = Math.max(4, Math.floor(Math.min(width, height) * 0.45));
-  const wrapOptions = getWrapOptions(width, isWrapped);
-  const anchors = [
-    { q: Math.max(1, Math.floor(width * 0.28)), r: Math.max(1, Math.floor(height * 0.3)) },
-    { q: Math.max(1, Math.floor(width * 0.72)), r: Math.max(1, Math.floor(height * 0.7)) },
-  ] as const;
-
-  const choosePrimary = (
-    anchor: HexCoordinate,
-    blockedHexes: ReadonlySet<HexId>,
-    otherPrimary: WorldgenSpawnRecommendation | null,
-  ): WorldgenSpawnRecommendation => {
-    const preferred = candidates
-      .filter((candidate) => (
-        !blockedHexes.has(candidate.hexId)
-        && (!otherPrimary || hexDistance(candidate.coord, otherPrimary.coord, wrapOptions) >= minPlayerDistance)
-      ))
-      .sort((a, b) => (
-        (b.score - (hexDistance(b.coord, anchor, wrapOptions) * 0.14))
-        - (a.score - (hexDistance(a.coord, anchor, wrapOptions) * 0.14))
-        || a.hexId.localeCompare(b.hexId)
-      ));
-
-    if (preferred[0]) {
-      return preferred[0];
-    }
-
-    const fallback = candidates
-      .filter((candidate) => !blockedHexes.has(candidate.hexId))
-      .sort((a, b) => (
-        (hexDistance(b.coord, otherPrimary?.coord ?? anchor, wrapOptions) + (b.score * 0.08))
-        - (hexDistance(a.coord, otherPrimary?.coord ?? anchor, wrapOptions) + (a.score * 0.08))
-        || a.hexId.localeCompare(b.hexId)
-      ));
-
-    return fallback[0] ?? candidates[0]!;
-  };
-
-  const chooseEscort = (
-    primary: WorldgenSpawnRecommendation,
-    blockedHexes: ReadonlySet<HexId>,
-  ): WorldgenSpawnRecommendation => {
-    const nearbyEscort = candidates
-      .filter((candidate) => (
-        candidate.hexId !== primary.hexId
-        && !blockedHexes.has(candidate.hexId)
-        && hexDistance(candidate.coord, primary.coord, wrapOptions) <= 2
-      ))
-      .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
-
-    return nearbyEscort[0] ?? primary;
-  };
-
-  const firstPrimary = choosePrimary(anchors[0], new Set<HexId>(), null);
-  const secondPrimary = choosePrimary(
-    anchors[1],
-    new Set<HexId>([firstPrimary.hexId]),
-    firstPrimary,
-  );
-  const firstEscort = chooseEscort(
-    firstPrimary,
-    new Set<HexId>([firstPrimary.hexId, secondPrimary.hexId]),
-  );
-  const secondEscort = chooseEscort(
-    secondPrimary,
-    new Set<HexId>([firstPrimary.hexId, firstEscort.hexId, secondPrimary.hexId]),
-  );
-
-  return [
-    { primary: firstPrimary, escort: firstEscort },
-    { primary: secondPrimary, escort: secondEscort },
-  ];
-}
-
 function buildWorldgenSummary(
   map: Record<HexId, Tile>,
   debug: Record<HexId, WorldgenDebugTile>,
@@ -283,6 +88,7 @@ function buildWorldgenSummary(
     lake: 0,
     snow: 0,
   };
+  const reliefCounts: Partial<Record<ReliefType, number>> = {};
   const featureCounts: Partial<Record<TerrainFeature, number>> = {};
   const resourceCounts: Partial<Record<ResourceType, number>> = {};
   const tileCount = Object.keys(map).length;
@@ -304,6 +110,10 @@ function buildWorldgenSummary(
   let coldLandTiles = 0;
   let dryLandTiles = 0;
   let wetLandTiles = 0;
+  let tropicalLandTiles = 0;
+  let tropicalRainforestTiles = 0;
+  let hillWoodsTiles = 0;
+  let hillRainforestTiles = 0;
   let temperatureTotal = 0;
   let moistureTotal = 0;
   let tectonicTotal = 0;
@@ -311,6 +121,8 @@ function buildWorldgenSummary(
   for (const tile of Object.values(map)) {
     const tileDebug = debug[tile.hex_id];
     terrainCounts[tile.baseTerrain] += 1;
+    const relief = resolveTileRelief(tile);
+    reliefCounts[relief] = (reliefCounts[relief] ?? 0) + 1;
     featureCounts[tile.feature] = (featureCounts[tile.feature] ?? 0) + 1;
     riverEdges += countEdgeType(createHexEdges(tile.edges), "river");
     cliffEdges += countEdgeType(createHexEdges(tile.edges), "cliff");
@@ -362,6 +174,10 @@ function buildWorldgenSummary(
     if (tileDebug.temperature < 0.28) coldLandTiles += 1;
     if (tileDebug.moisture < 0.42) dryLandTiles += 1;
     if (tileDebug.moisture > 0.62) wetLandTiles += 1;
+    if (tileDebug.tropicalBiomeBias > 0) tropicalLandTiles += 1;
+    if (tile.feature === "rainforest" && tileDebug.tropicalBiomeBias > 0) tropicalRainforestTiles += 1;
+    if (relief === "hills" && tile.feature === "woods") hillWoodsTiles += 1;
+    if (relief === "hills" && tile.feature === "rainforest") hillRainforestTiles += 1;
     temperatureTotal += tileDebug.temperature;
     moistureTotal += tileDebug.moisture;
     tectonicTotal += tileDebug.tectonicPressure;
@@ -401,10 +217,15 @@ function buildWorldgenSummary(
     coldLandTiles,
     dryLandTiles,
     wetLandTiles,
+    tropicalLandTiles,
+    tropicalRainforestTiles,
+    hillWoodsTiles,
+    hillRainforestTiles,
     averageTemperature: temperatureTotal / landDenominator,
     averageMoisture: moistureTotal / landDenominator,
     averageTectonicPressure: tectonicTotal / landDenominator,
     terrainCounts,
+    reliefCounts,
     featureCounts,
     resourceCounts,
   };
@@ -447,6 +268,12 @@ export function buildWorldgenAnalysis(
 
   const debug = Object.values(synthesis.map).reduce<Record<HexId, WorldgenDebugTile>>((debugMap, tile) => {
     const sample = synthesis.sampledTiles[tile.hex_id];
+    const climateSignals = resolveBiomeClimateSignals(
+      sample.temperature,
+      sample.moisture,
+      synthesis.worldgen.rainforestDensity,
+      synthesis.worldgen.tropicalRainforestBias,
+    );
     const riverSource = riverSourceDebug.get(tile.hex_id) ?? null;
     const riverFlow = riverFlowDebug.get(tile.hex_id) ?? null;
     const riverFlowProgress = riverSource
@@ -459,9 +286,14 @@ export function buildWorldgenAnalysis(
       hexId: tile.hex_id,
       coord: tile.coord,
       baseTerrain: tile.baseTerrain,
+      relief: resolveTileRelief(tile),
       feature: tile.feature,
       elevation: tile.elevation ?? 0,
       resource: tile.resource ?? null,
+      tropicalBiomeBias: climateSignals.tropicalBiomeBias,
+      tropicalRainforestBias: climateSignals.tropicalRainforestBias,
+      rainforestClimateMatch: climateSignals.rainforestEligible,
+      woodsClimateMatch: climateSignals.woodsEligible,
       heightValue: sample.heightValue,
       mountainSignal: sample.mountainSignal,
       tectonicPressure: sample.tectonicPressure,
@@ -478,9 +310,6 @@ export function buildWorldgenAnalysis(
         : riverFlow?.sourceHexId ?? null,
       riverTermination: riverTerminationDebug.get(tile.hex_id) ?? null,
       riverDistanceToWater: findNearestCoast(tile.coord, waterDistances),
-      spawnScore: isSpawnableTile(tile)
-        ? scoreSpawnTile(tile, sample, synthesis.map, synthesis.width, synthesis.height, synthesis.worldgen.isWrapped)
-        : null,
     };
     return debugMap;
   }, {});
@@ -495,12 +324,5 @@ export function buildWorldgenAnalysis(
       synthesis.height,
       synthesis.worldgen.isWrapped,
     ),
-    spawnRecommendations: buildSpawnCandidates(
-      synthesis.map,
-      debug,
-      synthesis.width,
-      synthesis.height,
-      synthesis.worldgen.isWrapped,
-    ).slice(0, 6),
   };
 }

@@ -1,6 +1,7 @@
 import { createPerlinNoise2D, fractalNoise2D, clampUnit, falloff } from "@civ/math";
 import type { MapGenerationType } from "@civ/types";
 import { createWorldgenSubstream } from "./random";
+import { WORLDGEN_SUBSTREAM } from "./substreams";
 
 export interface Plate {
   readonly x: number;
@@ -320,7 +321,7 @@ export function buildContinentalPlates(
   const cfg = PLATE_TYPE_CONFIG[mapType as keyof typeof PLATE_TYPE_CONFIG] ?? PLATE_TYPE_CONFIG.continents;
   const { minPlates, maxPlates, tilesPerPlateUnit, plateScale } = cfg;
 
-  const rand = createWorldgenSubstream(seed, "landmass:plates");
+  const rand = createWorldgenSubstream(seed, WORLDGEN_SUBSTREAM.LANDMASS_PLATES);
   const effectiveGeomMean = Math.sqrt(width * height * Math.max(0.01, effectiveAreaFraction));
   const plateCount = Math.max(
     minPlates,

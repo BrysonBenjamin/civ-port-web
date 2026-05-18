@@ -6,6 +6,7 @@ import {
 } from "../utils/hexMath";
 import { hexKey } from "../types";
 import {
+  isMountainRelief,
   isWaterTerrain,
   type HexCoordinate,
   type HexEdgeMap,
@@ -74,8 +75,7 @@ export function countEdgeType(edges: HexEdgeMap, edgeType: "river" | "cliff"): n
 export function isSpawnableTile(tile: Tile): boolean {
   return (
     !isWaterTerrain(tile.baseTerrain)
-    && tile.feature !== "mountains"
-    && tile.feature !== "volcano"
+    && !isMountainRelief(tile)
   );
 }
 

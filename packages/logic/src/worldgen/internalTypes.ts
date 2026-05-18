@@ -3,6 +3,7 @@ import type {
   HexCoordinate,
   HexEdgeMap,
   BaseTerrainType,
+  ReliefType,
   TerrainFeature,
   ResourceType,
   ResourceCategory,
@@ -20,11 +21,13 @@ export interface GeneratedTileSample {
   readonly temperature: number;
   readonly moisture: number;
   readonly baseTerrain: BaseTerrainType;
+  readonly provisionalRelief: ReliefType;
   readonly provisionalFeature: TerrainFeature;
 }
 
 export interface ResolvedTileData {
   readonly sample: GeneratedTileSample;
+  readonly relief: ReliefType;
   readonly feature: TerrainFeature;
   readonly elevation: number;
   readonly edges: HexEdgeMap;

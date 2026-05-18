@@ -2,6 +2,7 @@ import {
   createHexEdges as _createHexEdges,
   getResourceCategory,
   isWaterTerrain,
+  type ReliefType,
   type HexCoordinate,
   type HexId,
   type ResourceCategory,
@@ -12,6 +13,7 @@ import {
 import type { YieldModifier } from "../types";
 import { clampUnit } from "@civ/math";
 import { createWorldgenSubstream } from "./random";
+import { WORLDGEN_SUBSTREAM } from "./substreams";
 import {
   OCEAN_HEIGHT_THRESHOLD,
   COAST_HEIGHT_THRESHOLD,
@@ -62,7 +64,7 @@ export function buildResourcePlacementCandidates(
   tile: Tile,
   detail: ResolvedTileData,
 ): ResourcePlacementCandidate[] {
-  const { sample, feature } = detail;
+  const { sample, relief, feature } = detail;
   const candidates: ResourcePlacementCandidate[] = [];
 
   if (tile.baseTerrain === "coast") {
@@ -85,11 +87,11 @@ export function buildResourcePlacementCandidates(
     return candidates;
   }
 
-  if (feature === "mountains" || feature === "volcano") {
+  if (relief === "mountains") {
     return candidates;
   }
 
-  if (feature === "hills") {
+  if (relief === "hills") {
     pushResourceCandidate(candidates, tile.coord, "stone", 0.7 + (sample.mountainSignal * 0.12));
     pushResourceCandidate(candidates, tile.coord, "copper", 0.72 + ((1 - sample.moisture) * 0.14));
     pushResourceCandidate(candidates, tile.coord, "iron", 0.78 + (sample.tectonicPressure * 0.18), 2);
@@ -178,7 +180,11 @@ export function buildResourcePlacementCandidates(
   return candidates;
 }
 
-export function resolveGeneratedElevation(sample: GeneratedTileSample, feature: TerrainFeature): number {
+export function resolveGeneratedElevation(
+  sample: GeneratedTileSample,
+  feature: TerrainFeature,
+  relief: ReliefType = sample.provisionalRelief,
+): number {
   if (sample.baseTerrain === "ocean") {
     return 0.02 + (sample.heightValue / OCEAN_HEIGHT_THRESHOLD) * 0.05;
   }
@@ -191,13 +197,23 @@ export function resolveGeneratedElevation(sample: GeneratedTileSample, feature: 
     return 0.08 + (coastDepth * 0.06);
   }
 
+  if (feature === "volcano") {
+    return 0.86 + (sample.volcanicSignal * 0.08);
+  }
+
+  if (relief === "mountains") {
+    return 0.82 + (clampUnit((sample.mountainSignal - MOUNTAIN_SIGNAL_THRESHOLD) / 0.15) * 0.12);
+  }
+
+  if (relief === "hills") {
+    return 0.52 + (clampUnit((sample.mountainSignal - HILLS_SIGNAL_THRESHOLD) / 0.2) * 0.16);
+  }
+
   switch (feature) {
     case "hills":
       return 0.52 + (clampUnit((sample.mountainSignal - HILLS_SIGNAL_THRESHOLD) / 0.2) * 0.16);
     case "mountains":
       return 0.82 + (clampUnit((sample.mountainSignal - MOUNTAIN_SIGNAL_THRESHOLD) / 0.15) * 0.12);
-    case "volcano":
-      return 0.86 + (sample.volcanicSignal * 0.08);
     case "geothermal_fissure":
       return 0.56 + (sample.tectonicPressure * 0.12);
     case "floodplains":
@@ -223,7 +239,7 @@ export function placeGeneratedResources(
   const placedMap = Object.fromEntries(
     Object.entries(map).map(([hexId, tile]) => [hexId, { ...tile }]),
   ) as Record<HexId, Tile>;
-  const jitter = createWorldgenSubstream(seed, "hydrology:resources");
+  const jitter = createWorldgenSubstream(seed, WORLDGEN_SUBSTREAM.HYDROLOGY_RESOURCES);
   const candidatesByCategory: Record<ResourceCategory, ResourcePlacementCandidate[]> = {
     bonus: [],
     luxury: [],

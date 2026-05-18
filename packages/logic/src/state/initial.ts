@@ -7,6 +7,7 @@ import type { HexId, Tile } from "../types";
 import { hexKey } from "../types";
 import { BASE_YIELDS, FEATURE_YIELD_BONUS } from "../constants";
 import { buildWorldgenAnalysis } from "../worldgen/analysis";
+import { buildWorldgenSpawnAnalysis } from "../worldgen/spawn";
 import {
   resolveWorldgenSettings,
   shapeLatitudeForClimate,
@@ -19,6 +20,7 @@ import {
   materializeWorldgenTileSamples,
 } from "../worldgen/draft";
 import { deriveWorldgenSubstreamSeed } from "../worldgen/random";
+import { WORLDGEN_SUBSTREAM } from "../worldgen/substreams";
 import {
   runCliffPass as runHydrologyCliffPass,
   runFloodplainPass as runHydrologyFloodplainPass,
@@ -30,6 +32,7 @@ import {
   clampUnit,
   createPerlinNoise2D,
   encodeFeatureType,
+  encodeReliefType,
   encodeTerrainType,
   fractalNoise2D,
 } from "@civ/math";
@@ -38,6 +41,7 @@ import {
   hasRiverEdge,
   isWaterTerrain,
   type HexEdgeMap,
+  type ReliefType,
   type TerrainFeature,
   type WorldgenSettings,
 } from "@civ/types";
@@ -67,6 +71,7 @@ import {
   HILLS_SIGNAL_THRESHOLD,
   MOUNTAIN_SIGNAL_THRESHOLD,
   resolveBaseTerrain,
+  resolveProvisionalRelief,
   resolveProvisionalFeature,
 } from "../worldgen/terrain";
 import type {
@@ -83,11 +88,21 @@ function generateTileSamples(
   options: Required<WorldgenSettings>,
 ): Record<HexId, GeneratedTileSample> {
   const draft = createWorldgenDraftBuffers(width, height, options);
-  const reliefNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:relief"));
-  const moistureNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "climate:moisture"));
-  const temperatureNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "climate:temperature"));
-  const volcanicNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:volcanic"));
-  const ridgeNoise = createPerlinNoise2D(deriveWorldgenSubstreamSeed(options.seed, "landmass:ridge"));
+  const reliefNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.LANDMASS_RELIEF),
+  );
+  const moistureNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.CLIMATE_MOISTURE),
+  );
+  const temperatureNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.CLIMATE_TEMPERATURE),
+  );
+  const volcanicNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.LANDMASS_VOLCANIC),
+  );
+  const ridgeNoise = createPerlinNoise2D(
+    deriveWorldgenSubstreamSeed(options.seed, WORLDGEN_SUBSTREAM.LANDMASS_RIDGE),
+  );
 
   const composition = resolveWorldgenComposition(width, height, options);
 
@@ -177,14 +192,19 @@ function generateTileSamples(
         gain: 0.52,
       });
       const baseTerrain = resolveBaseTerrain(composedLandmass.heightValue, temperature, moisture);
-      const provisionalFeature = resolveProvisionalFeature(
+      const provisionalRelief = resolveProvisionalRelief(
         baseTerrain,
         mountainSignal,
+      );
+      const provisionalFeature = resolveProvisionalFeature(
+        baseTerrain,
+        provisionalRelief,
         composedLandmass.tectonicPressure,
         volcanicSignal,
         temperature,
         moisture,
         options.rainforestDensity,
+        options.tropicalRainforestBias,
       );
 
       draft.heightValue[index] = composedLandmass.heightValue;
@@ -194,6 +214,7 @@ function generateTileSamples(
       draft.temperature[index] = temperature;
       draft.moisture[index] = moisture;
       draft.terrainType[index] = encodeTerrainType(baseTerrain);
+      draft.reliefType[index] = encodeReliefType(provisionalRelief);
       draft.featureType[index] = encodeFeatureType(provisionalFeature);
 
     }
@@ -220,12 +241,13 @@ function redistributeUplands(
       .map((neighbor) => samples[hexKey(neighbor)])
       .filter((neighbor): neighbor is GeneratedTileSample => Boolean(neighbor));
     const mountainNeighbors = neighbors.filter(
-      (neighbor) => neighbor.provisionalFeature === "mountains" || neighbor.provisionalFeature === "volcano",
+      (neighbor) => neighbor.provisionalRelief === "mountains",
     );
-    const hillNeighbors = neighbors.filter((neighbor) => neighbor.provisionalFeature === "hills");
+    const hillNeighbors = neighbors.filter((neighbor) => neighbor.provisionalRelief === "hills");
+    let provisionalRelief = sample.provisionalRelief;
     let provisionalFeature = sample.provisionalFeature;
 
-    if (sample.provisionalFeature === "mountains") {
+    if (sample.provisionalRelief === "mountains") {
       const strongerMountainNeighbors = mountainNeighbors.filter((neighbor) => (
         neighbor.mountainSignal > sample.mountainSignal + 0.015
         || (
@@ -239,20 +261,24 @@ function redistributeUplands(
         && strongerMountainNeighbors >= 2
         && sample.mountainSignal < MOUNTAIN_SIGNAL_THRESHOLD + 0.14
       ) {
-        provisionalFeature = "hills";
+        provisionalRelief = "hills";
+        if (provisionalFeature === "volcano") {
+          provisionalFeature = "none";
+        }
       }
     } else if (
-      sample.provisionalFeature === "none"
+      sample.provisionalRelief === "flat"
       && mountainNeighbors.length >= 1
       && hillNeighbors.length >= 1
       && sample.mountainSignal > HILLS_SIGNAL_THRESHOLD - 0.05
       && sample.tectonicPressure > 0.28
     ) {
-      provisionalFeature = "hills";
+      provisionalRelief = "hills";
     }
 
     adjusted[sample.hexId] = {
       ...sample,
+      provisionalRelief,
       provisionalFeature,
     };
   }
@@ -278,12 +304,8 @@ function resolveFinalFeature(
     return sample.temperature < 0.14 ? "ice" : "none";
   }
 
-  if (sample.provisionalFeature === "mountains" || sample.provisionalFeature === "volcano") {
-    return sample.provisionalFeature;
-  }
-
-  if (sample.provisionalFeature === "hills") {
-    return "hills";
+  if (sample.provisionalFeature === "volcano") {
+    return "volcano";
   }
 
   if (floodplainHexIds.has(sample.hexId)) {
@@ -299,19 +321,13 @@ function resolveFinalFeature(
     return "geothermal_fissure";
   }
 
-  if (sample.baseTerrain === "grassland" && sample.moisture > 0.82) {
-    return "marsh";
-  }
+  return sample.provisionalFeature;
+}
 
-  if (sample.temperature > 0.58 && sample.moisture > 0.7) {
-    return "rainforest";
-  }
-
-  if (sample.baseTerrain !== "desert" && sample.baseTerrain !== "snow" && sample.moisture > 0.46) {
-    return "woods";
-  }
-
-  return "none";
+function resolveFinalRelief(
+  sample: GeneratedTileSample,
+): ReliefType {
+  return sample.provisionalRelief;
 }
 
 interface WorldgenSynthesisDraft {
@@ -352,6 +368,7 @@ function runCoastalMoisturePass(draft: WorldgenSynthesisDraft): WorldgenSynthesi
     draft.height,
     draft.options.isWrapped,
     draft.options.rainforestDensity,
+    draft.options.tropicalRainforestBias,
   );
 
   return {
@@ -368,10 +385,12 @@ function runMapResolutionPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisD
   const resolvedDetailsByHex: Record<HexId, ResolvedTileData> = {};
   const provisionalMap = Object.values(draft.sampledTiles).reduce<Record<HexId, Tile>>((map, sample) => {
     const edges = draft.riverGeneration?.edgesByHex[sample.hexId] ?? createHexEdges();
+    const relief = resolveFinalRelief(sample);
     const feature = resolveFinalFeature(sample, edges, draft.floodplainHexIds ?? new Set<HexId>());
-    const elevation = resolveGeneratedElevation(sample, feature);
+    const elevation = resolveGeneratedElevation(sample, feature, relief);
     const validation = validateTileSnapshot({
       baseTerrain: sample.baseTerrain,
+      relief,
       elevation,
       feature,
       edges,
@@ -379,10 +398,11 @@ function runMapResolutionPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisD
     const resolvedFeature = validation.isValid ? feature : "none";
     const resolvedElevation = validation.isValid
       ? elevation
-      : resolveGeneratedElevation(sample, "none");
+      : resolveGeneratedElevation(sample, "none", relief);
 
     resolvedDetailsByHex[sample.hexId] = {
       sample,
+      relief,
       feature: resolvedFeature,
       elevation: resolvedElevation,
       edges,
@@ -391,6 +411,7 @@ function runMapResolutionPass(draft: WorldgenSynthesisDraft): WorldgenSynthesisD
       hex_id: sample.hexId,
       coord: sample.coord,
       baseTerrain: sample.baseTerrain,
+      relief,
       feature: resolvedFeature,
       elevation: resolvedElevation,
       edges,
@@ -491,6 +512,7 @@ export function generateWorldSnapshot(
 ): GeneratedWorldSnapshot {
   const synthesis = generateWorldSynthesis(width, height, options, capture);
   const analysis = buildWorldgenAnalysis(synthesis);
+  const spawnAnalysis = buildWorldgenSpawnAnalysis(synthesis);
 
   return {
     width: synthesis.width,
@@ -500,7 +522,8 @@ export function generateWorldSnapshot(
     debug: analysis.debug,
     summary: analysis.summary,
     riverPaths: synthesis.riverPaths,
-    spawnRecommendations: analysis.spawnRecommendations,
+    spawnScores: spawnAnalysis.spawnScores,
+    spawnRecommendations: spawnAnalysis.spawnRecommendations,
     ...(synthesis.stages ? { stages: synthesis.stages } : {}),
   };
 }

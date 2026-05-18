@@ -27,6 +27,7 @@ export interface WorldgenSettings {
   readonly landmassBlendStrength?: number;
   readonly equatorThickness?: number;
   readonly rainforestDensity?: number;
+  readonly tropicalRainforestBias?: number;
   readonly tectonicPlateDensity?: number;
   readonly mountainUpliftFalloff?: number;
   readonly inlandLakeDensity?: number;
@@ -163,6 +164,12 @@ export interface WorldgenRecipeValidationResult {
   readonly recipe?: WorldgenRecipe;
   readonly issues?: readonly WorldgenRecipeValidationIssue[];
 }
+
+export type ReliefType = "flat" | "hills" | "mountains";
+
+// Generated maps should carry topography in Tile.relief. The relief-bearing
+// feature values remain accepted here for authored-map and test-fixture
+// compatibility while the broader rollout moves consumers onto the new field.
 export type TerrainFeature =
   | "none"
   | "woods"
@@ -422,6 +429,7 @@ export interface Tile {
   readonly hex_id: HexId;
   readonly coord: HexCoordinate;
   readonly baseTerrain: BaseTerrainType;
+  readonly relief?: ReliefType;
   readonly feature: TerrainFeature;
   readonly elevation?: number;
   readonly visibility?: number;
@@ -434,6 +442,38 @@ export interface Tile {
   readonly improvement: Improvement | ImprovementType | null;
   readonly unitIds: string[];
   readonly cityId: string | null;
+}
+
+interface ReliefBearingTileShape {
+  readonly relief?: ReliefType | null;
+  readonly feature?: TerrainFeature | null;
+}
+
+export function resolveReliefFromFeature(
+  feature?: TerrainFeature | null,
+): ReliefType {
+  if (feature === "hills") return "hills";
+  if (feature === "mountains" || feature === "volcano") return "mountains";
+  return "flat";
+}
+
+export function resolveTileRelief(
+  tile?: ReliefBearingTileShape | null,
+): ReliefType {
+  if (!tile) return "flat";
+  return tile.relief ?? resolveReliefFromFeature(tile.feature);
+}
+
+export function isHillRelief(
+  tile?: ReliefBearingTileShape | null,
+): boolean {
+  return resolveTileRelief(tile) === "hills";
+}
+
+export function isMountainRelief(
+  tile?: ReliefBearingTileShape | null,
+): boolean {
+  return resolveTileRelief(tile) === "mountains";
 }
 
 export interface Unit {

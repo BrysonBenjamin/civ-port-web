@@ -1,12 +1,16 @@
 import {
   BONUS_RESOURCE_TYPES,
   createHexEdges,
+  isMountainRelief,
+  isHillRelief,
   LUXURY_RESOURCE_TYPES,
   OWNED_HEX_EDGES,
+  resolveTileRelief,
   STRATEGIC_RESOURCE_TYPES,
   type BaseTerrainType,
   type HexEdgeMap,
   type HexEdgeType,
+  type ReliefType,
   type ResourceType,
   type TerrainFeature,
   type Tile,
@@ -62,6 +66,12 @@ export const FEATURE_TYPE_IDS: Record<TerrainFeature, number> = {
   volcanic_soil: 12,
 };
 
+export const RELIEF_TYPE_IDS: Record<ReliefType, number> = {
+  flat: 0,
+  hills: FEATURE_TYPE_IDS.hills,
+  mountains: FEATURE_TYPE_IDS.mountains,
+};
+
 export const EDGE_TYPE_IDS: Record<HexEdgeType, number> = {
   flat: 0,
   river: 1,
@@ -85,6 +95,10 @@ export const TERRAIN_ID_TO_TYPE = Object.fromEntries(
 export const FEATURE_ID_TO_TYPE = Object.fromEntries(
   Object.entries(FEATURE_TYPE_IDS).map(([feature, id]) => [id, feature]),
 ) as Record<number, TerrainFeature>;
+
+export const RELIEF_ID_TO_TYPE = Object.fromEntries(
+  Object.entries(RELIEF_TYPE_IDS).map(([relief, id]) => [id, relief]),
+) as Record<number, ReliefType>;
 
 export const RESOURCE_ID_TO_TYPE = Object.fromEntries(
   Object.entries(RESOURCE_TYPE_IDS).map(([resource, id]) => [id, resource]),
@@ -131,6 +145,10 @@ export function encodeFeatureType(feature: TerrainFeature): number {
   return FEATURE_TYPE_IDS[feature] ?? FEATURE_TYPE_IDS.none;
 }
 
+export function encodeReliefType(relief: ReliefType): number {
+  return RELIEF_TYPE_IDS[relief] ?? RELIEF_TYPE_IDS.flat;
+}
+
 export function encodeEdgeType(edge: HexEdgeType): number {
   return EDGE_TYPE_IDS[edge] ?? EDGE_TYPE_IDS.flat;
 }
@@ -162,17 +180,40 @@ export function encodeResourceType(resource?: ResourceType | null): number {
   return RESOURCE_TYPE_IDS[resource] ?? 0;
 }
 
+function resolveEffectiveFeatureForEncoding(
+  tile: Pick<BufferTile, "feature" | "relief">,
+): TerrainFeature {
+  if (tile.feature === "volcano") {
+    return "volcano";
+  }
+
+  if (isMountainRelief(tile)) {
+    return "mountains";
+  }
+
+  if (isHillRelief(tile)) {
+    return "hills";
+  }
+
+  return tile.feature ?? "none";
+}
+
 export function resolveTileElevation(
   baseTerrain: BaseTerrainType,
   feature: TerrainFeature,
   elevation?: number,
+  relief?: ReliefType,
 ): number {
   if (typeof elevation === "number" && Number.isFinite(elevation)) {
     return clampUnit(elevation);
   }
 
   const baseElevation = BASE_ELEVATION_BY_TERRAIN[baseTerrain] ?? 0;
-  const featureDelta = FEATURE_ELEVATION_DELTA[feature] ?? 0;
+  const effectiveFeature = resolveEffectiveFeatureForEncoding({
+    feature,
+    relief,
+  });
+  const featureDelta = FEATURE_ELEVATION_DELTA[effectiveFeature] ?? 0;
   return clampUnit(baseElevation + featureDelta);
 }
 
@@ -198,13 +239,19 @@ export function generateMapBuffer(width: number, height: number, mapData: Record
 
     if (tile) {
       const feature = tile.feature ?? "none";
+      const relief = resolveTileRelief(tile);
+      const encodedFeature = resolveEffectiveFeatureForEncoding({
+        feature,
+        relief,
+      });
       buffer[idx + TILE_BUFFER_OFFSETS.terrainType] = encodeTerrainType(tile.baseTerrain);
       buffer[idx + TILE_BUFFER_OFFSETS.elevation] = resolveTileElevation(
         tile.baseTerrain,
         feature,
         tile.elevation,
+        relief,
       );
-      buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(feature);
+      buffer[idx + TILE_BUFFER_OFFSETS.featureType] = encodeFeatureType(encodedFeature);
       // Visibility/elevation may be injected by the portal layer before IPC serialization.
       // Numeric visibility bands map to the logic states:
       //   0 = unexplored, 1 = fog_of_war, 2 = visible.

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { getEdgesFromVertex, getHexVertices, getOwnedEdgeVertices } from "@civ/math";
-import { createHexEdges, isWaterTerrain, type BaseTerrainType, type Tile } from "@civ/types";
+import {
+  createHexEdges,
+  isHillRelief,
+  isWaterTerrain,
+  resolveTileRelief,
+  type BaseTerrainType,
+  type Tile,
+} from "@civ/types";
 import { generateWorldSnapshot } from "../src/worldgen";
 
 const OWNED_EDGE_OFFSETS = {
@@ -14,7 +21,7 @@ function buildRiverSignature(snapshot: ReturnType<typeof generateWorldSnapshot>)
     .sort((a, b) => a.hex_id.localeCompare(b.hex_id))
     .map((tile) => {
       const edges = tile.edges ?? createHexEdges();
-      return `${tile.hex_id}:${tile.baseTerrain}:${tile.feature}:${edges.NE}:${edges.E}:${edges.SE}`;
+      return `${tile.hex_id}:${tile.baseTerrain}:${resolveTileRelief(tile)}:${tile.feature}:${edges.NE}:${edges.E}:${edges.SE}`;
     })
     .join("|");
 }
@@ -300,7 +307,7 @@ describe("vertex-based river generation", () => {
     ];
 
     const uplandCounts = snapshots.map((snapshot) => (
-      countTiles(snapshot, (tile) => tile.feature === "mountains" || tile.feature === "hills")
+      countTiles(snapshot, (tile) => isHillRelief(tile) || resolveTileRelief(tile) === "mountains")
     ));
 
     expect(uplandCounts.every((count) => count > 0)).toBe(true);

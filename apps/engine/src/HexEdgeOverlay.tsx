@@ -10,7 +10,7 @@ import {
   type VisibleHexSide,
 } from '@civ/math';
 import type { EngineTileSnapshot } from '@civ/protocol';
-import { createHexEdges, type OwnedHexEdge } from '@civ/types';
+import { createHexEdges, resolveTileRelief, type OwnedHexEdge } from '@civ/types';
 import type { EngineEdgeOverlayConfig } from './environments/shared/types';
 import { HexConstants } from './constants';
 import {
@@ -54,11 +54,9 @@ const STRIP_POLYGON_OFFSET_UNITS = -1;
 
 function resolveEdgeSurfaceLift(tile: EngineTileSnapshot): number {
   const elevation = tile.elevation ?? 0.3;
-  const isMountainRelief =
-    tile.feature === 'mountains' ||
-    tile.feature === 'volcano' ||
-    elevation >= 0.75;
-  const isHillRelief = elevation >= 0.45;
+  const relief = resolveTileRelief(tile);
+  const isMountainRelief = relief === 'mountains' || tile.feature === 'volcano' || elevation >= 0.75;
+  const isHillRelief = relief === 'hills' || elevation >= 0.45;
 
   if (isMountainRelief) {
     return elevation * 1.18 * 0.22;

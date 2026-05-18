@@ -12,6 +12,7 @@ import {
   isPlateDrivenMapType,
 } from "./landmass";
 import { deriveWorldgenSubstreamSeed } from "./random";
+import { getWorldgenZoneSubstream, WORLDGEN_SUBSTREAM } from "./substreams";
 
 function smoothstep(min: number, max: number, value: number): number {
   if (min === max) return value < min ? 0 : 1;
@@ -205,11 +206,11 @@ function resolveZoneSeed(
   index: number,
 ): number {
   if (source === "zones") {
-    return deriveWorldgenSubstreamSeed(baseSeed, `landmass:zone${index}`);
+    return deriveWorldgenSubstreamSeed(baseSeed, getWorldgenZoneSubstream(index));
   }
 
   if (kind === "legacy-blend" && index === 1) {
-    return deriveWorldgenSubstreamSeed(baseSeed, "landmass:secondary");
+    return deriveWorldgenSubstreamSeed(baseSeed, WORLDGEN_SUBSTREAM.LANDMASS_SECONDARY);
   }
 
   return baseSeed;
@@ -223,14 +224,14 @@ function resolveZoneMacroNoiseSeed(
   index: number,
 ): number {
   if (source === "zones") {
-    return deriveWorldgenSubstreamSeed(zoneSeed, "landmass:macro");
+    return deriveWorldgenSubstreamSeed(zoneSeed, WORLDGEN_SUBSTREAM.LANDMASS_MACRO);
   }
 
   if (kind === "legacy-blend" && index === 1) {
-    return deriveWorldgenSubstreamSeed(baseSeed, "landmass:macro:secondary");
+    return deriveWorldgenSubstreamSeed(baseSeed, WORLDGEN_SUBSTREAM.LANDMASS_MACRO_SECONDARY);
   }
 
-  return deriveWorldgenSubstreamSeed(baseSeed, "landmass:macro");
+  return deriveWorldgenSubstreamSeed(baseSeed, WORLDGEN_SUBSTREAM.LANDMASS_MACRO);
 }
 
 function resolveZoneEffectiveArea(

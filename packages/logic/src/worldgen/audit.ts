@@ -1,6 +1,6 @@
 import type { HexCoordinate, HexId, Tile } from "@civ/types";
 import { hexNeighbours, parseHexKey, type HexWrapOptions } from "../utils/hexMath";
-import { selectSpawnAssignments } from "./analysis";
+import { selectSpawnAssignments } from "./spawn";
 import type { GeneratedWorldSnapshot } from "./types";
 
 export interface WorldgenAuditMetrics {
@@ -86,7 +86,7 @@ export function buildWorldgenAuditMetrics(
   try {
     selectSpawnAssignments(
       snapshot.map,
-      snapshot.debug,
+      snapshot.spawnScores,
       snapshot.width,
       snapshot.height,
       snapshot.worldgen.isWrapped,

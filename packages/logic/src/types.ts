@@ -25,6 +25,7 @@ export type {
   BaseTerrainType,
   MapGenerationType,
   WorldgenSettings,
+  ReliefType,
   TerrainFeature,
   ResourceType,
   ResourceCategory,
@@ -47,8 +48,12 @@ export {
   LAND_TERRAIN_TYPES,
   WATER_TERRAIN_TYPES,
   getResourceCategory,
+  isHillRelief,
   isLandTerrain,
+  isMountainRelief,
   isStrategicResource,
+  resolveReliefFromFeature,
+  resolveTileRelief,
   isWaterTerrain,
 } from "@civ/types";
 

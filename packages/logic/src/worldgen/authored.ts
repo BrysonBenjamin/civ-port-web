@@ -7,8 +7,15 @@ import {
   clampUnit,
   resolveTileElevation,
 } from "@civ/math";
-import { hasRiverEdge, isWaterTerrain } from "@civ/types";
+import {
+  hasRiverEdge,
+  isHillRelief,
+  isMountainRelief,
+  isWaterTerrain,
+  resolveTileRelief,
+} from "@civ/types";
 import { buildWorldgenAnalysis } from "./analysis";
+import { buildWorldgenSpawnAnalysis } from "./spawn";
 import {
   DEFAULT_WORLDGEN_SETTINGS,
   resolveWorldgenSettings,
@@ -66,7 +73,11 @@ function deriveAuthoredWorldgenSample(
   height: number,
   worldgen: Required<WorldgenSettings>,
 ): WorldgenTileSample {
-  const elevation = resolveTileElevation(tile.baseTerrain, tile.feature, tile.elevation);
+  const relief = resolveTileRelief(tile);
+  const feature = tile.feature === "hills" || tile.feature === "mountains"
+    ? "none"
+    : tile.feature;
+  const elevation = resolveTileElevation(tile.baseTerrain, feature, tile.elevation, relief);
   const latitude = shapeLatitudeForClimate(
     Math.abs(((tile.coord.r / Math.max(height - 1, 1)) - 0.5) * 2),
     worldgen.equatorThickness,
@@ -97,39 +108,40 @@ function deriveAuthoredWorldgenSample(
     coord: tile.coord,
     heightValue: elevation,
     mountainSignal: clampUnit(
-      (tile.feature === "volcano" ? 0.98 : 0)
-      + (tile.feature === "mountains" ? 0.92 : 0)
-      + (tile.feature === "hills" ? 0.7 : 0)
+      (feature === "volcano" ? 0.98 : 0)
+      + (isMountainRelief(tile) ? 0.92 : 0)
+      + (isHillRelief(tile) ? 0.7 : 0)
       + (elevation * 0.5),
     ),
     tectonicPressure: clampUnit(
       tectonicPressure
-      + (tile.feature === "volcano" ? 0.5 : 0)
-      + (tile.feature === "mountains" ? 0.24 : 0)
-      + (tile.feature === "hills" ? 0.12 : 0),
+      + (feature === "volcano" ? 0.5 : 0)
+      + (isMountainRelief(tile) ? 0.24 : 0)
+      + (isHillRelief(tile) ? 0.12 : 0),
     ),
     volcanicSignal: clampUnit(
-      (tile.feature === "volcano" ? 0.99 : 0)
-      + (tile.feature === "geothermal_fissure" ? 0.82 : 0)
-      + (tile.feature === "volcanic_soil" ? 0.58 : 0)
-      + (tile.feature === "hills" ? 0.24 : 0),
+      (feature === "volcano" ? 0.99 : 0)
+      + (feature === "geothermal_fissure" ? 0.82 : 0)
+      + (feature === "volcanic_soil" ? 0.58 : 0)
+      + (isHillRelief(tile) ? 0.24 : 0),
     ),
     temperature: clampUnit(
       baseTemperature
       - (latitude * 0.24)
       + temperatureBias
-      - (tile.feature === "mountains" ? 0.12 : 0)
-      - (tile.feature === "volcano" ? 0.08 : 0),
+      - (isMountainRelief(tile) ? 0.12 : 0)
+      - (feature === "volcano" ? 0.08 : 0),
     ),
     moisture: clampUnit(
       baseMoisture
       + riverBonus
       + moistureBias
-      + (tile.feature === "woods" ? 0.06 : 0)
+      + (feature === "woods" ? 0.06 : 0)
       - (isWaterTerrain(tile.baseTerrain) ? 0 : Math.max(0, (elevation - 0.55) * 0.12)),
     ),
     baseTerrain: tile.baseTerrain,
-    provisionalFeature: tile.feature,
+    provisionalRelief: relief,
+    provisionalFeature: feature,
   };
 }
 
@@ -197,12 +209,14 @@ export function generateAuthoredWorldSnapshot(
     ...(stages ? { stages } : {}),
   };
   const analysis = buildWorldgenAnalysis(synthesis);
+  const spawnAnalysis = buildWorldgenSpawnAnalysis(synthesis);
 
   return {
     ...synthesis,
     debug: analysis.debug,
     summary: analysis.summary,
-    spawnRecommendations: analysis.spawnRecommendations,
+    spawnScores: spawnAnalysis.spawnScores,
+    spawnRecommendations: spawnAnalysis.spawnRecommendations,
   };
 }
 

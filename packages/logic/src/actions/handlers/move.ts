@@ -11,7 +11,7 @@
  */
 
 import type { GameAction, MoveUnitCommand, HexId, UnitSlots } from "../../types";
-import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
+import { getActivePlayer, isHillRelief, isMountainRelief, isWaterTerrain, slotKey } from "../../types";
 import { HexMath } from "../../utils";
 
 export const MoveAction: GameAction<MoveUnitCommand> = {
@@ -38,7 +38,7 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
     if (!destTile)
       return { valid: false, reason: `Destination ${params.target_hex} is off-map.` };
 
-    if (destTile.feature === "mountains")
+    if (isMountainRelief(destTile))
       return { valid: false, reason: `Mountains are impassable.` };
 
     if (isWaterTerrain(destTile.baseTerrain) && !unit.tags.includes("double_movement_on_water"))
@@ -86,7 +86,7 @@ export const MoveAction: GameAction<MoveUnitCommand> = {
     ) {
       moveCost = 2;
     }
-    if (destTile.feature === "hills") moveCost = 1.5;
+    if (isHillRelief(destTile)) moveCost = 1.5;
     if (destTile.feature === "marsh") moveCost = 2;
 
     // 1. Update unit entity

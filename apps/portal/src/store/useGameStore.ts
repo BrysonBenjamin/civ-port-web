@@ -5,6 +5,7 @@ import type {
   Tile,
   TerrainFeature,
   GameState,
+  ReliefType,
   ValidationResult,
   WorldgenSettings,
 } from "@civ/logic";
@@ -14,6 +15,7 @@ import {
   DEFAULT_WORLDGEN_SETTINGS,
   getAction,
   produceNextState,
+  resolveTileRelief,
 } from "@civ/logic";
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
@@ -38,8 +40,18 @@ export const FEATURE_TINT: Record<TerrainFeature, string | null> = {
   volcanic_soil: "#8b4d2f",
 };
 
+export const RELIEF_TINT: Partial<Record<ReliefType, string>> = {
+  hills: "#a89060",
+  mountains: "#6b6b6b",
+};
+
 /** Resolve a tile's display colour: feature tint if present, else base terrain. */
 export function tileColor(tile: Tile): string {
+  if (tile.feature !== "volcano") {
+    const reliefTint = RELIEF_TINT[resolveTileRelief(tile)];
+    if (reliefTint) return reliefTint;
+  }
+
   const tint = FEATURE_TINT[tile.feature];
   return tint ?? BASE_TERRAIN_COLORS[tile.baseTerrain];
 }

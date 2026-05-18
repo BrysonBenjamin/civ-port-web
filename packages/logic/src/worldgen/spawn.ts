@@ -1,5 +1,7 @@
 import {
   createHexEdges,
+  isHillRelief,
+  isMountainRelief,
   isWaterTerrain,
   type BaseTerrainType,
   type HexCoordinate,
@@ -8,14 +10,22 @@ import {
 } from "@civ/types";
 import { clampUnit } from "@civ/math";
 import { hexDistance } from "../utils/hexMath";
-import type { WorldgenDebugTile } from "./types";
 import type { SpawnCandidate, SpawnAssignment } from "./internalTypes";
 import {
-  getWrapOptions,
   countEdgeType,
-  isSpawnableTile,
   getNeighborTiles,
+  getWrapOptions,
+  isSpawnableTile,
 } from "./mapHelpers";
+import type {
+  WorldgenSpawnAnalysisResult,
+  WorldgenSpawnRecommendation,
+  WorldgenSpawnScoreMap,
+  WorldgenSynthesisResult,
+  WorldgenTileSample,
+} from "./types";
+
+type SpawnClimateSample = Pick<WorldgenTileSample, "temperature" | "moisture">;
 
 export const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
   plains: 1,
@@ -30,7 +40,7 @@ export const BASE_TERRAIN_SPAWN_SCORE: Record<BaseTerrainType, number> = {
 
 function scoreSpawnTile(
   tile: Tile,
-  sample: Pick<WorldgenDebugTile, "temperature" | "moisture">,
+  sample: SpawnClimateSample,
   map: Record<HexId, Tile>,
   width: number,
   height: number,
@@ -43,9 +53,7 @@ function scoreSpawnTile(
   const neighbors = getNeighborTiles(map, tile.coord, width, height, isWrapped);
   const visibleLandNeighbors = neighbors.filter((neighbor) => !isWaterTerrain(neighbor.baseTerrain));
   const nearbyResources = neighbors.filter((neighbor) => neighbor.resource !== null).length;
-  const nearbyImpassable = neighbors.filter((neighbor) => (
-    neighbor.feature === "mountains" || neighbor.feature === "volcano"
-  )).length;
+  const nearbyImpassable = neighbors.filter((neighbor) => isMountainRelief(neighbor)).length;
   const nearbyWater = neighbors.length - visibleLandNeighbors.length;
   const riverBonus = countEdgeType(createHexEdges(tile.edges), "river") * 0.35;
   const fertilityBand = clampUnit(1 - (Math.abs(sample.temperature - 0.54) * 1.7));
@@ -64,33 +72,9 @@ function scoreSpawnTile(
   if (tile.feature === "floodplains") score += 0.24;
   if (tile.feature === "woods" || tile.feature === "rainforest") score += 0.12;
   if (tile.feature === "marsh") score -= 0.08;
-  if (tile.feature === "hills") score += 0.08;
+  if (isHillRelief(tile)) score += 0.08;
 
   return score;
-}
-
-function buildSpawnCandidates(
-  map: Record<HexId, Tile>,
-  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
-  width: number,
-  height: number,
-  isWrapped: boolean,
-): SpawnCandidate[] {
-  return Object.values(map)
-    .map((tile) => {
-      const sample = debug[tile.hex_id];
-      const score = sample
-        ? scoreSpawnTile(tile, sample, map, width, height, isWrapped)
-        : Number.NEGATIVE_INFINITY;
-
-      return {
-        hexId: tile.hex_id,
-        coord: tile.coord,
-        score,
-      };
-    })
-    .filter((candidate) => Number.isFinite(candidate.score))
-    .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
 }
 
 function buildFallbackSpawnCandidates(
@@ -109,17 +93,88 @@ function buildFallbackSpawnCandidates(
     .sort((a, b) => a.hexId.localeCompare(b.hexId));
 }
 
+function buildRankedSpawnCandidates(
+  map: Record<HexId, Tile>,
+  spawnScores: WorldgenSpawnScoreMap,
+): SpawnCandidate[] {
+  const scoredCandidates = Object.values(map)
+    .map((tile) => {
+      const score = spawnScores[tile.hex_id];
+      if (typeof score !== "number" || !Number.isFinite(score)) {
+        return null;
+      }
+
+      return {
+        hexId: tile.hex_id,
+        coord: tile.coord,
+        score,
+      } satisfies SpawnCandidate;
+    })
+    .filter((candidate): candidate is SpawnCandidate => candidate !== null)
+    .sort((a, b) => b.score - a.score || a.hexId.localeCompare(b.hexId));
+
+  return scoredCandidates.length > 0
+    ? scoredCandidates
+    : buildFallbackSpawnCandidates(map);
+}
+
+export function buildWorldgenSpawnScores(
+  map: Record<HexId, Tile>,
+  sampledTiles: Record<HexId, SpawnClimateSample>,
+  width: number,
+  height: number,
+  isWrapped: boolean,
+): WorldgenSpawnScoreMap {
+  const spawnScores: Record<HexId, number> = {};
+
+  for (const tile of Object.values(map)) {
+    const sample = sampledTiles[tile.hex_id];
+    if (!sample) {
+      continue;
+    }
+
+    const score = scoreSpawnTile(tile, sample, map, width, height, isWrapped);
+    if (Number.isFinite(score)) {
+      spawnScores[tile.hex_id] = score;
+    }
+  }
+
+  return spawnScores;
+}
+
+export function buildWorldgenSpawnRecommendations(
+  map: Record<HexId, Tile>,
+  spawnScores: WorldgenSpawnScoreMap,
+  limit = 6,
+): readonly WorldgenSpawnRecommendation[] {
+  return buildRankedSpawnCandidates(map, spawnScores).slice(0, limit);
+}
+
+export function buildWorldgenSpawnAnalysis(
+  synthesis: Pick<WorldgenSynthesisResult, "map" | "sampledTiles" | "width" | "height" | "worldgen">,
+): WorldgenSpawnAnalysisResult {
+  const spawnScores = buildWorldgenSpawnScores(
+    synthesis.map,
+    synthesis.sampledTiles,
+    synthesis.width,
+    synthesis.height,
+    synthesis.worldgen.isWrapped,
+  );
+
+  return {
+    spawnScores,
+    spawnRecommendations: buildWorldgenSpawnRecommendations(synthesis.map, spawnScores),
+  };
+}
+
 export function selectSpawnAssignments(
   map: Record<HexId, Tile>,
-  debug: Record<HexId, Pick<WorldgenDebugTile, "temperature" | "moisture">>,
+  spawnScores: WorldgenSpawnScoreMap,
   width: number,
   height: number,
   isWrapped: boolean,
 ): readonly [SpawnAssignment, SpawnAssignment] {
-  const scoredCandidates = buildSpawnCandidates(map, debug, width, height, isWrapped);
-  const candidates = scoredCandidates.length > 0
-    ? scoredCandidates
-    : buildFallbackSpawnCandidates(map);
+  const candidates = buildRankedSpawnCandidates(map, spawnScores);
 
   if (candidates.length === 0) {
     throw new Error("Cannot assign spawn positions because the world map is empty.");

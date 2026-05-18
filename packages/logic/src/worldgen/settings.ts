@@ -11,6 +11,7 @@ export const DEFAULT_WORLDGEN_SETTINGS: Required<WorldgenSettings> = {
   landmassBlendStrength: 0,
   equatorThickness: 1,
   rainforestDensity: 1,
+  tropicalRainforestBias: 1,
   tectonicPlateDensity: 1,
   mountainUpliftFalloff: 1,
   inlandLakeDensity: 1,
@@ -62,6 +63,11 @@ export function resolveWorldgenSettings(
       settings.rainforestDensity ?? DEFAULT_WORLDGEN_SETTINGS.rainforestDensity,
       0.35,
       1.85,
+    ),
+    tropicalRainforestBias: clampSetting(
+      settings.tropicalRainforestBias ?? DEFAULT_WORLDGEN_SETTINGS.tropicalRainforestBias,
+      0,
+      2,
     ),
     tectonicPlateDensity: clampSetting(
       settings.tectonicPlateDensity ?? DEFAULT_WORLDGEN_SETTINGS.tectonicPlateDensity,

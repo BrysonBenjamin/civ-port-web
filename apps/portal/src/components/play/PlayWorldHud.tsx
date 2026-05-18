@@ -44,6 +44,8 @@ export function PlayWorldHud({
           <div>rivers {summary.riverEdges} · lakes {summary.lakeTiles} · cliffs {summary.cliffEdges}</div>
           <div>center land {formatRatio(summary.centerLandRatio)} · edge water {formatRatio(summary.edgeWaterRatio)}</div>
           <div>avg temp {formatFloat(summary.averageTemperature)} · moisture {formatFloat(summary.averageMoisture)}</div>
+          <div>tropics {summary.tropicalLandTiles} · rainforest {summary.tropicalRainforestTiles}</div>
+          <div>hill woods {summary.hillWoodsTiles} · hill rainforest {summary.hillRainforestTiles}</div>
           <div>sources {summary.riverSources} · avg len {formatFloat(summary.averageRiverLength)}</div>
           <div>curvature {curvedHorizon ? `on · ${curvatureFactor.toFixed(4)}` : "off"}</div>
         </div>
