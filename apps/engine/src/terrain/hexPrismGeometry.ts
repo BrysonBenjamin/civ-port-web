@@ -10,6 +10,8 @@ export interface HexPrismGeometryOptions {
   readonly capSlices: number;
 }
 
+export type HexPrismGeometryProfile = 'default' | 'production' | 'gameDemo' | 'lowPoly';
+
 // Builds a flat-top hex prism with a subdivided top cap so vertex displacement
 // can resolve sub-tile silhouettes (e.g. multi-peak hills). Interior cap rings
 // are scaled copies of the exact hex outline, so every ring stays hex-shaped
@@ -146,16 +148,44 @@ export function buildHexPrismGeometry(options: HexPrismGeometryOptions): THREE.B
 // even when peak centres fall between vertex rings (~289 cap verts).
 export const HEX_PRISM_CAP_RINGS = 8;
 export const HEX_PRISM_CAP_SLICES = 36;
+export const PRODUCTION_HEX_PRISM_CAP_RINGS = 2;
+export const PRODUCTION_HEX_PRISM_CAP_SLICES = 12;
+export const GAME_DEMO_HEX_PRISM_CAP_RINGS = 3;
+export const GAME_DEMO_HEX_PRISM_CAP_SLICES = 18;
+export const LOW_POLY_HEX_PRISM_CAP_RINGS = 1;
+export const LOW_POLY_HEX_PRISM_CAP_SLICES = 6;
 
-let cachedTileGeometry: THREE.BufferGeometry | null = null;
-export function getTileHexPrismGeometry(): THREE.BufferGeometry {
-  if (!cachedTileGeometry) {
-    cachedTileGeometry = buildHexPrismGeometry({
-      radius: HexConstants.SIZE,
-      height: 0.5,
-      capRings: HEX_PRISM_CAP_RINGS,
-      capSlices: HEX_PRISM_CAP_SLICES,
-    });
+const cachedTileGeometry = new Map<HexPrismGeometryProfile, THREE.BufferGeometry>();
+
+export function getTileHexPrismGeometry(
+  profile: HexPrismGeometryProfile = 'default',
+): THREE.BufferGeometry {
+  const cached = cachedTileGeometry.get(profile);
+  if (cached) {
+    return cached;
   }
-  return cachedTileGeometry;
+
+  const capRings = profile === 'production'
+    ? PRODUCTION_HEX_PRISM_CAP_RINGS
+    : profile === 'gameDemo'
+      ? GAME_DEMO_HEX_PRISM_CAP_RINGS
+      : profile === 'lowPoly'
+        ? LOW_POLY_HEX_PRISM_CAP_RINGS
+        : HEX_PRISM_CAP_RINGS;
+  const capSlices = profile === 'production'
+    ? PRODUCTION_HEX_PRISM_CAP_SLICES
+    : profile === 'gameDemo'
+      ? GAME_DEMO_HEX_PRISM_CAP_SLICES
+      : profile === 'lowPoly'
+        ? LOW_POLY_HEX_PRISM_CAP_SLICES
+        : HEX_PRISM_CAP_SLICES;
+
+  const geometry = buildHexPrismGeometry({
+    radius: HexConstants.SIZE,
+    height: 0.5,
+    capRings,
+    capSlices,
+  });
+  cachedTileGeometry.set(profile, geometry);
+  return geometry;
 }

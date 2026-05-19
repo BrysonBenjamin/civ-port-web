@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
+    "bench:play": "vitest run --config vitest.config.ts src/lib/playWorldPerf.test.ts",
     "test:e2e": "playwright test -c playwright.config.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:deploy": "opennextjs-cloudflare build && wrangler deploy",

@@ -1,4 +1,5 @@
 import type { BaseTerrainType, ReliefType, TerrainFeature } from "@civ/types";
+import { canPlaceRainforestFeature, canPlaceWoodsFeature } from "../utils/terrainFeatureLegality";
 
 export const OCEAN_HEIGHT_THRESHOLD = 0.36;
 export const COAST_HEIGHT_THRESHOLD = 0.43;
@@ -64,7 +65,15 @@ export function resolveBaseTerrain(heightValue: number, temperature: number, moi
   if (temperature < 0.12) return "snow";
   if (temperature < 0.28) return "tundra";
   if (temperature > 0.58 && moisture < 0.22) return "desert";
-  if (moisture > 0.5) return "grassland";
+  // Keep the hot, saturated tropical lane on a plains foundation so
+  // rainforest can express as a terrain+feature combination instead of
+  // collapsing into grassland-only visuals.
+  if (moisture > 0.5) {
+    if (resolveTropicalBiomeBias(temperature) > 0.35 && moisture > 0.68) {
+      return "plains";
+    }
+    return "grassland";
+  }
   return "plains";
 }
 
@@ -120,7 +129,7 @@ export function resolveProvisionalFeature(
     rainforestDensity,
     tropicalRainforestBias,
   );
-  if (climateSignals.rainforestEligible) {
+  if (climateSignals.rainforestEligible && canPlaceRainforestFeature(baseTerrain, relief)) {
     return "rainforest";
   }
 
@@ -128,11 +137,7 @@ export function resolveProvisionalFeature(
     return "marsh";
   }
 
-  if (
-    baseTerrain !== "desert"
-    && baseTerrain !== "snow"
-    && climateSignals.woodsEligible
-  ) {
+  if (climateSignals.woodsEligible && canPlaceWoodsFeature(baseTerrain, relief)) {
     return "woods";
   }
 

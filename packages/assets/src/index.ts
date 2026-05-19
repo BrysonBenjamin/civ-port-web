@@ -24,3 +24,4 @@ export const AssetManifest = {
 };
 
 export * from "./terrainPalette";
+export * from "./visualPacks";

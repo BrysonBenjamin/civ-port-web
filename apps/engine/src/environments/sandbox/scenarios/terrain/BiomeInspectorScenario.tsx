@@ -12,10 +12,11 @@ import {
   TERRAIN_TYPE_IDS,
   TILE_BUFFER_OFFSETS,
   TILE_VISIBILITY_FOG_OF_WAR,
+  TILE_VISIBILITY_UNEXPLORED,
   TILE_VISIBILITY_VISIBLE,
   type VisibleHexSide,
 } from '@civ/math';
-import { createHexEdges, resolveTileRelief, type OwnedHexEdge } from '@civ/types';
+import { createHexEdges, isWaterTerrain, resolveTileRelief, type BaseTerrainType, type OwnedHexEdge } from '@civ/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 import { createTileSnapshot } from '../helpers';
 
@@ -31,27 +32,6 @@ const RELIEF_ELEVATION = {
   mountains: 0.88,
 } as const;
 
-const HILL_PRESET_OPTIONS = {
-  Manual: 'manual',
-  'Plains Flat': 'plains-flat',
-  'Grassland Flat': 'grassland-flat',
-  'Plains Hill': 'plains-hill',
-  'Grassland Hill': 'grassland-hill',
-  'Desert Hill': 'desert-hill',
-  'Tundra Hill': 'tundra-hill',
-  'Snow Hill': 'snow-hill',
-  'Plains Woods Hill': 'plains-woods-hill',
-  'Grassland Woods Hill': 'grassland-woods-hill',
-  'Tundra Woods Hill': 'tundra-woods-hill',
-  'Plains Rainforest Hill': 'plains-rainforest-hill',
-  'Grassland Rainforest Hill': 'grassland-rainforest-hill',
-  'Tundra Rainforest Hill': 'tundra-rainforest-hill',
-  'Plains Mountain': 'plains-mountain',
-  'Grassland Mountain': 'grassland-mountain',
-} as const;
-
-type HillPresetId = (typeof HILL_PRESET_OPTIONS)[keyof typeof HILL_PRESET_OPTIONS];
-
 const TERRAIN_OPTIONS = {
   'Plains (1)': TERRAIN_TYPE_IDS.plains,
   'Grassland (2)': TERRAIN_TYPE_IDS.grassland,
@@ -60,6 +40,7 @@ const TERRAIN_OPTIONS = {
   'Ocean (5)': TERRAIN_TYPE_IDS.ocean,
   'Snow (6)': TERRAIN_TYPE_IDS.snow,
   'Coast (7)': TERRAIN_TYPE_IDS.coast,
+  'Lake (8)': TERRAIN_TYPE_IDS.lake,
 } as const;
 
 const FEATURE_OPTIONS = {
@@ -86,6 +67,207 @@ const EDGE_LINE_TYPE_OPTIONS = {
 
 type EdgeLineType = (typeof EDGE_LINE_TYPE_OPTIONS)[keyof typeof EDGE_LINE_TYPE_OPTIONS];
 
+const VISIBILITY_OPTIONS = {
+  Visible: 'visible',
+  Fog: 'fog',
+  Unexplored: 'unexplored',
+} as const;
+
+type VisibilityOptionId = (typeof VISIBILITY_OPTIONS)[keyof typeof VISIBILITY_OPTIONS];
+
+const VISIBILITY_TO_BUFFER_VALUE: Record<VisibilityOptionId, number> = {
+  visible: TILE_VISIBILITY_VISIBLE,
+  fog: TILE_VISIBILITY_FOG_OF_WAR,
+  unexplored: TILE_VISIBILITY_UNEXPLORED,
+};
+
+interface GraphicPackPresetConfig {
+  readonly relief: keyof typeof RELIEF_ELEVATION;
+  readonly terrainType: number;
+  readonly featureType: number;
+  readonly visibleLines?: Partial<Record<VisibleHexSide, EdgeLineType>>;
+  readonly visibility?: VisibilityOptionId;
+}
+
+function buildReviewPreset(
+  relief: keyof typeof RELIEF_ELEVATION,
+  terrainType: number,
+  featureType: number = FEATURE_TYPE_IDS.none,
+  visibleLines?: Partial<Record<VisibleHexSide, EdgeLineType>>,
+  visibility?: VisibilityOptionId,
+): GraphicPackPresetConfig {
+  return { relief, terrainType, featureType, visibleLines, visibility };
+}
+
+const NORTH_RIVER_REVIEW_EDGE = {
+  N: EDGE_LINE_TYPE_OPTIONS.River,
+} satisfies Partial<Record<VisibleHexSide, EdgeLineType>>;
+
+const MIXED_RIVER_REVIEW_EDGES = {
+  N: EDGE_LINE_TYPE_OPTIONS.River,
+  SE: EDGE_LINE_TYPE_OPTIONS.River,
+} satisfies Partial<Record<VisibleHexSide, EdgeLineType>>;
+
+const CLIFF_REVIEW_EDGES = {
+  NE: EDGE_LINE_TYPE_OPTIONS.Cliff,
+  S: EDGE_LINE_TYPE_OPTIONS.Cliff,
+} satisfies Partial<Record<VisibleHexSide, EdgeLineType>>;
+
+const MIXED_EDGE_REVIEW_LINES = {
+  N: EDGE_LINE_TYPE_OPTIONS.River,
+  NE: EDGE_LINE_TYPE_OPTIONS.Cliff,
+  S: EDGE_LINE_TYPE_OPTIONS.Cliff,
+} satisfies Partial<Record<VisibleHexSide, EdgeLineType>>;
+
+const GRAPHIC_PACK_PRESET_OPTIONS = {
+  Manual: 'manual',
+  'Terrain / Plains flat': 'terrain-plains-flat',
+  'Terrain / Plains hills': 'terrain-plains-hills',
+  'Terrain / Plains mountains': 'terrain-plains-mountains',
+  'Terrain / Grassland flat': 'terrain-grassland-flat',
+  'Terrain / Grassland hills': 'terrain-grassland-hills',
+  'Terrain / Grassland mountains': 'terrain-grassland-mountains',
+  'Terrain / Tundra flat': 'terrain-tundra-flat',
+  'Terrain / Tundra hills': 'terrain-tundra-hills',
+  'Terrain / Tundra mountains': 'terrain-tundra-mountains',
+  'Terrain / Desert flat': 'terrain-desert-flat',
+  'Terrain / Desert hills': 'terrain-desert-hills',
+  'Terrain / Desert mountains': 'terrain-desert-mountains',
+  'Terrain / Snow flat': 'terrain-snow-flat',
+  'Terrain / Snow hills': 'terrain-snow-hills',
+  'Terrain / Snow mountains': 'terrain-snow-mountains',
+  'Water / Coast flat': 'terrain-coast-flat',
+  'Water / Ocean flat': 'terrain-ocean-flat',
+  'Water / Lake flat': 'terrain-lake-flat',
+  'Woods / Plains flat': 'woods-plains-flat',
+  'Woods / Plains hills': 'woods-plains-hills',
+  'Woods / Grassland flat': 'woods-grassland-flat',
+  'Woods / Grassland hills': 'woods-grassland-hills',
+  'Woods / Tundra flat': 'woods-tundra-flat',
+  'Woods / Tundra hills': 'woods-tundra-hills',
+  'Rainforest / Plains flat': 'rainforest-plains-flat',
+  'Rainforest / Plains hills': 'rainforest-plains-hills',
+  'Organic / Grassland marsh': 'organic-grassland-marsh-flat',
+  'Organic / Desert floodplains': 'organic-desert-floodplains-river',
+  'Organic / Plains floodplains': 'organic-plains-floodplains-river',
+  'Organic / Grassland floodplains': 'organic-grassland-floodplains-river',
+  'Organic / Desert oasis': 'organic-desert-oasis-flat',
+  'Water Feature / Coast reef': 'water-coast-reef',
+  'Water Feature / Ocean ice': 'water-ocean-ice',
+  'Water Feature / Coast ice': 'water-coast-ice',
+  'Tectonic / Plains geothermal flat': 'tectonic-plains-geothermal-flat',
+  'Tectonic / Plains geothermal hills': 'tectonic-plains-geothermal-hills',
+  'Tectonic / Grassland geothermal flat': 'tectonic-grassland-geothermal-flat',
+  'Tectonic / Grassland geothermal hills': 'tectonic-grassland-geothermal-hills',
+  'Tectonic / Tundra geothermal flat': 'tectonic-tundra-geothermal-flat',
+  'Tectonic / Tundra geothermal hills': 'tectonic-tundra-geothermal-hills',
+  'Tectonic / Desert geothermal flat': 'tectonic-desert-geothermal-flat',
+  'Tectonic / Desert geothermal hills': 'tectonic-desert-geothermal-hills',
+  'Tectonic / Snow geothermal flat': 'tectonic-snow-geothermal-flat',
+  'Tectonic / Snow geothermal hills': 'tectonic-snow-geothermal-hills',
+  'Volcanic Soil / Plains flat': 'volcanic-soil-plains-flat',
+  'Volcanic Soil / Plains hills': 'volcanic-soil-plains-hills',
+  'Volcanic Soil / Grassland flat': 'volcanic-soil-grassland-flat',
+  'Volcanic Soil / Grassland hills': 'volcanic-soil-grassland-hills',
+  'Volcanic Soil / Tundra flat': 'volcanic-soil-tundra-flat',
+  'Volcanic Soil / Tundra hills': 'volcanic-soil-tundra-hills',
+  'Volcano / Plains mountain': 'volcano-plains-mountain',
+  'Volcano / Grassland mountain': 'volcano-grassland-mountain',
+  'Volcano / Tundra mountain': 'volcano-tundra-mountain',
+  'Volcano / Desert mountain': 'volcano-desert-mountain',
+  'Volcano / Snow mountain': 'volcano-snow-mountain',
+  'Edges / River plains flat': 'edge-river-plains-flat',
+  'Edges / River grassland flat': 'edge-river-grassland-flat',
+  'Edges / River tundra flat': 'edge-river-tundra-flat',
+  'Edges / River desert flat': 'edge-river-desert-flat',
+  'Edges / River plains hills': 'edge-river-plains-hills',
+  'Edges / Cliff coast': 'edge-cliff-coast',
+  'Edges / Cliff hills': 'edge-cliff-hills',
+  'Edges / Cliff mountains': 'edge-cliff-mountains',
+  'Edges / Mixed river cliffs': 'edge-mixed-river-cliffs',
+  'Edges / River floodplains': 'edge-river-floodplains',
+  'Edges / River woods': 'edge-river-woods',
+  'Edges / River rainforest': 'edge-river-rainforest',
+  'Visibility / Visible woods hill': 'visibility-visible-woods-hill',
+  'Visibility / Fogged woods hill': 'visibility-fog-woods-hill',
+  'Visibility / Unexplored woods hill': 'visibility-unexplored-woods-hill',
+} as const;
+
+type GraphicPackPresetId = (typeof GRAPHIC_PACK_PRESET_OPTIONS)[keyof typeof GRAPHIC_PACK_PRESET_OPTIONS];
+
+const GRAPHIC_PACK_PRESET_CONFIG = {
+  'terrain-plains-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains),
+  'terrain-plains-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains),
+  'terrain-plains-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.plains),
+  'terrain-grassland-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland),
+  'terrain-grassland-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland),
+  'terrain-grassland-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.grassland),
+  'terrain-tundra-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.tundra),
+  'terrain-tundra-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.tundra),
+  'terrain-tundra-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.tundra),
+  'terrain-desert-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert),
+  'terrain-desert-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.desert),
+  'terrain-desert-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.desert),
+  'terrain-snow-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.snow),
+  'terrain-snow-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.snow),
+  'terrain-snow-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.snow),
+  'terrain-coast-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.coast),
+  'terrain-ocean-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.ocean),
+  'terrain-lake-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.lake),
+  'woods-plains-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.woods),
+  'woods-plains-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.woods),
+  'woods-grassland-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods),
+  'woods-grassland-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods),
+  'woods-tundra-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.woods),
+  'woods-tundra-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.woods),
+  'rainforest-plains-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.rainforest),
+  'rainforest-plains-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.rainforest),
+  'organic-grassland-marsh-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.marsh),
+  'organic-desert-floodplains-river': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.floodplains, NORTH_RIVER_REVIEW_EDGE),
+  'organic-plains-floodplains-river': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.floodplains, NORTH_RIVER_REVIEW_EDGE),
+  'organic-grassland-floodplains-river': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.floodplains, NORTH_RIVER_REVIEW_EDGE),
+  'organic-desert-oasis-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.oasis),
+  'water-coast-reef': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.coast, FEATURE_TYPE_IDS.reef),
+  'water-ocean-ice': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.ocean, FEATURE_TYPE_IDS.ice),
+  'water-coast-ice': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.coast, FEATURE_TYPE_IDS.ice),
+  'tectonic-plains-geothermal-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-plains-geothermal-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-grassland-geothermal-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-grassland-geothermal-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-tundra-geothermal-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-tundra-geothermal-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-desert-geothermal-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-desert-geothermal-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-snow-geothermal-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.snow, FEATURE_TYPE_IDS.geothermal_fissure),
+  'tectonic-snow-geothermal-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.snow, FEATURE_TYPE_IDS.geothermal_fissure),
+  'volcanic-soil-plains-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcanic-soil-plains-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcanic-soil-grassland-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcanic-soil-grassland-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcanic-soil-tundra-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcanic-soil-tundra-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.volcanic_soil),
+  'volcano-plains-mountain': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.volcano),
+  'volcano-grassland-mountain': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.volcano),
+  'volcano-tundra-mountain': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.volcano),
+  'volcano-desert-mountain': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.volcano),
+  'volcano-snow-mountain': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.snow, FEATURE_TYPE_IDS.volcano),
+  'edge-river-plains-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.none, NORTH_RIVER_REVIEW_EDGE),
+  'edge-river-grassland-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.none, NORTH_RIVER_REVIEW_EDGE),
+  'edge-river-tundra-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.none, NORTH_RIVER_REVIEW_EDGE),
+  'edge-river-desert-flat': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.none, NORTH_RIVER_REVIEW_EDGE),
+  'edge-river-plains-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.none, NORTH_RIVER_REVIEW_EDGE),
+  'edge-cliff-coast': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.coast, FEATURE_TYPE_IDS.none, CLIFF_REVIEW_EDGES),
+  'edge-cliff-hills': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.none, CLIFF_REVIEW_EDGES),
+  'edge-cliff-mountains': buildReviewPreset(RELIEF_OPTIONS.Mountains, TERRAIN_TYPE_IDS.tundra, FEATURE_TYPE_IDS.none, CLIFF_REVIEW_EDGES),
+  'edge-mixed-river-cliffs': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.none, MIXED_EDGE_REVIEW_LINES),
+  'edge-river-floodplains': buildReviewPreset(RELIEF_OPTIONS.Flat, TERRAIN_TYPE_IDS.desert, FEATURE_TYPE_IDS.floodplains, MIXED_RIVER_REVIEW_EDGES),
+  'edge-river-woods': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods, NORTH_RIVER_REVIEW_EDGE),
+  'edge-river-rainforest': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.plains, FEATURE_TYPE_IDS.rainforest, NORTH_RIVER_REVIEW_EDGE),
+  'visibility-visible-woods-hill': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods, undefined, VISIBILITY_OPTIONS.Visible),
+  'visibility-fog-woods-hill': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods, undefined, VISIBILITY_OPTIONS.Fog),
+  'visibility-unexplored-woods-hill': buildReviewPreset(RELIEF_OPTIONS.Hills, TERRAIN_TYPE_IDS.grassland, FEATURE_TYPE_IDS.woods, undefined, VISIBILITY_OPTIONS.Unexplored),
+} satisfies Record<Exclude<GraphicPackPresetId, 'manual'>, GraphicPackPresetConfig>;
+
 const CENTER_HEX_COORD = { q: 1, r: 1 } as const;
 const INSPECTOR_HEX_COORDS = [
   CENTER_HEX_COORD,
@@ -97,100 +279,82 @@ const INSPECTOR_HEX_COORDS = [
   { q: 0, r: 1 },
 ] as const;
 
-const HILL_PRESET_CONFIG = {
-  'plains-flat': {
-    relief: RELIEF_OPTIONS.Flat,
-    terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'grassland-flat': {
-    relief: RELIEF_OPTIONS.Flat,
-    terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'plains-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'grassland-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'desert-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.desert,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'tundra-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.tundra,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'snow-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.snow,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'plains-woods-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.woods,
-  },
-  'grassland-woods-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.woods,
-  },
-  'tundra-woods-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.tundra,
-    featureType: FEATURE_TYPE_IDS.woods,
-  },
-  'plains-rainforest-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.rainforest,
-  },
-  'grassland-rainforest-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.rainforest,
-  },
-  'tundra-rainforest-hill': {
-    relief: RELIEF_OPTIONS.Hills,
-    terrainType: TERRAIN_TYPE_IDS.tundra,
-    featureType: FEATURE_TYPE_IDS.rainforest,
-  },
-  'plains-mountain': {
-    relief: RELIEF_OPTIONS.Mountains,
-    terrainType: TERRAIN_TYPE_IDS.plains,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-  'grassland-mountain': {
-    relief: RELIEF_OPTIONS.Mountains,
-    terrainType: TERRAIN_TYPE_IDS.grassland,
-    featureType: FEATURE_TYPE_IDS.none,
-  },
-} as const;
-
-function resolveNeighborTerrain(baseTerrain: keyof typeof TERRAIN_TYPE_IDS) {
-  return baseTerrain === 'ocean' || baseTerrain === 'coast'
+function resolveNeighborTerrain(baseTerrain: BaseTerrainType) {
+  return isWaterTerrain(baseTerrain)
     ? 'plains'
     : 'ocean';
 }
 
-function resolveNeighborElevation(baseTerrain: keyof typeof TERRAIN_TYPE_IDS) {
-  return baseTerrain === 'ocean' || baseTerrain === 'coast'
-    ? 0.28
+function resolveCenterElevation(baseTerrain: BaseTerrainType, relief: keyof typeof RELIEF_ELEVATION) {
+  return isWaterTerrain(baseTerrain)
+    ? 0.08
+    : RELIEF_ELEVATION[relief] ?? RELIEF_ELEVATION.flat;
+}
+
+function resolveNeighborElevation(baseTerrain: BaseTerrainType) {
+  return isWaterTerrain(baseTerrain)
+    ? 0.08
     : 0.02;
 }
 
-const INSPECTOR_CAMERA_PRESET = {
-  cameraPosition: [1.5, 8.5, 2.599] as [number, number, number],
-  cameraTarget: [1.5, 0.15, 2.598] as [number, number, number],
+const CAMERA_VIEW_OPTIONS = {
+  Overhead: 'overhead',
+  Oblique: 'oblique',
+  'Relief Side': 'relief-side',
+} as const;
+
+type CameraViewId = (typeof CAMERA_VIEW_OPTIONS)[keyof typeof CAMERA_VIEW_OPTIONS];
+
+const INSPECTOR_CAMERA_PRESETS: Record<CameraViewId, {
+  readonly cameraPosition: [number, number, number];
+  readonly cameraTarget: [number, number, number];
+}> = {
+  overhead: {
+    cameraPosition: [1.5, 8.5, 2.599],
+    cameraTarget: [1.5, 0.15, 2.598],
+  },
+  oblique: {
+    cameraPosition: [1.5, 4.9, 7.1],
+    cameraTarget: [1.5, 0.22, 2.35],
+  },
+  'relief-side': {
+    cameraPosition: [-2.4, 3.2, 4.9],
+    cameraTarget: [1.5, 0.45, 2.55],
+  },
 };
+
+function resolveInitialPreset(): GraphicPackPresetId {
+  if (typeof window === 'undefined') {
+    return GRAPHIC_PACK_PRESET_OPTIONS.Manual;
+  }
+
+  const rawPreset = new URLSearchParams(window.location.search).get('tilePreset');
+  return Object.values(GRAPHIC_PACK_PRESET_OPTIONS).includes(rawPreset as GraphicPackPresetId)
+    ? rawPreset as GraphicPackPresetId
+    : GRAPHIC_PACK_PRESET_OPTIONS.Manual;
+}
+
+function resolveInitialCameraView(): CameraViewId {
+  if (typeof window === 'undefined') {
+    return CAMERA_VIEW_OPTIONS.Overhead;
+  }
+
+  const rawView = new URLSearchParams(window.location.search).get('view');
+  return Object.values(CAMERA_VIEW_OPTIONS).includes(rawView as CameraViewId)
+    ? rawView as CameraViewId
+    : CAMERA_VIEW_OPTIONS.Overhead;
+}
+
+function resolveInitialVisibility(): VisibilityOptionId {
+  if (typeof window === 'undefined') {
+    return VISIBILITY_OPTIONS.Visible;
+  }
+
+  const rawVisibility = new URLSearchParams(window.location.search).get('tileVisibility');
+  return Object.values(VISIBILITY_OPTIONS).includes(rawVisibility as VisibilityOptionId)
+    ? rawVisibility as VisibilityOptionId
+    : VISIBILITY_OPTIONS.Visible;
+}
 
 const infoCardStyle = {
   position: 'absolute',
@@ -229,10 +393,20 @@ const errorCardStyle = {
 
 export function BiomeInspectorScenario() {
   const controls = useControls('Scenario Controls', {
-    hillPreset: {
-      value: HILL_PRESET_OPTIONS.Manual,
-      options: HILL_PRESET_OPTIONS,
-      label: 'review preset',
+    graphicPackPreset: {
+      value: resolveInitialPreset(),
+      options: GRAPHIC_PACK_PRESET_OPTIONS,
+      label: 'graphics checklist preset',
+    },
+    cameraView: {
+      value: resolveInitialCameraView(),
+      options: CAMERA_VIEW_OPTIONS,
+      label: 'camera view',
+    },
+    centerVisibility: {
+      value: resolveInitialVisibility(),
+      options: VISIBILITY_OPTIONS,
+      label: 'center visibility',
     },
     relief: {
       value: RELIEF_OPTIONS.Flat,
@@ -281,35 +455,65 @@ export function BiomeInspectorScenario() {
     },
   });
 
-  const hillPreset = controls.hillPreset as HillPresetId;
-  const presetConfig = hillPreset === HILL_PRESET_OPTIONS.Manual
+  const graphicPackPreset = controls.graphicPackPreset as GraphicPackPresetId;
+  const presetConfig = graphicPackPreset === GRAPHIC_PACK_PRESET_OPTIONS.Manual
     ? null
-    : HILL_PRESET_CONFIG[hillPreset];
+    : GRAPHIC_PACK_PRESET_CONFIG[graphicPackPreset];
   const relief = (presetConfig?.relief ?? controls.relief) as keyof typeof RELIEF_ELEVATION;
   const terrainType = (presetConfig?.terrainType ?? controls.terrainType) as number;
-  const elevation = RELIEF_ELEVATION[relief] ?? RELIEF_ELEVATION.flat;
-  const featureType = (presetConfig?.featureType ?? controls.featureType) as number;
-  const northLine = controls.northLine as EdgeLineType;
-  const northEastLine = controls.northEastLine as EdgeLineType;
-  const southEastLine = controls.southEastLine as EdgeLineType;
-  const southLine = controls.southLine as EdgeLineType;
-  const southWestLine = controls.southWestLine as EdgeLineType;
-  const northWestLine = controls.northWestLine as EdgeLineType;
   const baseTerrain = TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland';
+  const elevation = resolveCenterElevation(baseTerrain, relief);
+  const featureType = (presetConfig?.featureType ?? controls.featureType) as number;
+  const cameraView = controls.cameraView as CameraViewId;
+  const centerVisibility = (presetConfig?.visibility ?? controls.centerVisibility) as VisibilityOptionId;
+  const centerVisibilityValue = VISIBILITY_TO_BUFFER_VALUE[centerVisibility];
+  const manualVisibleLines = useMemo<Record<VisibleHexSide, EdgeLineType>>(
+    () => ({
+      N: controls.northLine as EdgeLineType,
+      NE: controls.northEastLine as EdgeLineType,
+      SE: controls.southEastLine as EdgeLineType,
+      S: controls.southLine as EdgeLineType,
+      SW: controls.southWestLine as EdgeLineType,
+      NW: controls.northWestLine as EdgeLineType,
+    }),
+    [
+      controls.northEastLine,
+      controls.northLine,
+      controls.northWestLine,
+      controls.southEastLine,
+      controls.southLine,
+      controls.southWestLine,
+    ],
+  );
   const neighborTerrain = resolveNeighborTerrain(baseTerrain);
   const neighborElevation = resolveNeighborElevation(neighborTerrain);
   const feature = FEATURE_ID_TO_TYPE[featureType] ?? 'none';
   const selectedVisibleLines = useMemo<Record<VisibleHexSide, EdgeLineType>>(
-    () => ({
-      N: northLine,
-      NE: northEastLine,
-      SE: southEastLine,
-      S: southLine,
-      SW: southWestLine,
-      NW: northWestLine,
-    }),
-    [northEastLine, northLine, northWestLine, southEastLine, southLine, southWestLine],
+    () => {
+      if (!presetConfig?.visibleLines) {
+        return manualVisibleLines;
+      }
+
+      return {
+        N: EDGE_LINE_TYPE_OPTIONS.Flat,
+        NE: EDGE_LINE_TYPE_OPTIONS.Flat,
+        SE: EDGE_LINE_TYPE_OPTIONS.Flat,
+        S: EDGE_LINE_TYPE_OPTIONS.Flat,
+        SW: EDGE_LINE_TYPE_OPTIONS.Flat,
+        NW: EDGE_LINE_TYPE_OPTIONS.Flat,
+        ...presetConfig.visibleLines,
+      };
+    },
+    [manualVisibleLines, presetConfig],
   );
+  const {
+    N: northLine,
+    NE: northEastLine,
+    SE: southEastLine,
+    S: southLine,
+    SW: southWestLine,
+    NW: northWestLine,
+  } = selectedVisibleLines;
   const visibleBorderOwners = useMemo(
     () =>
       Object.fromEntries(
@@ -373,7 +577,7 @@ export function BiomeInspectorScenario() {
             baseTerrain: isCenter ? baseTerrain : neighborTerrain,
             relief: isCenter ? relief : undefined,
             feature: isCenter ? feature : 'none',
-            visibility: isCenter ? TILE_VISIBILITY_VISIBLE : TILE_VISIBILITY_FOG_OF_WAR,
+            visibility: isCenter ? centerVisibilityValue : TILE_VISIBILITY_FOG_OF_WAR,
             elevation: isCenter ? elevation : neighborElevation,
             edges: edgeAssignmentsByHex.get(hexKey(coord)),
           }),
@@ -393,11 +597,13 @@ export function BiomeInspectorScenario() {
     };
   }, [
     baseTerrain,
+    centerVisibilityValue,
     edgeAssignmentsByHex,
     elevation,
     feature,
     neighborElevation,
     neighborTerrain,
+    relief,
   ]);
 
   const lastValidSceneRef = useRef(candidateSceneData);
@@ -418,7 +624,7 @@ export function BiomeInspectorScenario() {
   const renderedEdgeMask = encodeEdgeMask(renderedEdges);
 
   useLoadSandboxScene(sceneData, { log: false });
-  useSandboxViewportPreset(INSPECTOR_CAMERA_PRESET);
+  useSandboxViewportPreset(INSPECTOR_CAMERA_PRESETS[cameraView]);
 
   return (
     <>
@@ -427,15 +633,17 @@ export function BiomeInspectorScenario() {
       ) : null}
       <div style={infoCardStyle}>
         <div style={{ marginBottom: 6, fontWeight: 700 }}>Biome Inspector</div>
-        <div>Quick Review Preset: {hillPreset}</div>
+        <div>Graphics Checklist Preset: {graphicPackPreset}</div>
+        <div>Camera View: {cameraView}</div>
         <div>Center Hex: (q: {CENTER_HEX_COORD.q}, r: {CENTER_HEX_COORD.r})</div>
         <div>
-          Buffer: [1.0, 1.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, 2.0, {renderedEdgeMask.toFixed(1)}, 0.0]
+          Buffer: [1.0, 1.0, {renderedTerrainId.toFixed(1)}, {(renderedTile.elevation ?? 0).toFixed(2)}, {renderedFeatureId.toFixed(1)}, {(renderedTile.visibility ?? TILE_VISIBILITY_VISIBLE).toFixed(1)}, {renderedEdgeMask.toFixed(1)}, 0.0]
         </div>
         <div>Selected Relief: {relief}</div>
         <div>Selected Terrain: {TERRAIN_ID_TO_TYPE[terrainType] ?? 'grassland'}</div>
         <div>Neighbor Terrain: {neighborTerrain}</div>
         <div>Selected Feature: {FEATURE_ID_TO_TYPE[featureType] ?? 'none'}</div>
+        <div>Center Visibility: {centerVisibility}</div>
         <div>Selected Visible Sides: N={northLine}, NE={northEastLine}, SE={southEastLine}</div>
         <div>Selected Visible Sides: S={southLine}, SW={southWestLine}, NW={northWestLine}</div>
         <div>Rendered Terrain: {renderedTile.baseTerrain}</div>
@@ -445,7 +653,7 @@ export function BiomeInspectorScenario() {
         <div>Visible Owner Map: N=&gt;SE, NE=&gt;E, SE=&gt;NE</div>
         <div>Visible Owner Map: S=&gt;NW.SE, SW=&gt;W.E, NW=&gt;SW.NE</div>
         <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
-          Review presets lock the center tile to legal flat, hill, wooded, rainforest, and mountain combinations so crest motif and clutter tuning can be compared quickly.
+          Checklist presets lock the center tile to legal terrain, relief, feature, edge, and visibility combinations so low-poly graphics-pack coverage can be assessed one case at a time.
         </div>
         <div style={{ marginTop: 6, color: 'rgba(242, 239, 227, 0.72)' }}>
           Visible-side controls resolve ownership through shared math, and the strip overlay is rendered directly from the center hex’s canonical border segments. Red dots are optional corner markers only.

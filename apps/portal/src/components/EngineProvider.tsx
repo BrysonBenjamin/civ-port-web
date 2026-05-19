@@ -1,14 +1,16 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { resolvePlayRenderProfile } from "@/lib/playRenderProfiles";
+import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 
 const DEFAULT_ENGINE_URL = "http://localhost:5173";
 const ENGINE_CONNECT_TIMEOUT_MS = 1600;
 
 type EngineConnectionState = "checking" | "connected" | "unreachable";
 
-function buildUrl(url: string, attempt: number): string {
-  return `${url}${url.includes("?") ? "&" : "?"}env=production&attempt=${attempt}`;
+function buildUrl(url: string, attempt: number, renderProfile: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}env=production&renderProfile=${encodeURIComponent(renderProfile)}&attempt=${attempt}`;
 }
 
 export function normalizeEngineUrl(url: string | undefined): string {
@@ -79,15 +81,36 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
   const [frameAttempt, setFrameAttempt] = useState(0);
+  const [locationSearch, setLocationSearch] = useState(
+    typeof window === "undefined" ? "" : window.location.search,
+  );
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
   const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
+  const renderProfile = resolvePlayRenderProfile(new URLSearchParams(locationSearch).get("renderProfile"));
+  const frameSrc = buildUrl(engineUrl, frameAttempt, renderProfile);
+  const frameIdentity = `${engineUrl}|${renderProfile}`;
   const connected = connectionState === "connected";
   const engineUnavailable = connectionState === "unreachable";
 
   useEffect(() => {
     setWebGpuSupported("gpu" in navigator);
   }, []);
+
+  useEffect(() => {
+    const syncLocationSearch = () => setLocationSearch(window.location.search);
+    syncLocationSearch();
+    window.addEventListener("popstate", syncLocationSearch);
+    window.addEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    return () => {
+      window.removeEventListener("popstate", syncLocationSearch);
+      window.removeEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    };
+  }, []);
+
+  useEffect(() => {
+    setConnectionState("checking");
+  }, [frameIdentity]);
 
   const sendToEngine = useCallback((msg: object) => {
     const m = msg as Record<string, unknown>;
@@ -184,7 +207,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
       ) : (
         <iframe
           ref={iframeRef}
-          src={buildUrl(engineUrl, frameAttempt)}
+          src={frameSrc}
           className={`fixed inset-0 z-0 h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
           title="Game Engine"
         />

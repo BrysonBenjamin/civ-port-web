@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three/webgpu';
 import {
   storage,
@@ -40,9 +40,16 @@ import {
   type SplatUniforms,
   type TerrainTextureSet,
 } from './renderer/materials/SplatMaterial';
-import type { TileGridDebugView } from './environments/shared/types';
-import { HILL_ELEVATION_MIN, MOUNTAIN_ELEVATION_MIN } from './terrain/tilePlacement';
+import type { EngineRenderProfile, TileGridDebugView } from './environments/shared/types';
+import { getEngineRenderProfileConfig } from './environments/shared/renderProfiles';
+import { LOW_POLY_FACETS_THEME } from './environments/shared/lowPolyTheme';
+import {
+  FAST_TERRAIN_RELIEF_PROFILES,
+  HILL_ELEVATION_MIN,
+  MOUNTAIN_ELEVATION_MIN,
+} from './terrain/reliefProfiles';
 import { getTileHexPrismGeometry } from './terrain/hexPrismGeometry';
+import { getReliefAtlasTexture } from './terrain/reliefAtlasTexture';
 
 interface TileGridProps {
   mapBuffer: Float32Array;
@@ -61,6 +68,8 @@ interface TileGridProps {
     focusZ: number;
   };
   overlayBuffer?: Float32Array;
+  receiveShadow?: boolean;
+  renderProfile?: EngineRenderProfile;
   // Called once after the splat material is built; use to wire edge uniforms to a debug UI.
   onSplatReady?: (uniforms: SplatUniforms) => void;
 }
@@ -77,22 +86,50 @@ export default function TileGrid({
   worldOffset = { x: 0, z: 0 },
   curvature,
   overlayBuffer,
+  receiveShadow = true,
+  renderProfile = 'default',
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const hillElevationThreshold = float(HILL_ELEVATION_MIN);
   const mountainElevationThreshold = float(MOUNTAIN_ELEVATION_MIN);
+  const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
+  const isGameDemoProfile = renderProfileConfig.materialStrategy === 'gameDemo';
+  const isBakedAtlasProfile = renderProfileConfig.materialStrategy === 'reliefBakedAtlas';
+  const isSplatLiteProfile = renderProfileConfig.materialStrategy === 'reliefSplatLite';
+  const isMeshStampsProfile = renderProfileConfig.materialStrategy === 'reliefMeshStamps';
+  const isImpostorRampProfile = renderProfileConfig.materialStrategy === 'reliefImpostorRamp';
+  const isLowPolyFacetsProfile = renderProfileConfig.materialStrategy === 'lowPolyFacets';
+  const isLowPolyTokensProfile = renderProfileConfig.materialStrategy === 'lowPolyTokens';
+  const isLowPolyProfile = isLowPolyFacetsProfile || isLowPolyTokensProfile;
+  const isFastTerrainProfile = renderProfileConfig.materialStrategy !== 'defaultRich';
+  const reliefAtlasTexture = useMemo(() => getReliefAtlasTexture(), []);
 
   const bufferAttr = useMemo(() => {
     return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
   }, [mapBuffer]);
 
-  const overlayAttr = useMemo(() => {
-    return new THREE.StorageInstancedBufferAttribute(
-      overlayBuffer ?? new Float32Array(count * 4),
-      4,
-    );
-  }, [overlayBuffer, count]);
+  const overlayArray = useMemo(() => {
+    const next = new Float32Array(count * 4);
+    if (overlayBuffer instanceof Float32Array && overlayBuffer.length === next.length) {
+      next.set(overlayBuffer);
+    }
+    return next;
+  }, [count]);
+  const overlayAttr = useMemo(
+    () => new THREE.StorageInstancedBufferAttribute(overlayArray, 4),
+    [overlayArray],
+  );
+
+  useLayoutEffect(() => {
+    if (overlayBuffer instanceof Float32Array && overlayBuffer.length === overlayArray.length) {
+      overlayArray.set(overlayBuffer);
+    } else {
+      overlayArray.fill(0);
+    }
+
+    overlayAttr.needsUpdate = true;
+  }, [overlayArray, overlayAttr, overlayBuffer]);
 
   const materialNode = useMemo(() => {
     try {
@@ -145,6 +182,591 @@ export default function TileGrid({
         float(HexConstants.SIZE * HexConstants.SIZE),
       );
       const centerFalloff = max(float(0.0), sub(float(1.0), radialRatio));
+      const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
+      const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
+      const focusX = float(curvature?.focusX ?? 0);
+      const focusZ = float(curvature?.focusZ ?? 0);
+      const curvatureDx = sub(worldPx, focusX);
+      const curvatureDz = sub(worldPz, focusZ);
+      const curvatureDrop = mul(
+        add(mul(curvatureDx, curvatureDx), mul(curvatureDz, curvatureDz)),
+        curvatureFactor,
+      );
+      const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
+      const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
+      const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
+      const topSurfaceBlend = smoothstep(float(0.72), float(0.97), normalWorld.y);
+      const isPlains = equal(typeIdNode, float(1.0)) as any;
+      const isGrassland = equal(typeIdNode, float(2.0)) as any;
+      const isTundra = equal(typeIdNode, float(3.0)) as any;
+      const isDesert = equal(typeIdNode, float(4.0)) as any;
+      const isOcean = equal(typeIdNode, float(5.0)) as any;
+      const isSnow = equal(typeIdNode, float(6.0)) as any;
+      const isCoast = equal(typeIdNode, float(7.0)) as any;
+      const isLake = equal(typeIdNode, float(8.0)) as any;
+      const isMarsh = equal(featureTypeNode, float(4.0)) as any;
+      const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
+      const oceanHighlightColor = vec3(float(0.659), float(0.863), float(0.910));
+      const staticWaterCoord = vec3(
+        div(positionWorld.x, float(5.2)),
+        add(float(0.41), mul(elevationNode, float(0.18))),
+        div(positionWorld.z, float(5.2)),
+      );
+      const animatedWaterCoord = vec3(
+        add(div(positionWorld.x, float(5.2)), mul(time, float(0.05))),
+        add(mul(time, float(0.12)), float(0.41)),
+        add(div(positionWorld.z, float(5.2)), mul(time, float(-0.036))),
+      );
+      const staticWaterRippleCoord = vec3(
+        div(positionWorld.x, float(2.05)),
+        float(1.73),
+        div(positionWorld.z, float(2.05)),
+      );
+      const animatedWaterRippleCoord = vec3(
+        add(div(positionWorld.x, float(2.05)), mul(time, float(0.14))),
+        add(mul(time, float(0.18)), float(1.73)),
+        add(div(positionWorld.z, float(2.05)), mul(time, float(-0.11))),
+      );
+      const staticWaterNoise = mx_fractal_noise_float(staticWaterCoord, 4, 2.0, 0.55, 1.0);
+      const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
+      const staticWaterRipple = mx_noise_float(staticWaterRippleCoord, float(1.0), float(0.0));
+      const animatedWaterRipple = mx_noise_float(animatedWaterRippleCoord, float(1.0), float(0.0));
+
+      if (isFastTerrainProfile) {
+        const hillDomeMask = smoothstep(float(0.12), float(0.92), centerFalloff);
+        const mountainPeakMask = mul(centerFalloff, centerFalloff);
+        const localXUnit = div(positionLocal.x, radius);
+        const localZUnit = div(positionLocal.z, radius);
+        const ridgeAxisA = add(localXUnit, mul(localZUnit, float(0.58)));
+        const ridgeAxisB = sub(localXUnit, mul(localZUnit, float(0.74)));
+        const ridgeMaskA = max(float(0.0), sub(float(1.0), mul(ridgeAxisA, ridgeAxisA)));
+        const ridgeMaskB = max(float(0.0), sub(float(1.0), mul(ridgeAxisB, ridgeAxisB)));
+        const reliefRidgeMask = max(mul(ridgeMaskA, float(0.82)), mul(ridgeMaskB, float(0.7)));
+        const gameDemoHillMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.hillMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.hillMaskEnd),
+          mix(
+            hillDomeMask,
+            reliefRidgeMask,
+            float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.hillRidgeBlend),
+          ),
+        );
+        const gameDemoMountainMask = max(
+          mul(
+            mountainPeakMask,
+            smoothstep(
+              float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.mountainMaskStart),
+              float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.mountainMaskEnd),
+              centerFalloff,
+            ),
+          ),
+          mul(
+            reliefRidgeMask,
+            mul(centerFalloff, float(FAST_TERRAIN_RELIEF_PROFILES.gameDemo.mountainRidgeScale)),
+          ),
+        );
+        const reliefAtlasUv = add(
+          mul(div(positionLocal.xz, radius), float(0.5)),
+          vec2(float(0.5), float(0.5)),
+        );
+        const reliefAtlasSample = texture(reliefAtlasTexture, reliefAtlasUv);
+        const bakedAtlasHillMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.hillMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.hillMaskEnd),
+          reliefAtlasSample.r,
+        );
+        const bakedAtlasMountainMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.mountainMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.mountainMaskEnd),
+          reliefAtlasSample.g,
+        );
+        const splatLiteHillMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.hillMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.hillMaskEnd),
+          mix(
+            hillDomeMask,
+            reliefRidgeMask,
+            float(FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.hillRidgeBlend),
+          ),
+        );
+        const splatLiteMountainMask = max(
+          mul(mountainPeakMask, float(FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.mountainPeakScale)),
+          mul(reliefRidgeMask, mul(centerFalloff, float(FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.mountainRidgeScale))),
+        );
+        const lowPolyFacetHillMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.hillMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.hillMaskEnd),
+          centerFalloff,
+        );
+        const lowPolyFacetMountainMask = smoothstep(
+          float(FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.mountainMaskStart),
+          float(FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.mountainMaskEnd),
+          centerFalloff,
+        );
+        const resolvedHillMask = isBakedAtlasProfile
+          ? bakedAtlasHillMask
+          : isSplatLiteProfile
+            ? splatLiteHillMask
+            : isGameDemoProfile
+              ? gameDemoHillMask
+              : isLowPolyFacetsProfile
+                ? lowPolyFacetHillMask
+                : hillDomeMask;
+        const resolvedMountainPeakMask = isBakedAtlasProfile
+          ? bakedAtlasMountainMask
+          : isSplatLiteProfile
+            ? splatLiteMountainMask
+            : isGameDemoProfile
+              ? gameDemoMountainMask
+              : isLowPolyFacetsProfile
+                ? lowPolyFacetMountainMask
+                : mountainPeakMask;
+        const hillWallScale = isLowPolyTokensProfile
+          ? 0
+          : isMeshStampsProfile
+            ? FAST_TERRAIN_RELIEF_PROFILES.reliefMeshStamps.hillWallScale
+            : isLowPolyFacetsProfile
+              ? FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.hillWallScale
+              : isBakedAtlasProfile
+                ? FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.hillWallScale
+                : isSplatLiteProfile
+                  ? FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.hillWallScale
+                  : isImpostorRampProfile
+                    ? FAST_TERRAIN_RELIEF_PROFILES.reliefImpostorRamp.hillWallScale
+                    : isGameDemoProfile
+                      ? FAST_TERRAIN_RELIEF_PROFILES.gameDemo.hillWallScale
+                      : FAST_TERRAIN_RELIEF_PROFILES.defaultRich.hillWallScale;
+        const hillCapScale = isLowPolyTokensProfile
+          ? 0
+          : isMeshStampsProfile
+            ? FAST_TERRAIN_RELIEF_PROFILES.reliefMeshStamps.hillCapScale
+            : isLowPolyFacetsProfile
+              ? FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.hillCapScale
+              : isBakedAtlasProfile
+                ? FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.hillCapScale
+                : isSplatLiteProfile
+                  ? FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.hillCapScale
+                  : isImpostorRampProfile
+                    ? FAST_TERRAIN_RELIEF_PROFILES.reliefImpostorRamp.hillCapScale
+                    : isGameDemoProfile
+                      ? FAST_TERRAIN_RELIEF_PROFILES.gameDemo.hillCapScale
+                      : FAST_TERRAIN_RELIEF_PROFILES.defaultRich.hillCapScale;
+        const mountainWallScale = isLowPolyTokensProfile
+          ? 0
+          : isMeshStampsProfile
+            ? FAST_TERRAIN_RELIEF_PROFILES.reliefMeshStamps.mountainWallScale
+            : isLowPolyFacetsProfile
+              ? FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.mountainWallScale
+              : isBakedAtlasProfile
+                ? FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.mountainWallScale
+                : isSplatLiteProfile
+                  ? FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.mountainWallScale
+                  : isImpostorRampProfile
+                    ? FAST_TERRAIN_RELIEF_PROFILES.reliefImpostorRamp.mountainWallScale
+                    : isGameDemoProfile
+                      ? FAST_TERRAIN_RELIEF_PROFILES.gameDemo.mountainWallScale
+                      : FAST_TERRAIN_RELIEF_PROFILES.defaultRich.mountainWallScale;
+        const mountainCapScale = isLowPolyTokensProfile
+          ? 0
+          : isMeshStampsProfile
+            ? FAST_TERRAIN_RELIEF_PROFILES.reliefMeshStamps.mountainCapScale
+            : isLowPolyFacetsProfile
+              ? FAST_TERRAIN_RELIEF_PROFILES.lowPolyFacets.mountainCapScale
+              : isBakedAtlasProfile
+                ? FAST_TERRAIN_RELIEF_PROFILES.reliefBakedAtlas.mountainCapScale
+                : isSplatLiteProfile
+                  ? FAST_TERRAIN_RELIEF_PROFILES.reliefSplatLite.mountainCapScale
+                  : isImpostorRampProfile
+                    ? FAST_TERRAIN_RELIEF_PROFILES.reliefImpostorRamp.mountainCapScale
+                    : isGameDemoProfile
+                      ? FAST_TERRAIN_RELIEF_PROFILES.gameDemo.mountainCapScale
+                      : FAST_TERRAIN_RELIEF_PROFILES.defaultRich.mountainCapScale;
+        const productionHillLift = add(
+          mul(hillOnlyScalar, mul(topWallMask, float(hillWallScale))),
+          mul(hillOnlyScalar, mul(topCapMask, mul(resolvedHillMask, float(hillCapScale)))),
+        );
+        const productionMountainLift = add(
+          mul(mountainScalar, mul(topWallMask, float(mountainWallScale))),
+          mul(mountainScalar, mul(topCapMask, mul(resolvedMountainPeakMask, float(mountainCapScale)))),
+        );
+        const productionSurfaceLift = add(productionMountainLift, productionHillLift);
+        const productionPosition = add(
+          positionLocal,
+          vec3(worldPx, sub(add(productionSurfaceLift, metadataNoop), curvatureDrop), worldPz),
+        );
+
+        const plainsColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.plains.visible
+            : terrainPalette.terrain.plains,
+        );
+        const grasslandColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.grassland.visible
+            : terrainPalette.terrain.grassland,
+        );
+        const tundraColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.tundra.visible
+            : terrainPalette.terrain.tundra,
+        );
+        const desertColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.desert.visible
+            : terrainPalette.terrain.desert,
+        );
+        const coastColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.coast.visible
+            : terrainPalette.terrain.coast,
+        );
+        const oceanColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.ocean.visible
+            : terrainPalette.terrain.ocean,
+        );
+        const lakeColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.lake.visible
+            : terrainPalette.terrain.lake,
+        );
+        const snowColor = color(
+          isLowPolyFacetsProfile
+            ? LOW_POLY_FACETS_THEME.terrain.snow.visible
+            : terrainPalette.terrain.snow,
+        );
+        const productionBiomeColor = select(
+          isPlains,
+          plainsColor,
+          select(
+            isGrassland,
+            grasslandColor,
+            select(
+              isTundra,
+              tundraColor,
+              select(
+                isDesert,
+                desertColor,
+                select(
+                  isOcean,
+                  oceanColor,
+                  select(
+                    isSnow,
+                    snowColor,
+                    select(isCoast, coastColor, select(isLake, lakeColor, oceanColor)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        const richWaterOceanColor = color(terrainPalette.terrain.ocean);
+        const richWaterCoastColor = color(terrainPalette.terrain.coast);
+        const richWaterLakeColor = color(terrainPalette.terrain.lake);
+        const staticRichWaterSurfaceColor = mix(
+          mul(vec3(richWaterOceanColor as any), mix(float(0.82), float(1.05), staticWaterNoise)),
+          oceanHighlightColor,
+          mul(smoothstep(float(0.44), float(0.82), staticWaterRipple), float(0.2)),
+        );
+        const staticRichCoastSurfaceColor = mix(
+          mul(vec3(richWaterCoastColor as any), mix(float(0.88), float(1.08), staticWaterNoise)),
+          vec3(float(0.86), float(0.95), float(1.0)),
+          mul(smoothstep(float(0.42), float(0.84), staticWaterRipple), float(0.24)),
+        );
+        const staticRichLakeSurfaceColor = mix(
+          mul(vec3(richWaterLakeColor as any), mix(float(0.9), float(1.04), staticWaterNoise)),
+          vec3(float(0.82), float(1.0), float(0.97)),
+          mul(smoothstep(float(0.46), float(0.86), staticWaterRipple), float(0.18)),
+        );
+        const animatedRichWaterSurfaceColor = mix(
+          mul(vec3(richWaterOceanColor as any), mix(float(0.78), float(1.12), animatedWaterNoise)),
+          oceanHighlightColor,
+          mul(smoothstep(float(0.36), float(0.88), animatedWaterRipple), float(0.34)),
+        );
+        const animatedRichCoastSurfaceColor = mix(
+          mul(vec3(richWaterCoastColor as any), mix(float(0.84), float(1.12), animatedWaterNoise)),
+          vec3(float(0.9), float(0.98), float(1.0)),
+          mul(smoothstep(float(0.32), float(0.86), animatedWaterRipple), float(0.28)),
+        );
+        const animatedRichLakeSurfaceColor = mix(
+          mul(vec3(richWaterLakeColor as any), mix(float(0.88), float(1.08), animatedWaterNoise)),
+          vec3(float(0.86), float(1.0), float(0.98)),
+          mul(smoothstep(float(0.38), float(0.9), animatedWaterRipple), float(0.22)),
+        );
+        const productionCliffColor = isLowPolyFacetsProfile
+          ? color(LOW_POLY_FACETS_THEME.cliff.visible)
+          : mix(
+            color(terrainPalette.cliffShadow),
+            color(terrainPalette.cliffBase),
+            smoothstep(float(-0.05), float(0.72), normalWorld.y),
+          );
+        const productionTerrainColor = mix(productionCliffColor, vec3(productionBiomeColor as any), topSurfaceBlend);
+        const reliefLightAxis = add(mul(localXUnit, float(-0.52)), mul(localZUnit, float(0.72)));
+        const reliefLightMask = smoothstep(float(-0.58), float(0.74), reliefLightAxis);
+        const hillCrestMask = smoothstep(float(0.36), float(0.92), resolvedHillMask);
+        const mountainCrestMask = smoothstep(float(0.32), float(0.86), resolvedMountainPeakMask);
+        const hillDemoFaceColor = mix(
+          vec3(float(0.34), float(0.38), float(0.25)),
+          vec3(float(0.82), float(0.76), float(0.52)),
+          reliefLightMask,
+        );
+        const hillDemoCrestColor = mix(
+          mix(vec3(productionTerrainColor as any), hillDemoFaceColor, float(0.5)),
+          vec3(float(0.9), float(0.82), float(0.58)),
+          mul(hillCrestMask, float(0.34)),
+        );
+        const mountainDemoFaceColor = mix(
+          vec3(float(0.29), float(0.31), float(0.31)),
+          vec3(float(0.76), float(0.73), float(0.64)),
+          reliefLightMask,
+        );
+        const mountainDemoPeakColor = mix(
+          mix(vec3(productionTerrainColor as any), mountainDemoFaceColor, float(0.72)),
+          vec3(float(0.88), float(0.88), float(0.8)),
+          mul(mountainCrestMask, float(0.42)),
+        );
+        const classicHillTintColor = isGameDemoProfile ? hillDemoCrestColor : mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.56), float(0.52), float(0.38)),
+          float(0.36),
+        );
+        const classicMountainTintColor = isGameDemoProfile ? mountainDemoPeakColor : mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.56), float(0.56), float(0.52)),
+          float(0.62),
+        );
+        const reliefMask = max(hillSurfaceMask, mountainMask);
+        const bakedAtlasHillTintColor = mix(
+          mix(vec3(productionTerrainColor as any), vec3(float(0.68), float(0.62), float(0.42)), float(0.36)),
+          vec3(float(0.92), float(0.8), float(0.5)),
+          mul(reliefAtlasSample.b, mul(hillCrestMask, float(0.48))),
+        );
+        const bakedAtlasMountainTintColor = mix(
+          vec3(float(0.34), float(0.35), float(0.34)),
+          vec3(float(0.86), float(0.84), float(0.74)),
+          mul(reliefAtlasSample.b, float(0.86)),
+        );
+        const splatLiteRockColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.55), float(0.5), float(0.42)),
+          mul(reliefMask, mix(float(0.28), float(0.58), reliefLightMask)),
+        );
+        const splatLiteHillTintColor = mix(
+          splatLiteRockColor,
+          vec3(float(0.78), float(0.71), float(0.46)),
+          mul(hillCrestMask, float(0.22)),
+        );
+        const splatLiteMountainTintColor = mix(
+          splatLiteRockColor,
+          vec3(float(0.82), float(0.8), float(0.72)),
+          mul(mountainCrestMask, float(0.44)),
+        );
+        const meshStampHillTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.62), float(0.54), float(0.38)),
+          float(0.18),
+        );
+        const meshStampMountainTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.54), float(0.5), float(0.44)),
+          float(0.28),
+        );
+        const impostorRampBand = smoothstep(float(-0.38), float(0.58), reliefLightAxis);
+        const impostorRampHillTintColor = mix(
+          vec3(float(0.36), float(0.42), float(0.28)),
+          vec3(float(0.86), float(0.75), float(0.48)),
+          impostorRampBand,
+        );
+        const impostorRampMountainTintColor = mix(
+          vec3(float(0.28), float(0.29), float(0.3)),
+          vec3(float(0.9), float(0.88), float(0.75)),
+          impostorRampBand,
+        );
+        const lowPolyHillRampColor = mix(
+          color(LOW_POLY_FACETS_THEME.relief.hillShadeDark),
+          color(LOW_POLY_FACETS_THEME.relief.hillShadeLight),
+          smoothstep(float(-0.16), float(0.42), reliefLightAxis),
+        );
+        const lowPolyHillTintColor = mix(
+          vec3(productionTerrainColor as any),
+          lowPolyHillRampColor,
+          mix(float(0.18), float(0.34), hillCrestMask),
+        );
+        const lowPolyMountainRampColor = mix(
+          color(LOW_POLY_FACETS_THEME.relief.mountainShadeDark),
+          color(LOW_POLY_FACETS_THEME.relief.mountainShadeLight),
+          smoothstep(float(-0.04), float(0.5), reliefLightAxis),
+        );
+        const lowPolyMountainTerrainAnchor = mix(
+          vec3(productionTerrainColor as any),
+          color(LOW_POLY_FACETS_THEME.relief.mountainShadeDark),
+          float(0.48),
+        );
+        const lowPolyMountainTintColor = mix(
+          lowPolyMountainTerrainAnchor,
+          lowPolyMountainRampColor,
+          mix(float(0.66), float(0.86), mountainCrestMask),
+        );
+        const lowPolyTokenHillTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.72), float(0.58), float(0.32)),
+          float(0.18),
+        );
+        const lowPolyTokenMountainTintColor = mix(
+          vec3(productionTerrainColor as any),
+          vec3(float(0.68), float(0.64), float(0.54)),
+          float(0.18),
+        );
+        const hillTintColor = isBakedAtlasProfile
+          ? bakedAtlasHillTintColor
+          : isSplatLiteProfile
+            ? splatLiteHillTintColor
+            : isMeshStampsProfile
+              ? meshStampHillTintColor
+              : isImpostorRampProfile
+                ? impostorRampHillTintColor
+                : isLowPolyFacetsProfile
+                  ? lowPolyHillTintColor
+                  : isLowPolyTokensProfile
+                    ? lowPolyTokenHillTintColor
+                    : classicHillTintColor;
+        const mountainTintColor = isBakedAtlasProfile
+          ? bakedAtlasMountainTintColor
+          : isSplatLiteProfile
+            ? splatLiteMountainTintColor
+            : isMeshStampsProfile
+              ? meshStampMountainTintColor
+              : isImpostorRampProfile
+                ? impostorRampMountainTintColor
+                : isLowPolyFacetsProfile
+                  ? lowPolyMountainTintColor
+                  : isLowPolyTokensProfile
+                    ? lowPolyTokenMountainTintColor
+                    : classicMountainTintColor;
+        const productionReliefColor = mix(
+          mix(vec3(productionTerrainColor as any), hillTintColor, hillSurfaceMask),
+          mountainTintColor,
+          mountainMask,
+        );
+        const lowPolyVisibleSurfaceColor = select(
+          isOcean,
+          animatedRichWaterSurfaceColor,
+          select(
+            isCoast,
+            animatedRichCoastSurfaceColor,
+            select(isLake, animatedRichLakeSurfaceColor, vec3(productionReliefColor as any)),
+          ),
+        );
+        const lowPolyFoggedSurfaceColor = select(
+          isOcean,
+          mix(vec3(staticRichWaterSurfaceColor as any), color(LOW_POLY_FACETS_THEME.fog.outline), float(0.26)),
+          select(
+            isCoast,
+            mix(vec3(staticRichCoastSurfaceColor as any), color(LOW_POLY_FACETS_THEME.fog.outline), float(0.24)),
+            select(
+              isLake,
+              mix(vec3(staticRichLakeSurfaceColor as any), color(LOW_POLY_FACETS_THEME.fog.outline), float(0.2)),
+              mix(vec3(productionReliefColor as any), color(LOW_POLY_FACETS_THEME.fog.outline), float(0.56)),
+            ),
+          ),
+        );
+        const productionFoggedColor = isLowPolyFacetsProfile
+          ? lowPolyFoggedSurfaceColor
+          : mul(
+            mix(vec3(productionReliefColor as any), vec3(float(0.6), float(0.4), float(0.2)), float(0.72)),
+            float(0.72),
+          );
+        const productionUnexploredColor = isLowPolyFacetsProfile
+          ? color(LOW_POLY_FACETS_THEME.fog.unexplored)
+          : vec3(float(0.62), float(0.55), float(0.43));
+        const productionFogBlend = smoothstep(float(0.25), float(1.05), visibilityNode);
+        const productionVisibleBlend = smoothstep(float(1.15), float(1.85), visibilityNode);
+        const productionVisibleColor = mix(
+          mix(productionUnexploredColor, productionFoggedColor, productionFogBlend),
+          isLowPolyFacetsProfile ? lowPolyVisibleSurfaceColor : vec3(productionReliefColor as any),
+          productionVisibleBlend,
+        );
+        const productionResolvedColor = debugView === 'normalWorld'
+          ? normalDebugColor
+          : debugView === 'positionWorld'
+            ? positionDebugColor
+            : productionVisibleColor;
+        const productionOverlayData = storage(overlayAttr, 'vec4', count).element(instanceIndex);
+        const productionOverlayAlpha = mul(productionOverlayData.w, topSurfaceBlend);
+        const productionColorWithOverlay = mix(
+          vec3(productionResolvedColor as any),
+          productionOverlayData.xyz,
+          productionOverlayAlpha,
+        );
+        const richOceanVisibleRoughness = mix(float(0.06), float(0.16), animatedWaterRipple);
+        const richOceanFogRoughness = mix(float(0.08), float(0.18), staticWaterRipple);
+        const richCoastVisibleRoughness = mix(float(0.1), float(0.2), animatedWaterRipple);
+        const richCoastFogRoughness = mix(float(0.12), float(0.22), staticWaterRipple);
+        const richLakeVisibleRoughness = mix(float(0.12), float(0.22), animatedWaterRipple);
+        const richLakeFogRoughness = mix(float(0.14), float(0.24), staticWaterRipple);
+        const lowPolyWaterRoughnessNode = select(
+          isOcean,
+          select(isVisibleTile, richOceanVisibleRoughness, richOceanFogRoughness),
+          select(
+            isCoast,
+            select(isVisibleTile, richCoastVisibleRoughness, richCoastFogRoughness),
+            select(
+              isLake,
+              select(isVisibleTile, richLakeVisibleRoughness, richLakeFogRoughness),
+              mix(float(0.94), float(0.82), reliefMask),
+            ),
+          ),
+        );
+        const productionRoughnessNode = isLowPolyFacetsProfile
+          ? lowPolyWaterRoughnessNode as any
+          : select(
+            isOcean,
+            float(0.2),
+            select(
+              isCoast,
+              float(0.3),
+              select(isLake, float(0.36), mix(float(0.88), float(0.74), reliefMask)),
+            ),
+          ) as any;
+        const richOceanVisibleMetalness = mix(float(0.68), float(0.84), animatedWaterNoise);
+        const richOceanFogMetalness = mix(float(0.62), float(0.78), staticWaterNoise);
+        const richCoastVisibleMetalness = mix(float(0.58), float(0.74), animatedWaterNoise);
+        const richCoastFogMetalness = mix(float(0.52), float(0.68), staticWaterNoise);
+        const richLakeVisibleMetalness = mix(float(0.48), float(0.64), animatedWaterNoise);
+        const richLakeFogMetalness = mix(float(0.44), float(0.58), staticWaterNoise);
+        const lowPolyWaterMetalnessNode = select(
+          isOcean,
+          select(isVisibleTile, richOceanVisibleMetalness, richOceanFogMetalness),
+          select(
+            isCoast,
+            select(isVisibleTile, richCoastVisibleMetalness, richCoastFogMetalness),
+            select(
+              isLake,
+              select(isVisibleTile, richLakeVisibleMetalness, richLakeFogMetalness),
+              float(0.01),
+            ),
+          ),
+        );
+        const productionMetalnessNode = isLowPolyFacetsProfile
+          ? lowPolyWaterMetalnessNode as any
+          : select(
+            isOcean,
+            float(0.32),
+            select(isCoast, float(0.22), select(isLake, float(0.12), float(0.02))),
+          ) as any;
+
+        const mat = new THREE.MeshStandardNodeMaterial();
+        mat.flatShading = isLowPolyProfile;
+        mat.wireframe = showGrid;
+        mat.positionNode = productionPosition;
+        mat.colorNode = productionColorWithOverlay as any;
+        mat.roughnessNode = productionRoughnessNode;
+        mat.metalnessNode = productionMetalnessNode;
+        mat.aoNode = float(1.0);
+
+        return mat;
+      }
+
       // Hill shape — world-space fractal noise field. Peaks live in world
       // coordinates so adjacent hill hexes form continuous rolling terrain
       // instead of 5 isolated bumps per tile.
@@ -169,13 +791,8 @@ export default function TileGrid({
       // Bias the field so most of the cap is at "valley" level and only the
       // upper third bulges into peaks — produces the rolling-mound silhouette
       // rather than a uniform dome.
-      const hillFieldShaped = smoothstep(float(0.42), float(0.92), hillFieldBlend);
-      // Rim fade tapers displacement over the outer 45% of the cap radius so
-      // the steep face between displaced inner rings and the zero-displacement
-      // outermost ring is eliminated.
-      const hillRimMask = smoothstep(float(0.02), float(0.55), centerFalloff);
-      const hillPeaksMaskRaw = hillFieldShaped;
-      const hillPeaksMask = mul(hillPeaksMaskRaw, hillRimMask);
+      const hillPeaksMaskRaw = smoothstep(float(0.42), float(0.92), hillFieldBlend);
+      const hillPeaksMask = mul(hillPeaksMaskRaw, smoothstep(float(0.02), float(0.55), centerFalloff));
       // Carry the drift coords forward — colour graph still reads these for the
       // worn-patch envelope and mottle masks.
       const hillDriftedCenterFalloff = centerFalloff;
@@ -203,42 +820,13 @@ export default function TileGrid({
         add(mountainBaseLift, mountainPeakLift),
         add(hillShoulderLift, hillPeaksLift),
       );
-      const metadataNoop = mul(add(edgeMaskNode, resourceIdNode), float(0.0));
-      const curvatureFactor = float(curvature?.enabled ? curvature.factor : 0);
-      const focusX = float(curvature?.focusX ?? 0);
-      const focusZ = float(curvature?.focusZ ?? 0);
-      const curvatureDx = sub(worldPx, focusX);
-      const curvatureDz = sub(worldPz, focusZ);
-      const curvatureDrop = mul(
-        add(mul(curvatureDx, curvatureDx), mul(curvatureDz, curvatureDz)),
-        curvatureFactor,
-      );
       const finalPosition = add(
         positionLocal,
         vec3(worldPx, sub(add(tileSurfaceLift, metadataNoop), curvatureDrop), worldPz),
       );
-      // Recompute surface normals from the displaced world position so that
-      // hill peaks (which displace only Y on a flat-cap mesh) shade correctly
-      // top-down. dFdx/dFdy give the screen-space tangents of the displaced
-      // surface; their cross product is the true geometric normal.
       const displacedSurfaceNormal = normalize(cross(dFdy(finalPosition), dFdx(finalPosition)));
-      const normalDebugColor = mul(add(normalWorld, vec3(1.0)), float(0.5));
-      const positionDebugColor = mul(add(positionWorld, vec3(4.0)), float(0.125));
-      const lumaWeights = vec3(float(0.299), float(0.587), float(0.114));
-      const topSurfaceBlend = smoothstep(float(0.72), float(0.97), normalWorld.y);
-      const isPlains = equal(typeIdNode, float(1.0)) as any;
-      const isGrassland = equal(typeIdNode, float(2.0)) as any;
-      const isTundra = equal(typeIdNode, float(3.0)) as any;
-      const isDesert = equal(typeIdNode, float(4.0)) as any;
-      const isOcean = equal(typeIdNode, float(5.0)) as any;
-      const isSnow = equal(typeIdNode, float(6.0)) as any;
-      const isCoast = equal(typeIdNode, float(7.0)) as any;
-      const isLake = equal(typeIdNode, float(8.0)) as any;
-      const isMarsh = equal(featureTypeNode, float(4.0)) as any;
-      const isVisibleTile = equal(visibilityNode, float(2.0)) as any;
       const parchmentTint = vec3(float(0.843), float(0.769), float(0.627));
       const parchmentFallbackColor = vec3(float(0.788), float(0.694), float(0.545));
-      const oceanHighlightColor = vec3(float(0.659), float(0.863), float(0.910));
       const dirtPatchTint = vec3(float(0.64), float(0.54), float(0.29));
       const marshTint = vec3(float(0.37), float(0.4), float(0.25));
       const duneTint = vec3(float(0.71), float(0.55), float(0.28));
@@ -294,31 +882,6 @@ export default function TileGrid({
         add(float(1.36), mul(elevationNode, float(0.28))),
         div(positionWorld.z, float(5.6)),
       );
-      const hillMottleCoord = vec3(
-        div(positionWorld.x, float(1.45)),
-        add(float(6.48), mul(elevationNode, float(1.24))),
-        div(positionWorld.z, float(1.45)),
-      );
-      const staticWaterCoord = vec3(
-        div(positionWorld.x, float(5.2)),
-        add(float(0.41), mul(elevationNode, float(0.18))),
-        div(positionWorld.z, float(5.2)),
-      );
-      const animatedWaterCoord = vec3(
-        add(div(positionWorld.x, float(5.2)), mul(time, float(0.05))),
-        add(mul(time, float(0.12)), float(0.41)),
-        add(div(positionWorld.z, float(5.2)), mul(time, float(-0.036))),
-      );
-      const staticWaterRippleCoord = vec3(
-        div(positionWorld.x, float(2.05)),
-        float(1.73),
-        div(positionWorld.z, float(2.05)),
-      );
-      const animatedWaterRippleCoord = vec3(
-        add(div(positionWorld.x, float(2.05)), mul(time, float(0.14))),
-        add(mul(time, float(0.18)), float(1.73)),
-        add(div(positionWorld.z, float(2.05)), mul(time, float(-0.11))),
-      );
 
       const macroNoise = mx_fractal_noise_float(biomeMacroCoord, 4, 2.05, 0.54, 1.0);
       const detailNoise = mx_fractal_noise_float(biomeDetailCoord, 5, 2.4, 0.5, 1.0);
@@ -326,11 +889,12 @@ export default function TileGrid({
       const marshNoise = mx_fractal_noise_float(marshCoord, 4, 2.1, 0.56, 1.0);
       const floodplainNoise = mx_fractal_noise_float(floodplainCoord, 5, 2.25, 0.52, 1.0);
       const floodplainRibbonNoise = mx_noise_float(floodplainRibbonCoord, float(1.0), float(0.0));
+      const hillMottleCoord = vec3(
+        div(positionWorld.x, float(1.45)),
+        add(float(6.48), mul(elevationNode, float(1.24))),
+        div(positionWorld.z, float(1.45)),
+      );
       const hillMottleNoise = mx_fractal_noise_float(hillMottleCoord, 4, 2.28, 0.52, 1.0);
-      const staticWaterNoise = mx_fractal_noise_float(staticWaterCoord, 4, 2.0, 0.55, 1.0);
-      const animatedWaterNoise = mx_fractal_noise_float(animatedWaterCoord, 4, 2.0, 0.55, 1.0);
-      const staticWaterRipple = mx_noise_float(staticWaterRippleCoord, float(1.0), float(0.0));
-      const animatedWaterRipple = mx_noise_float(animatedWaterRippleCoord, float(1.0), float(0.0));
       // Hill motif and lighting masks
       const hillShadeAxis = add(
         div(positionLocal.x, float(HexConstants.SIZE)),
@@ -708,8 +1272,18 @@ export default function TileGrid({
     cloudMaskTexture,
     count,
     debugView,
+    isFastTerrainProfile,
+    isGameDemoProfile,
+    isBakedAtlasProfile,
+    isSplatLiteProfile,
+    isMeshStampsProfile,
+    isImpostorRampProfile,
+    isLowPolyFacetsProfile,
+    isLowPolyTokensProfile,
+    isLowPolyProfile,
     onSplatReady,
     parchmentTexture,
+    reliefAtlasTexture,
     showGrid,
     worldOffset.x,
     worldOffset.z,
@@ -724,9 +1298,15 @@ export default function TileGrid({
   return (
     <instancedMesh
       ref={meshRef}
-      args={[getTileHexPrismGeometry(), materialNode, count]}
+      args={[
+        getTileHexPrismGeometry(
+          renderProfileConfig.geometryProfile,
+        ),
+        materialNode,
+        count,
+      ]}
       frustumCulled={false}
-      receiveShadow
+      receiveShadow={receiveShadow}
       userData={{ groundPicker: true, hexLayout: HEX_LAYOUT }}
     />
   );

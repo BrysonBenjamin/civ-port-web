@@ -19,6 +19,11 @@ import {
   buildWorldgenShareUrl,
   WORLDGEN_SEARCH_UPDATED_EVENT,
 } from "@/lib/worldgenShare";
+import {
+  PLAY_RENDER_PROFILE_GROUPS,
+  PLAY_RENDER_PROFILE_OPTIONS,
+  type PlayRenderProfile,
+} from "@/lib/playRenderProfiles";
 import { useGameStore } from "@/store/useGameStore";
 import {
   buildWorldgenRecipeTextFromWorldgen,
@@ -197,13 +202,23 @@ function buildDistributionRows(
   }));
 }
 
-function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>, recipeText?: string): void {
+function replaceWorldgenSearch(
+  nextWorldgen: Required<WorldgenSettings>,
+  recipeText?: string,
+  renderProfile?: PlayRenderProfile,
+): void {
   const params = new URLSearchParams(window.location.search);
-  for (const key of ["v", "mapType", "seed", "riverDensity", "mapSize", "wrapped", "recipe"]) {
+  for (const key of ["v", "mapType", "seed", "riverDensity", "mapSize", "wrapped", "recipe", "renderProfile"]) {
     params.delete(key);
   }
 
-  for (const [key, value] of buildWorldgenSearchParams(nextWorldgen, recipeText ? { recipe: recipeText } : {}).entries()) {
+  for (const [key, value] of buildWorldgenSearchParams(
+    nextWorldgen,
+    {
+      ...(recipeText ? { recipe: recipeText } : {}),
+      ...(renderProfile ? { renderProfile } : {}),
+    },
+  ).entries()) {
     params.set(key, value);
   }
 
@@ -218,6 +233,8 @@ function replaceWorldgenSearch(nextWorldgen: Required<WorldgenSettings>, recipeT
 
 interface MapgenSidebarProps {
   snapshot: GeneratedWorldSnapshot;
+  renderProfile: PlayRenderProfile;
+  onRenderProfileChange: (v: PlayRenderProfile) => void;
   layer: PlaygroundLayer;
   onLayerChange: (v: PlaygroundLayer) => void;
   developerHudEnabled: boolean;
@@ -410,6 +427,8 @@ function StudioSection({
 
 export function MapgenSidebar({
   snapshot,
+  renderProfile,
+  onRenderProfileChange,
   layer,
   onLayerChange,
   developerHudEnabled,
@@ -607,8 +626,9 @@ export function MapgenSidebar({
       baseUrl: window.location.origin,
       pathname: "/play",
       recipe: currentRecipeText,
+      renderProfile,
     });
-  }, [currentRecipeText, worldgen]);
+  }, [currentRecipeText, renderProfile, worldgen]);
 
   const nextRecipeText = useMemo(() => {
     if (!nextWorldgen) return "";
@@ -622,7 +642,7 @@ export function MapgenSidebar({
     startTransition(() => {
       const normalizedNext = normalizeWorldgenViewportSettings(next);
       resetGame(normalizedNext);
-      replaceWorldgenSearch(normalizedNext, recipeText);
+      replaceWorldgenSearch(normalizedNext, recipeText, renderProfile);
       setGenerationStatus("idle");
     });
   }
@@ -1364,6 +1384,92 @@ export function MapgenSidebar({
           </div>
         </div>
       </section>
+
+      <StudioSection
+        badge="iframe reload"
+        defaultOpen={true}
+        description="Switch the production renderer for /play. The engine reconnects automatically and the current world preview is resent."
+        title="Render Look"
+      >
+        <div className="grid gap-3">
+          {PLAY_RENDER_PROFILE_GROUPS.map((group) => {
+            const options = PLAY_RENDER_PROFILE_OPTIONS.filter((option) => option.group === group.id);
+            const groupNote = "note" in group ? group.note : undefined;
+            if (options.length === 0) {
+              return null;
+            }
+
+            return (
+              <div key={group.id} className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">{group.label}</p>
+                    {groupNote ? (
+                      <p className="mt-1 text-xs text-amber-200">{groupNote}</p>
+                    ) : null}
+                  </div>
+                  <span className="rounded-full border border-white/10 bg-slate-950/50 px-2 py-1 text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                    {options.length} looks
+                  </span>
+                </div>
+
+                <div className="mt-3 grid gap-2">
+                  {options.map((option) => {
+                    const active = option.value === renderProfile;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => onRenderProfileChange(option.value)}
+                        className={`grid gap-2 rounded-[22px] border px-4 py-3 text-left transition ${
+                          active
+                            ? "border-sky-300/45 bg-sky-300/10"
+                            : "border-white/8 bg-slate-950/40 hover:border-sky-300/25"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-medium text-slate-100">{option.label}</p>
+                            <p className="mt-1 text-xs text-slate-500">{option.description}</p>
+                          </div>
+                          <div className="grid gap-2 text-right">
+                            <span
+                              className={`rounded-full px-2 py-1 text-[10px] uppercase tracking-[0.18em] ${
+                                active
+                                  ? "border border-sky-300/40 bg-sky-300/10 text-sky-200"
+                                  : "border border-white/10 bg-white/[0.03] text-slate-500"
+                              }`}
+                            >
+                              {active ? "Active" : "Switch"}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-1 text-[10px] uppercase tracking-[0.18em] ${
+                                option.contractMode === "required"
+                                  ? option.coverageComplete
+                                    ? "border border-emerald-300/30 bg-emerald-300/10 text-emerald-200"
+                                    : "border border-amber-300/35 bg-amber-300/10 text-amber-200"
+                                  : "border border-white/10 bg-white/[0.03] text-slate-500"
+                              }`}
+                            >
+                              {option.contractMode === "required"
+                                ? `${option.completedCoverage}/${option.requiredCoverage} required`
+                                : "Reference"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-500">
+                          renderProfile={option.value}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </StudioSection>
 
       {studioMode === "expert" && (
         <>

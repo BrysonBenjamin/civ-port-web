@@ -120,6 +120,16 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Reasoning:** The environment split was not complete until Production stopped inheriting Sandbox and Studio ergonomics by default; making debug surfaces opt-in was the safest way to keep one shared viewport without leaking tooling into the shipped iframe path.
 **Debt introduced (if any):** None.
 
+### [2026-05-18] T-E119 — City Border Visual Sandbox
+**Decision:** Implemented the city border treatment as an engine-only overlay plus a dedicated sandbox fixture, and taught the shared non-standardized orbit camera path to reapply scenario presets on sandbox swaps.
+**Reasoning:** Keeping the overlay sourced from explicit `territoryHexIds` preserves a bounded visual-look-dev feature with no portal IPC or gameplay ownership coupling, while the camera reset closes a shared sandbox usability gap that otherwise left small fixtures stuck with the previous scenario's framing.
+**Debt introduced (if any):** None.
+
+### [2026-05-18] T-E120 — Distinguish City Borders From Terrain Edges
+**Decision:** Kept city borders on the canonical strip system but inset them inside the tile, and reduced cliff emissive treatment instead of rewriting the terrain-edge renderer.
+**Reasoning:** A spatial ownership-vs-terrain split is lower risk than inventing a second border primitive, and toning cliffs down preserves river/cliff semantics while making the political border read as a separate layer.
+**Debt introduced (if any):** None.
+
 ### [2026-04-28] T-E017 — Production INIT_MAP Gate
 **Decision:** Kept the production engine on a dedicated loading screen until `INIT_MAP` passes both contract-shape validation and a real `generateMapBuffer()` dry run.
 **Reasoning:** Shape checks alone were not enough to prove the renderer could actually boot the scene, so validating against the normal buffer-derivation path closes the gap between “message looks right” and “engine can really mount it.”
@@ -315,4 +325,9 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 ### [2026-05-14] T-P030 — Advanced Worldgen Studio Controls
 **Decision:** Promoted the new landmass compositing, climate, tectonic, mountain, and inland lake settings into grouped expert controls in Mapgen Studio, while keeping recipe import/export and saved generators as the canonical persistence layer.
 **Reasoning:** The live `/play` check showed the renderer path works once the engine server is running, but the studio only exposed legacy map type, seed, river, size, and wrap controls. Adding grouped controls is lower-risk than shipping the dormant node-editor spike and directly supports the current balancing goals: more mountain control, rainforest control, quadrant blending, and lake variety without JSON hand-editing.
+**Debt introduced (if any):** None.
+
+### [2026-05-18] T-X015 — Production Relief Visual Recovery
+**Decision:** Added a `gameDemo` render profile for `/play` reliefs, a dense `Relief Stress Test` sandbox scenario, and relief-heavy benchmark rows for portal prep and buffer generation.
+**Reasoning:** PR 36's fastest production profile protected frame budget but flattened hill and mountain identity; a bounded middle profile keeps ADR-005's tile-buffer contract and ADR-006's TSL path intact while giving the demo map readable relief without falling back to the expensive rich shader baseline.
 **Debt introduced (if any):** None.

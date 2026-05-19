@@ -12,10 +12,14 @@ import {
   type TerrainPalettePreset,
 } from '@civ/assets';
 import TileGrid from '../../TileGrid';
+import CityBorderOverlay from '../../CityBorderOverlay';
 import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
+import LowPolySceneProps from '../../LowPolySceneProps';
+import ReliefPrimitiveInstanced from '../../ReliefPrimitiveInstanced';
 import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
+import { createTerrainSurfaceSampler } from '../../terrain/terrainSurfaceSampler';
 import {
   buildWrappedWorldBands,
   type WorldCurvatureSettings,
@@ -42,10 +46,12 @@ import type {
 } from '../../renderer/materials/SplatMaterial';
 import type {
   EngineCameraPolicy,
+  EngineRenderProfile,
   EngineSceneData,
   TileGridDebugView,
   UnitFocusRequest,
 } from './types';
+import { getEngineRenderProfileConfig } from './renderProfiles';
 
 const DEFAULT_CAMERA_POSITION: [number, number, number] = [24, 60, 120];
 const DEFAULT_CAMERA_TARGET: [number, number, number] = [24, 0, 83];
@@ -53,6 +59,8 @@ const SHOW_TERRAIN_PALETTE_DEBUG = true;
 const ENABLE_TERRAIN_SPLAT_SHADER = false;
 const MIN_CAMERA_DISTANCE_FLOOR = 14;
 const MAX_CAMERA_DISTANCE_FLOOR = 160;
+const PERF_STEADY_SAMPLE_FRAMES = 240;
+const PERF_LONG_FRAME_MS = 20;
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -180,6 +188,37 @@ function parseClampedNumber(
   if (value === null) return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
+}
+
+function roundPerformanceMetric(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+function summarizeFrameSamples(samples: readonly number[]) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  const total = samples.reduce((sum, sample) => sum + sample, 0);
+  const percentileIndex = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+
+  return {
+    meanMs: total / samples.length,
+    p95Ms: sorted[percentileIndex] ?? 0,
+    maxMs: sorted[sorted.length - 1] ?? 0,
+  };
+}
+
+function postEnginePerfMetric(
+  phase: 'scene' | 'first-frame' | 'steady',
+  sceneId: string,
+  tileCount: number,
+  metrics: Record<string, number>,
+) {
+  window.parent.postMessage({
+    type: 'ENGINE_PERF_METRIC',
+    phase,
+    sceneId,
+    tileCount,
+    metrics,
+  }, '*');
 }
 
 function sphericalToCartesian(
@@ -390,11 +429,13 @@ function TerrainPaletteDebugPanel({
 function SceneLighting({
   azimuth,
   elevation,
+  enableDirectionalShadows,
   bounds,
   fallbackTarget,
 }: {
   azimuth: number;
   elevation: number;
+  enableDirectionalShadows: boolean;
   bounds: WorldBounds | null;
   fallbackTarget: [number, number, number];
 }) {
@@ -439,7 +480,7 @@ function SceneLighting({
         color={0xfff4e0}
         intensity={1.6}
         position={[targetX + offsetX, offsetY, targetZ + offsetZ]}
-        castShadow
+        castShadow={enableDirectionalShadows}
         shadow-bias={-0.0005}
         shadow-normalBias={0.008}
         shadow-mapSize-width={1024}
@@ -769,6 +810,198 @@ function StandardizedCameraController({
   return null;
 }
 
+function EnginePerformanceProbe({
+  perfCapture,
+  tileCount,
+  renderProfile,
+}: {
+  perfCapture?: EngineSceneData['perfCapture'];
+  tileCount: number;
+  renderProfile: EngineRenderProfile;
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const sampleFrameTarget = useMemo(
+    () => parseClampedNumber(
+      new URLSearchParams(window.location.search).get('perfframes'),
+      PERF_STEADY_SAMPLE_FRAMES,
+      30,
+      PERF_STEADY_SAMPLE_FRAMES,
+    ),
+    [],
+  );
+  const runRef = useRef<{
+    key: string | null;
+    sceneId: string;
+    portalPrepMs: number;
+    portalPreparedAtEpochMs: number;
+    tileCount: number;
+    renderProfile: EngineRenderProfile;
+    firstFrameLogged: boolean;
+    frameSamples: number[];
+    completed: boolean;
+  }>({
+    key: null,
+    sceneId: '',
+    portalPrepMs: 0,
+    portalPreparedAtEpochMs: 0,
+    tileCount: 0,
+    renderProfile: 'default',
+    firstFrameLogged: false,
+    frameSamples: [],
+    completed: true,
+  });
+
+  useEffect(() => {
+    if (!perfCapture) {
+      runRef.current.completed = true;
+      return;
+    }
+
+    const runKey = `${perfCapture.sceneId}:${renderProfile}:${perfCapture.portalPreparedAtEpochMs}`;
+    if (runRef.current.key === runKey) {
+      return;
+    }
+
+    runRef.current = {
+      key: runKey,
+      sceneId: perfCapture.sceneId,
+      portalPrepMs: perfCapture.portalPrepMs,
+      portalPreparedAtEpochMs: perfCapture.portalPreparedAtEpochMs,
+      tileCount,
+      renderProfile,
+      firstFrameLogged: false,
+      frameSamples: [],
+      completed: false,
+    };
+
+    const sceneMetrics = {
+      portalPrepMs: roundPerformanceMetric(perfCapture.portalPrepMs),
+    };
+    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, sceneMetrics);
+    console.log('[Perf][engine][scene]', JSON.stringify({
+      sceneId: perfCapture.sceneId,
+      renderProfile,
+      tiles: tileCount,
+      ...sceneMetrics,
+    }));
+  }, [
+    perfCapture,
+    renderProfile,
+    tileCount,
+  ]);
+
+  useEffect(() => {
+    if (!perfCapture) {
+      return undefined;
+    }
+
+    let frameId = 0;
+    const requestPerfFrame = () => {
+      if (runRef.current.completed) {
+        return;
+      }
+
+      invalidate();
+      frameId = window.requestAnimationFrame(requestPerfFrame);
+    };
+
+    frameId = window.requestAnimationFrame(requestPerfFrame);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [invalidate, perfCapture]);
+
+  useFrame((_, delta) => {
+    const currentRun = runRef.current;
+    if (currentRun.completed || !currentRun.key) {
+      return;
+    }
+
+    if (!currentRun.firstFrameLogged) {
+      currentRun.firstFrameLogged = true;
+      const engineReadyMs = Date.now() - currentRun.portalPreparedAtEpochMs;
+      const firstFrameMetrics = {
+        portalPrepMs: roundPerformanceMetric(currentRun.portalPrepMs),
+        engineReadyMs: roundPerformanceMetric(engineReadyMs),
+        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + engineReadyMs),
+      };
+      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, firstFrameMetrics);
+      console.log('[Perf][engine][first-frame]', JSON.stringify({
+        sceneId: currentRun.sceneId,
+        renderProfile: currentRun.renderProfile,
+        tiles: currentRun.tileCount,
+        ...firstFrameMetrics,
+      }));
+      return;
+    }
+
+    currentRun.frameSamples.push(delta * 1000);
+    if (currentRun.frameSamples.length < sampleFrameTarget) {
+      return;
+    }
+
+    const summary = summarizeFrameSamples(currentRun.frameSamples);
+    const longFrames = currentRun.frameSamples.filter((sample) => sample > PERF_LONG_FRAME_MS).length;
+    const steadyMetrics = {
+      sampleFrames: currentRun.frameSamples.length,
+      meanFrameMs: roundPerformanceMetric(summary.meanMs),
+      p95FrameMs: roundPerformanceMetric(summary.p95Ms),
+      maxFrameMs: roundPerformanceMetric(summary.maxMs),
+      meanFps: roundPerformanceMetric(1000 / summary.meanMs),
+      longFramePct: roundPerformanceMetric((longFrames / currentRun.frameSamples.length) * 100),
+    };
+    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, steadyMetrics);
+    console.log('[Perf][engine][steady]', JSON.stringify({
+      sceneId: currentRun.sceneId,
+      renderProfile: currentRun.renderProfile,
+      tiles: currentRun.tileCount,
+      ...steadyMetrics,
+    }));
+    currentRun.completed = true;
+  });
+  return null;
+}
+
+interface OrbitCameraResetControllerProps {
+  cameraPosition: [number, number, number];
+  fallbackCameraTarget: [number, number, number];
+  controlsRef: RefObject<OrbitControlsHandle | null>;
+  enabled: boolean;
+}
+
+function OrbitCameraResetController({
+  cameraPosition,
+  fallbackCameraTarget,
+  controlsRef,
+  enabled,
+}: OrbitCameraResetControllerProps) {
+  const camera = useThree((state) => state.camera);
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+
+    const frameId = window.requestAnimationFrame(() => {
+      const controls = controlsRef.current;
+      if (!controls) return;
+
+      controls.target.set(
+        fallbackCameraTarget[0],
+        fallbackCameraTarget[1],
+        fallbackCameraTarget[2],
+      );
+      camera.position.set(
+        cameraPosition[0],
+        cameraPosition[1],
+        cameraPosition[2],
+      );
+      camera.lookAt(...controls.target.toArray());
+      controls.update();
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [camera, cameraPosition, controlsRef, enabled, fallbackCameraTarget]);
+
+  return null;
+}
+
 interface EngineViewportProps {
   sceneData: EngineSceneData | null;
   cameraPosition?: [number, number, number];
@@ -778,6 +1011,7 @@ interface EngineViewportProps {
   focusRequest?: UnitFocusRequest | null;
   background?: string;
   enableDebugTools?: boolean;
+  renderProfile?: EngineRenderProfile;
   splatThresholds?: {
     edge0: number;
     edge1: number;
@@ -796,6 +1030,7 @@ export default function EngineViewport({
   focusRequest,
   background = '#0a0a0a',
   enableDebugTools = false,
+  renderProfile = 'default',
   splatThresholds,
   tileDebugView = 'terrain',
   canvasOverlay,
@@ -813,6 +1048,12 @@ export default function EngineViewport({
   const showTerrainGrid = enableDebugTools && initialParams.has('terraingrid');
   const showSplineDebug = enableDebugTools && initialParams.has('splines');
   const showYieldsDefault = enableDebugTools && initialParams.has('yields');
+  const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
+  const enableSceneShadows = renderProfileConfig.enableSceneShadows;
+  const terrainSurfaceSampler = useMemo(
+    () => (sceneData ? createTerrainSurfaceSampler(sceneData.mapData, renderProfile) : undefined),
+    [renderProfile, sceneData],
+  );
 
   // Lower elevation = sun closer to horizon = longer side-cast shadows that
   // reveal vertical relief (hill peaks, cliffs) instead of a flat overhead wash.
@@ -937,6 +1178,8 @@ export default function EngineViewport({
       maxDistance: Math.max(MAX_CAMERA_DISTANCE_FLOOR, worldSpan * maxDistanceFactor),
     };
   }, [cameraPolicy, worldBounds]);
+  const reliefPrimitiveStyle = renderProfileConfig.reliefPrimitiveStyle;
+  const lowPolySceneTheme = renderProfileConfig.themeId === 'lowPolyFacets';
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', background }}>
@@ -966,18 +1209,27 @@ export default function EngineViewport({
           return renderer;
         }}
         camera={{ position: cameraPosition, fov: 45 }}
-        shadows
+        shadows={enableSceneShadows}
         style={{ width: '100%', height: '100%' }}
       >
         <SceneLighting
           azimuth={lightAzimuth}
           elevation={lightElevation}
+          enableDirectionalShadows={enableSceneShadows}
           bounds={worldBounds}
           fallbackTarget={fallbackCameraTarget}
         />
         {sceneData && (
           <InputManager
             onToggleYieldBillboards={() => setShowYieldBillboards((value) => !value)}
+          />
+        )}
+
+        {sceneData?.perfCapture && (
+          <EnginePerformanceProbe
+            perfCapture={sceneData.perfCapture}
+            tileCount={sceneData.width * sceneData.height}
+            renderProfile={renderProfile}
           />
         )}
 
@@ -997,6 +1249,8 @@ export default function EngineViewport({
                 worldOffset={{ x: band.x, z: band.z }}
                 curvature={curvature ?? undefined}
                 overlayBuffer={sceneData.overlayColors}
+                receiveShadow={enableSceneShadows}
+                renderProfile={renderProfile}
                 onSplatReady={(uniforms) => {
                   splatUniformsRef.current = uniforms;
                   if (splatThresholds) {
@@ -1011,10 +1265,44 @@ export default function EngineViewport({
                 key={`edge-overlay:${band.key}`}
                 mapData={sceneData.mapData}
                 edgeOverlay={sceneData.edgeOverlay}
+                renderProfile={renderProfile}
                 wrapBand={band}
                 curvature={curvature}
               />
             ))}
+            {wrappedWorldBands.map((band) => (
+              <CityBorderOverlay
+                key={`city-border-overlay:${band.key}`}
+                mapData={sceneData.mapData}
+                cityBorderOverlay={sceneData.cityBorderOverlay}
+                renderProfile={renderProfile}
+                wrapBand={band}
+                curvature={curvature}
+              />
+            ))}
+            {reliefPrimitiveStyle
+              ? wrappedWorldBands.map((band) => (
+                <ReliefPrimitiveInstanced
+                  key={`relief-primitive:${reliefPrimitiveStyle}:${band.key}`}
+                  mapData={sceneData.mapData}
+                  terrainPalette={terrainPalette}
+                  style={reliefPrimitiveStyle}
+                  wrapBand={band}
+                  curvature={curvature}
+                />
+              ))
+              : null}
+            {lowPolySceneTheme
+              ? wrappedWorldBands.map((band) => (
+                <LowPolySceneProps
+                  key={`low-poly-scene-props:${band.key}`}
+                  mapData={sceneData.mapData}
+                  terrainSurfaceSampler={terrainSurfaceSampler}
+                  wrapBand={band}
+                  curvature={curvature}
+                />
+              ))
+              : null}
           </>
         )}
 
@@ -1025,20 +1313,28 @@ export default function EngineViewport({
                 key={`yield-billboards:${band.key}`}
                 mapData={sceneData.mapData}
                 visible={showYieldBillboards}
+                renderProfile={renderProfile}
                 wrapBand={band}
                 curvature={curvature}
               />
             ))}
-            {wrappedWorldBands.map((band) => (
+            {renderProfileConfig.renderGltfClutter
+              ? wrappedWorldBands.map((band) => (
               <Suspense key={`clutter:${band.key}`} fallback={null}>
                 <ClutterInstanced
                   mapData={sceneData.mapData}
+                  terrainSurfaceSampler={terrainSurfaceSampler}
                   terrainPalette={terrainPalette}
                   wrapBand={band}
                   curvature={curvature}
+                  animate={renderProfileConfig.animateClutter}
+                  castShadow={enableSceneShadows}
+                  receiveShadow={enableSceneShadows}
+                  renderMountainAssets={renderProfileConfig.renderGltfMountainClutter}
                 />
               </Suspense>
-            ))}
+              ))
+              : null}
             {showSplineDebug && (
               <SplineManager mapData={sceneData.mapData} worldScale={1.0} />
             )}
@@ -1049,8 +1345,12 @@ export default function EngineViewport({
           <UnitManager
             units={sceneData.units}
             worldScale={1.0}
+            terrainSurfaceSampler={terrainSurfaceSampler}
             selectedUnitId={selectedUnitId}
             terrainPalette={terrainPalette}
+            renderProfile={renderProfile}
+            castShadow={enableSceneShadows}
+            receiveShadow={enableSceneShadows}
           />
         )}
 
@@ -1066,6 +1366,12 @@ export default function EngineViewport({
             worldBounds={worldBounds}
           />
         )}
+        <OrbitCameraResetController
+          cameraPosition={cameraPosition}
+          fallbackCameraTarget={fallbackCameraTarget}
+          controlsRef={orbitControlsRef}
+          enabled={cameraPolicy?.mode !== 'standardizedWrapped'}
+        />
 
         <OrbitControls
           ref={orbitControlsRef}
