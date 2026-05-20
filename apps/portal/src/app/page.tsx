@@ -122,7 +122,7 @@ export default function Home() {
         <a href="#" className="hover:text-white/70 transition-colors tracking-wide">
           [X / Twitter]
         </a>
-        <a href="#" className="hover:text-white/70 transition-colors tracking-wide">
+        <a href="https://github.com/BrysonBenjamin" target="_blank" rel="noopener noreferrer" className="hover:text-white/70 transition-colors tracking-wide">
           [GitHub]
         </a>
       </div>
