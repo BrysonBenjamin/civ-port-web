@@ -119,7 +119,7 @@ export default function Home() {
       <div
         className={`fixed bottom-6 right-6 z-20 flex gap-5 font-[family-name:var(--font-geist-mono)] text-xs text-white/35 transition-opacity duration-200 ${isExiting ? "opacity-0 pointer-events-none" : ""}`}
       >
-        <a href="#" className="hover:text-white/70 transition-colors tracking-wide">
+        <a href="https://x.com/Ric3_F4rmer" target="_blank" rel="noopener noreferrer" className="hover:text-white/70 transition-colors tracking-wide">
           [X / Twitter]
         </a>
         <a href="https://github.com/BrysonBenjamin" target="_blank" rel="noopener noreferrer" className="hover:text-white/70 transition-colors tracking-wide">
