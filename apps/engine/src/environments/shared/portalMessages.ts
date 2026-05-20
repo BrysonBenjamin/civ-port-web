@@ -55,7 +55,7 @@ function isWorldgenScenePayload(value: unknown): value is WorldgenScenePayload {
       value.worldgen === undefined ||
       (
         isRecord(value.worldgen) &&
-        (value.worldgen.mapType === 'pangaea' || value.worldgen.mapType === 'continents') &&
+        (value.worldgen.mapType === 'pangaea' || value.worldgen.mapType === 'continents' || value.worldgen.mapType === 'archipelago' || value.worldgen.mapType === 'small-continents') &&
         typeof value.worldgen.seed === 'number' &&
         typeof value.worldgen.isWrapped === 'boolean' &&
         typeof value.worldgen.riverDensity === 'number'
