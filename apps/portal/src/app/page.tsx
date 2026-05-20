@@ -1,11 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { GeneratedWorldSnapshot } from "@civ/logic";
 import { DEFAULT_WORLDGEN_SETTINGS, generateWorldSnapshot } from "@civ/logic";
-import LandingEngine from "@/components/LandingEngine";
+
+// ssr: false is load-bearing — the Cloudflare Edge Worker enforces a 10ms CPU
+// budget per request (Error 1102). Static-importing LandingEngine pulls in the
+// EngineProvider iframe logic during the SSR pass and reliably blows that budget.
+const LandingEngine = dynamic(() => import("@/components/LandingEngine"), { ssr: false });
 
 interface GenerateStats {
   seed: number;
