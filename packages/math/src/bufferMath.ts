@@ -191,6 +191,13 @@ function resolveEffectiveFeatureForEncoding(
     return "mountains";
   }
 
+  // Woods and rainforest on hills retain their feature type so the shader
+  // applies forest surface coloring. Hill relief is still detected by the
+  // shader via the elevation field (hillReliefMask), so geometry is unaffected.
+  if (tile.feature === "woods" || tile.feature === "rainforest") {
+    return tile.feature;
+  }
+
   if (isHillRelief(tile)) {
     return "hills";
   }

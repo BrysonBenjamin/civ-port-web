@@ -938,7 +938,7 @@ export default function TileGrid({
         const isWoodsNode = equal(surfaceFeatureTypeNode as any, float(1.0)) as any;
         const isRainforestNode = equal(surfaceFeatureTypeNode as any, float(3.0)) as any;
         const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
-        const isFloodplainsNode = equal(surfaceFeatureTypeNode as any, float(8.0)) as any;
+        const isFloodplainsNode = equal(surfaceFeatureTypeNode as any, float(10.0)) as any;
 
         const plainsBase = mul(vec3(plainsColor as any), brightnessMask);
         const grasslandBase = mul(vec3(grasslandColor as any), brightnessMask);
@@ -1188,7 +1188,7 @@ export default function TileGrid({
       const featureAwareLandRoughnessNode = select(
         isMarsh,
         marshRoughnessNode,
-        select(equal(featureTypeNode, float(8.0)), floodplainRoughnessNode, landRoughnessNode),
+        select(equal(featureTypeNode, float(10.0)), floodplainRoughnessNode, landRoughnessNode),
       );
       const roughnessNode = select(
         isOcean,
@@ -1205,7 +1205,7 @@ export default function TileGrid({
         select(
           isMarsh,
           float(0.08),
-          select(equal(featureTypeNode, float(8.0)), float(0.04), float(0.02)),
+          select(equal(featureTypeNode, float(10.0)), float(0.04), float(0.02)),
         ),
       ) as any;
 
