@@ -285,6 +285,7 @@ describe("terrain validation", () => {
 describe("terrain feature resolution", () => {
   it("keeps hot saturated tropics on a plains foundation for rainforest pairing", () => {
     expect(resolveBaseTerrain(0.58, 0.7, 0.8)).toBe("plains");
+    expect(resolveBaseTerrain(0.58, 0.68, 0.6)).toBe("plains");
     expect(resolveBaseTerrain(0.58, 0.46, 0.8)).toBe("grassland");
   });
 
@@ -324,7 +325,7 @@ describe("terrain feature resolution", () => {
         0.22,
         0.18,
         0.67,
-        0.66,
+        0.61,
         1,
         0,
       ),
@@ -337,7 +338,7 @@ describe("terrain feature resolution", () => {
         0.22,
         0.18,
         0.67,
-        0.66,
+        0.61,
         1,
         1.8,
       ),

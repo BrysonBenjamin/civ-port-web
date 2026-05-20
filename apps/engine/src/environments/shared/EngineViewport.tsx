@@ -15,7 +15,10 @@ import TileGrid from '../../TileGrid';
 import CityBorderOverlay from '../../CityBorderOverlay';
 import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
-import LowPolySceneProps from '../../LowPolySceneProps';
+import LowPolySceneProps, {
+  buildLowPolySceneDebugSnapshot,
+  type LowPolySceneDebugSnapshot,
+} from '../../LowPolySceneProps';
 import ReliefPrimitiveInstanced from '../../ReliefPrimitiveInstanced';
 import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
@@ -221,6 +224,17 @@ function postEnginePerfMetric(
   }, '*');
 }
 
+function postEngineRenderDebug(
+  scope: 'sceneFeatures' | 'lowPolySceneProps' | 'assetFetch',
+  payload: Record<string, unknown>,
+) {
+  window.parent.postMessage({
+    type: 'ENGINE_RENDER_DEBUG',
+    scope,
+    payload,
+  }, '*');
+}
+
 function sphericalToCartesian(
   azimuthDeg: number,
   elevationDeg: number,
@@ -422,6 +436,89 @@ function TerrainPaletteDebugPanel({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+interface SceneFeatureDebugSummary {
+  readonly woodsTiles: number;
+  readonly rainforestTiles: number;
+  readonly visibleFeatureTiles: number;
+  readonly fogFeatureTiles: number;
+}
+
+function RenderDebugPanel({
+  renderProfile,
+  sceneFeatureDebug,
+  lowPolyDebug,
+  lowPolyThemeActive,
+}: {
+  renderProfile: EngineRenderProfile;
+  sceneFeatureDebug: SceneFeatureDebugSummary;
+  lowPolyDebug: LowPolySceneDebugSnapshot | null;
+  lowPolyThemeActive: boolean;
+}) {
+  return (
+    <div
+      data-testid="render-debug-panel"
+      style={{
+        position: 'absolute',
+        top: 16,
+        right: 16,
+        zIndex: 24,
+        width: 320,
+        padding: 12,
+        borderRadius: 10,
+        background: 'rgba(14, 18, 20, 0.9)',
+        color: '#f2efe3',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: 12,
+        lineHeight: 1.45,
+        backdropFilter: 'blur(10px)',
+        border: '1px solid rgba(242, 239, 227, 0.14)',
+        boxShadow: '0 12px 30px rgba(0, 0, 0, 0.22)',
+        whiteSpace: 'pre-wrap',
+      }}
+    >
+      <div
+        style={{
+          marginBottom: 10,
+          fontWeight: 700,
+          letterSpacing: '0.04em',
+          textTransform: 'uppercase',
+        }}
+      >
+        Render Debug
+      </div>
+      <div>{`Profile: ${renderProfile}`}</div>
+      <div>{`Low Poly Theme: ${lowPolyThemeActive ? 'active' : 'inactive'}`}</div>
+      <div>{`Scene woods tiles: ${sceneFeatureDebug.woodsTiles}`}</div>
+      <div>{`Scene rainforest tiles: ${sceneFeatureDebug.rainforestTiles}`}</div>
+      <div>{`Scene visible tree tiles: ${sceneFeatureDebug.visibleFeatureTiles}`}</div>
+      <div>{`Scene fog tree tiles: ${sceneFeatureDebug.fogFeatureTiles}`}</div>
+      {lowPolyDebug ? (
+        <>
+          <div style={{ marginTop: 10 }}>{`Low poly wrap band: ${lowPolyDebug.wrapBandKey}`}</div>
+          <div>{`Low poly visible tiles: ${lowPolyDebug.totalVisibleTiles}`}</div>
+          <div>{`Low poly woods tiles: ${lowPolyDebug.woodsTiles}`}</div>
+          <div>{`Low poly rainforest tiles: ${lowPolyDebug.rainforestTiles}`}</div>
+          <div>{`Low poly suppressed tree tiles: ${lowPolyDebug.suppressedTreeTiles}`}</div>
+          <div>{`Low poly prop batches: ${lowPolyDebug.propBatchCount} (${lowPolyDebug.propInstanceCount} instances)`}</div>
+          <div>{`Low poly asset batches: ${lowPolyDebug.assetBatchCount} (${lowPolyDebug.assetInstanceCount} instances)`}</div>
+          <div style={{ marginTop: 8, fontWeight: 700 }}>Asset batches</div>
+          {lowPolyDebug.assetBatches.length === 0 ? (
+            <div>none</div>
+          ) : (
+            lowPolyDebug.assetBatches.map((batch) => (
+              <div key={batch.key}>
+                {`${batch.key}: ${batch.instanceCount} instances, ${batch.status}${batch.renderableCount !== undefined ? `, ${batch.renderableCount} meshes` : ''}${batch.errorMessage ? `, error=${batch.errorMessage}` : ''}`}
+              </div>
+            ))
+          )}
+        </>
+      ) : (
+        <div style={{ marginTop: 10 }}>Low poly debug snapshot pending.</div>
+      )}
     </div>
   );
 }
@@ -1037,17 +1134,14 @@ export default function EngineViewport({
   children,
 }: EngineViewportProps) {
   const initialParams = useMemo(
-    () => (
-      enableDebugTools
-        ? new URLSearchParams(window.location.search)
-        : new URLSearchParams()
-    ),
-    [enableDebugTools],
+    () => (typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search)),
+    [],
   );
   const showLightDebug = enableDebugTools && initialParams.has('lightdebug');
   const showTerrainGrid = enableDebugTools && initialParams.has('terraingrid');
   const showSplineDebug = enableDebugTools && initialParams.has('splines');
   const showYieldsDefault = enableDebugTools && initialParams.has('yields');
+  const renderDebugEnabled = initialParams.get('renderdebug') === '1';
   const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
   const enableSceneShadows = renderProfileConfig.enableSceneShadows;
   const terrainSurfaceSampler = useMemo(
@@ -1077,6 +1171,7 @@ export default function EngineViewport({
       : DEFAULT_TERRAIN_PALETTE_ID,
   );
   const [showYieldBillboards, setShowYieldBillboards] = useState(showYieldsDefault);
+  const [lowPolySceneDebug, setLowPolySceneDebug] = useState<LowPolySceneDebugSnapshot | null>(null);
   const terrainPalette = useMemo<TerrainPalettePreset>(
     () => getTerrainPalettePreset(terrainPaletteId),
     [terrainPaletteId],
@@ -1180,6 +1275,120 @@ export default function EngineViewport({
   }, [cameraPolicy, worldBounds]);
   const reliefPrimitiveStyle = renderProfileConfig.reliefPrimitiveStyle;
   const lowPolySceneTheme = renderProfileConfig.themeId === 'lowPolyFacets';
+  const sceneFeatureDebug = useMemo<SceneFeatureDebugSummary>(() => {
+    let woodsTiles = 0;
+    let rainforestTiles = 0;
+    let visibleFeatureTiles = 0;
+    let fogFeatureTiles = 0;
+
+    for (const tile of Object.values(sceneData?.mapData ?? {})) {
+      if (tile.feature !== 'woods' && tile.feature !== 'rainforest') {
+        continue;
+      }
+
+      if (tile.feature === 'woods') {
+        woodsTiles += 1;
+      } else {
+        rainforestTiles += 1;
+      }
+
+      const visibility = tile.visibility ?? 2;
+      if (visibility === 1) {
+        fogFeatureTiles += 1;
+      } else if (visibility > 1) {
+        visibleFeatureTiles += 1;
+      }
+    }
+
+    return {
+      woodsTiles,
+      rainforestTiles,
+      visibleFeatureTiles,
+      fogFeatureTiles,
+    };
+  }, [sceneData?.mapData]);
+  const lowPolySceneDebugPreview = useMemo<LowPolySceneDebugSnapshot | null>(() => {
+    if (!renderDebugEnabled || !lowPolySceneTheme || !sceneData) {
+      return null;
+    }
+
+    return buildLowPolySceneDebugSnapshot(
+      sceneData.mapData,
+      terrainSurfaceSampler,
+      wrappedWorldBands[0] ?? { key: 'center', x: 0, z: 0 },
+      curvature,
+    );
+  }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneData, terrainSurfaceSampler, wrappedWorldBands]);
+  const effectiveLowPolySceneDebug = lowPolySceneDebug ?? lowPolySceneDebugPreview;
+  const debugAssetPaths = useMemo(
+    () => Array.from(new Set((effectiveLowPolySceneDebug?.assetBatches ?? []).map((batch) => batch.assetPath))),
+    [effectiveLowPolySceneDebug],
+  );
+
+  useEffect(() => {
+    if (!lowPolySceneTheme) {
+      setLowPolySceneDebug(null);
+    }
+  }, [lowPolySceneTheme, renderProfile]);
+
+  useEffect(() => {
+    if (!renderDebugEnabled) {
+      return;
+    }
+
+    const payload = {
+      renderProfile,
+      lowPolyThemeActive: lowPolySceneTheme,
+      sceneFeatureDebug,
+    };
+    console.warn('[RenderDebug][sceneFeatures]', JSON.stringify(payload));
+    postEngineRenderDebug('sceneFeatures', payload);
+  }, [lowPolySceneTheme, renderDebugEnabled, renderProfile, sceneFeatureDebug]);
+
+  useEffect(() => {
+    if (!renderDebugEnabled || !effectiveLowPolySceneDebug) {
+      return;
+    }
+
+    console.warn('[RenderDebug][lowPolySceneProps]', JSON.stringify(effectiveLowPolySceneDebug));
+    postEngineRenderDebug('lowPolySceneProps', effectiveLowPolySceneDebug as unknown as Record<string, unknown>);
+  }, [effectiveLowPolySceneDebug, renderDebugEnabled]);
+
+  useEffect(() => {
+    if (!renderDebugEnabled || debugAssetPaths.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void Promise.all(debugAssetPaths.map(async (assetPath) => {
+      try {
+        const response = await fetch(assetPath, { method: 'HEAD' });
+        return {
+          assetPath,
+          ok: response.ok,
+          status: response.status,
+        };
+      } catch (error) {
+        return {
+          assetPath,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    })).then((results) => {
+      if (cancelled) {
+        return;
+      }
+
+      console.warn('[RenderDebug][assetFetch]', JSON.stringify(results));
+      postEngineRenderDebug('assetFetch', { results });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debugAssetPaths, renderDebugEnabled]);
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', background }}>
@@ -1197,6 +1406,14 @@ export default function EngineViewport({
         <TerrainPaletteDebugPanel
           paletteId={terrainPaletteId}
           onPaletteChange={setTerrainPaletteId}
+        />
+      )}
+      {renderDebugEnabled && (
+        <RenderDebugPanel
+          renderProfile={renderProfile}
+          sceneFeatureDebug={sceneFeatureDebug}
+          lowPolyDebug={effectiveLowPolySceneDebug}
+          lowPolyThemeActive={lowPolySceneTheme}
         />
       )}
       <Canvas
@@ -1300,6 +1517,8 @@ export default function EngineViewport({
                   terrainSurfaceSampler={terrainSurfaceSampler}
                   wrapBand={band}
                   curvature={curvature}
+                  renderDebug={renderDebugEnabled}
+                  onDebugSnapshotChange={band.key === 'center' ? setLowPolySceneDebug : undefined}
                 />
               ))
               : null}

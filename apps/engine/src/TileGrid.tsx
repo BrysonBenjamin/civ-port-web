@@ -935,6 +935,8 @@ export default function TileGrid({
         const isSnowNode = equal(terrainTypeNode as any, float(6.0)) as any;
         const isCoastNode = equal(terrainTypeNode as any, float(7.0)) as any;
         const isLakeNode = equal(terrainTypeNode as any, float(8.0)) as any;
+        const isWoodsNode = equal(surfaceFeatureTypeNode as any, float(1.0)) as any;
+        const isRainforestNode = equal(surfaceFeatureTypeNode as any, float(3.0)) as any;
         const isMarshNode = equal(surfaceFeatureTypeNode as any, float(4.0)) as any;
         const isFloodplainsNode = equal(surfaceFeatureTypeNode as any, float(8.0)) as any;
 
@@ -1043,6 +1045,29 @@ export default function TileGrid({
           styledHillSurfaceColor,
           hillSurfaceMask,
         );
+        const lowPolyFeatureNoise = smoothstep(
+          float(0.28),
+          float(0.76),
+          add(mul(macroNoise, float(0.62)), mul(detailNoise, float(0.38))),
+        );
+        const woodsFeatureSurfaceColor = mix(
+          hillAwareLandSurfaceColor,
+          mix(
+            vec3(color(LOW_POLY_FACETS_THEME.featureSurface.woods.visible) as any),
+            hillAwareLandSurfaceColor,
+            float(0.18),
+          ),
+          mix(float(0.22), float(0.42), lowPolyFeatureNoise),
+        );
+        const rainforestFeatureSurfaceColor = mix(
+          hillAwareLandSurfaceColor,
+          mix(
+            vec3(color(LOW_POLY_FACETS_THEME.featureSurface.rainforest.visible) as any),
+            hillAwareLandSurfaceColor,
+            float(0.12),
+          ),
+          mix(float(0.28), float(0.54), lowPolyFeatureNoise),
+        );
 
         const staticWaterSurfaceColor = mix(
           mul(vec3(oceanColor as any), mix(float(0.82), float(1.05), staticWaterNoise)),
@@ -1075,9 +1100,21 @@ export default function TileGrid({
           mul(smoothstep(float(0.38), float(0.9), animatedWaterRipple), float(0.22)),
         );
 
-        const styledLandColor = mix(
-          baseColorVec,
-          select(
+        const featureAwareLandSurfaceColor = isLowPolyFacetsProfile
+          ? select(
+            isWoodsNode,
+            woodsFeatureSurfaceColor,
+            select(
+              isRainforestNode,
+              rainforestFeatureSurfaceColor,
+              select(
+                isMarshNode,
+                marshSurfaceColor,
+                select(isFloodplainsNode, floodplainSurfaceColor, hillAwareLandSurfaceColor),
+              ),
+            ),
+          )
+          : select(
             isMarshNode,
             marshSurfaceColor,
             select(
@@ -1085,7 +1122,10 @@ export default function TileGrid({
               floodplainSurfaceColor,
               hillAwareLandSurfaceColor,
             ),
-          ),
+          );
+        const styledLandColor = mix(
+          baseColorVec,
+          featureAwareLandSurfaceColor,
           topSurfaceBlend,
         );
 

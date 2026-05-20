@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
+import { AssetManifest } from '@civ/assets';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import type {
   ImprovementType,
@@ -15,6 +16,11 @@ import {
   resolveTerrainAttachmentPoints,
 } from './terrain/terrainAttachmentPlacement';
 import type { TerrainSurfaceSampler } from './terrain/terrainSurfaceSampler';
+import FeatureAssetInstanced, {
+  type FeatureAssetDebugState,
+  type FeatureInstanceTransform,
+  type FeatureMaterialRule,
+} from './FeatureAssetInstanced';
 import {
   resolveLowPolyCityCenterStyle,
   resolveLowPolyFeatureStyle,
@@ -30,6 +36,32 @@ interface LowPolyScenePropsProps {
   readonly terrainSurfaceSampler?: TerrainSurfaceSampler;
   readonly wrapBand?: WrappedWorldBand;
   readonly curvature?: WorldCurvatureSettings | null;
+  readonly renderDebug?: boolean;
+  readonly onDebugSnapshotChange?: (snapshot: LowPolySceneDebugSnapshot) => void;
+}
+
+export interface LowPolySceneAssetDebugEntry {
+  readonly key: string;
+  readonly assetPath: string;
+  readonly instanceCount: number;
+  readonly status: 'queued' | 'ready' | 'error';
+  readonly renderableCount?: number;
+  readonly errorMessage?: string;
+}
+
+export interface LowPolySceneDebugSnapshot {
+  readonly wrapBandKey: string;
+  readonly totalVisibleTiles: number;
+  readonly woodsTiles: number;
+  readonly rainforestTiles: number;
+  readonly visibleTreeTiles: number;
+  readonly fogTreeTiles: number;
+  readonly suppressedTreeTiles: number;
+  readonly propBatchCount: number;
+  readonly propInstanceCount: number;
+  readonly assetBatchCount: number;
+  readonly assetInstanceCount: number;
+  readonly assetBatches: readonly LowPolySceneAssetDebugEntry[];
 }
 
 interface PropInstance {
@@ -47,7 +79,27 @@ interface PropBatch {
   readonly instances: PropInstance[];
 }
 
+interface AssetBatch {
+  readonly key: string;
+  readonly assetPath: string;
+  readonly targetHeight: number;
+  readonly materialRules: readonly FeatureMaterialRule[];
+  readonly instances: FeatureInstanceTransform[];
+}
+
+interface LowPolySceneBatchSet {
+  readonly propBatches: readonly PropBatch[];
+  readonly assetBatches: readonly AssetBatch[];
+  readonly debugSnapshot: LowPolySceneDebugSnapshot;
+}
+
 const DEFAULT_WRAP_BAND: WrappedWorldBand = { key: 'center', x: 0, z: 0 };
+const LOW_POLY_WOODS_TREE_HEIGHT = 0.58;
+const LOW_POLY_RAINFOREST_TREE_HEIGHT = 0.68;
+
+function sumInstanceCount<T extends { readonly instances: readonly unknown[] }>(batches: readonly T[]): number {
+  return batches.reduce((total, batch) => total + batch.instances.length, 0);
+}
 
 function seededFloat(seed: number): number {
   const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -66,10 +118,16 @@ function resolveImprovementType(
 
 function createGeometry(shape: LowPolyPropShape): THREE.BufferGeometry {
   switch (shape) {
-    case 'treeCluster':
-      return new THREE.ConeGeometry(0.28, 0.9, 6, 1);
-    case 'canopyStack':
-      return new THREE.ConeGeometry(0.34, 1.08, 5, 2);
+    case 'treeCluster': {
+      const geometry = new THREE.ConeGeometry(0.34, 1.54, 6, 1);
+      geometry.translate(0, 0.77, 0);
+      return geometry;
+    }
+    case 'canopyStack': {
+      const geometry = new THREE.ConeGeometry(0.44, 1.84, 5, 2);
+      geometry.translate(0, 0.92, 0);
+      return geometry;
+    }
     case 'wetPatch':
       return new THREE.CylinderGeometry(0.34, 0.42, 0.12, 6, 1);
     case 'reefFan':
@@ -151,14 +209,20 @@ function applyInstanceTransforms(
   mesh.computeBoundingSphere();
 }
 
-function buildPropInstances(
+interface PositionedAttachmentInstance {
+  readonly position: THREE.Vector3;
+  readonly rotationY: number;
+  readonly scale: number;
+}
+
+function buildAttachmentInstances(
   tile: EngineTileSnapshot,
   style: LowPolyPropStyle,
   slot: 'feature' | 'resource' | 'improvement' | 'city',
   terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
-): readonly PropInstance[] {
+): readonly PositionedAttachmentInstance[] {
   const seed = (tile.coord.q + 37) * 211 + (tile.coord.r + 53) * 431 + slot.length * 17;
   const attachmentPoints = resolveTerrainAttachmentPoints(tile, terrainSurfaceSampler, style.placement, seed);
 
@@ -177,9 +241,53 @@ function buildPropInstances(
     return {
       position,
       rotationY: attachmentPoint.rotationY + (seededFloat(seed + index * 17 + 5) - 0.5) * 0.2,
-      scale: new THREE.Vector3(baseScale, baseScale, baseScale),
+      scale: baseScale,
     };
   });
+}
+
+function buildPropInstances(
+  tile: EngineTileSnapshot,
+  style: LowPolyPropStyle,
+  slot: 'feature' | 'resource' | 'improvement' | 'city',
+  terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
+): readonly PropInstance[] {
+  return buildAttachmentInstances(
+    tile,
+    style,
+    slot,
+    terrainSurfaceSampler,
+    wrapBand,
+    curvature,
+  ).map((instance) => ({
+    position: instance.position,
+    rotationY: instance.rotationY,
+    scale: new THREE.Vector3(instance.scale, instance.scale, instance.scale),
+  }));
+}
+
+function buildAssetInstances(
+  tile: EngineTileSnapshot,
+  style: LowPolyPropStyle,
+  slot: 'feature',
+  terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
+): readonly FeatureInstanceTransform[] {
+  return buildAttachmentInstances(
+    tile,
+    style,
+    slot,
+    terrainSurfaceSampler,
+    wrapBand,
+    curvature,
+  ).map((instance) => ({
+    position: instance.position,
+    rotation: instance.rotationY,
+    scale: instance.scale,
+  }));
 }
 
 function pushBatchInstance(
@@ -225,18 +333,116 @@ function pushBatchInstance(
   });
 }
 
+function buildTreeMaterialRules(
+  feature: 'woods' | 'rainforest',
+  style: LowPolyPropStyle,
+  visibilityState: 'visible' | 'fog',
+): readonly FeatureMaterialRule[] {
+  const canopyColor = visibilityState === 'visible' ? style.baseColor : style.fogBaseColor;
+  const canopyEmissive = visibilityState === 'visible' ? style.accentColor : style.fogAccentColor;
+  const canopyEmissiveIntensity = visibilityState === 'visible' ? 0.08 : 0.03;
+  const barkColor = visibilityState === 'visible'
+    ? feature === 'woods'
+      ? '#70563c'
+      : '#7a5c40'
+    : '#5f5045';
+  const barkEmissive = visibilityState === 'visible'
+    ? feature === 'woods'
+      ? '#2f2419'
+      : '#34281d'
+    : '#2b241f';
+
+  return [
+    {
+      color: canopyColor,
+      emissive: canopyEmissive,
+      emissiveIntensity: canopyEmissiveIntensity,
+      roughness: 0.98,
+      metalness: 0.0,
+      flatShading: true,
+    },
+    {
+      match: /trunk|bark|stem|wood|log/i,
+      color: barkColor,
+      emissive: barkEmissive,
+      emissiveIntensity: visibilityState === 'visible' ? 0.02 : 0.01,
+      roughness: 1.0,
+      metalness: 0.0,
+      flatShading: true,
+    },
+  ];
+}
+
+function pushTreeAssetBatch(
+  batches: Map<string, AssetBatch>,
+  feature: 'woods' | 'rainforest',
+  style: LowPolyPropStyle,
+  tile: EngineTileSnapshot,
+  terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
+): void {
+  const visibilityState = resolveLowPolyVisibilityState(tile.visibility);
+  if (visibilityState === 'unexplored') {
+    return;
+  }
+
+  const assetPath = feature === 'woods'
+    ? AssetManifest.models.features.WOODS
+    : AssetManifest.models.features.RAINFOREST;
+  const targetHeight = feature === 'woods'
+    ? LOW_POLY_WOODS_TREE_HEIGHT
+    : LOW_POLY_RAINFOREST_TREE_HEIGHT;
+  const key = `${feature}:${visibilityState}`;
+  const existing = batches.get(key);
+  const instances = buildAssetInstances(
+    tile,
+    style,
+    'feature',
+    terrainSurfaceSampler,
+    wrapBand,
+    curvature,
+  );
+
+  if (instances.length === 0) {
+    return;
+  }
+
+  if (existing) {
+    existing.instances.push(...instances);
+    return;
+  }
+
+  batches.set(key, {
+    key,
+    assetPath,
+    targetHeight,
+    materialRules: buildTreeMaterialRules(feature, style, visibilityState),
+    instances: [...instances],
+  });
+}
+
 function buildLowPolyBatches(
   mapData: Record<string, EngineTileSnapshot>,
   terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
-): PropBatch[] {
-  const batches = new Map<string, PropBatch>();
+): LowPolySceneBatchSet {
+  const propBatches = new Map<string, PropBatch>();
+  const assetBatches = new Map<string, AssetBatch>();
+  let totalVisibleTiles = 0;
+  let woodsTiles = 0;
+  let rainforestTiles = 0;
+  let visibleTreeTiles = 0;
+  let fogTreeTiles = 0;
+  let suppressedTreeTiles = 0;
 
   for (const tile of Object.values(mapData)) {
-    if ((tile.visibility ?? 0) === 0) {
+    const visibilityState = resolveLowPolyVisibilityState(tile.visibility);
+    if (visibilityState === 'unexplored') {
       continue;
     }
+    totalVisibleTiles += 1;
 
     const improvementType = resolveImprovementType(tile.improvement);
     const hasImprovement = improvementType !== null;
@@ -244,7 +450,7 @@ function buildLowPolyBatches(
 
     if (hasCity) {
       pushBatchInstance(
-        batches,
+        propBatches,
         resolveLowPolyCityCenterStyle(tile.ownerId),
         tile,
         'city',
@@ -256,7 +462,7 @@ function buildLowPolyBatches(
 
     if (tile.resource) {
       pushBatchInstance(
-        batches,
+        propBatches,
         resolveLowPolyResourceStyle(tile.resource as ResourceType, tile.baseTerrain),
         tile,
         'resource',
@@ -268,7 +474,7 @@ function buildLowPolyBatches(
 
     if (improvementType) {
       pushBatchInstance(
-        batches,
+        propBatches,
         resolveLowPolyImprovementStyle(improvementType),
         tile,
         'improvement',
@@ -282,20 +488,85 @@ function buildLowPolyBatches(
     const suppressFeature =
       hasImprovement && tile.feature !== 'volcano' && tile.feature !== 'reef' && tile.feature !== 'ice';
 
+    if (tile.feature === 'woods' || tile.feature === 'rainforest') {
+      if (tile.feature === 'woods') {
+        woodsTiles += 1;
+      } else {
+        rainforestTiles += 1;
+      }
+
+      if (visibilityState === 'visible') {
+        visibleTreeTiles += 1;
+      } else {
+        fogTreeTiles += 1;
+      }
+
+      if (suppressFeature) {
+        suppressedTreeTiles += 1;
+      }
+    }
+
     if (featureStyle && !suppressFeature) {
-      pushBatchInstance(
-        batches,
-        featureStyle,
-        tile,
-        'feature',
-        terrainSurfaceSampler,
-        wrapBand,
-        curvature,
-      );
+      if (tile.feature === 'woods' || tile.feature === 'rainforest') {
+        pushTreeAssetBatch(
+          assetBatches,
+          tile.feature,
+          featureStyle,
+          tile,
+          terrainSurfaceSampler,
+          wrapBand,
+          curvature,
+        );
+      } else {
+        pushBatchInstance(
+          propBatches,
+          featureStyle,
+          tile,
+          'feature',
+          terrainSurfaceSampler,
+          wrapBand,
+          curvature,
+        );
+      }
     }
   }
 
-  return Array.from(batches.values()).sort((left, right) => left.key.localeCompare(right.key));
+  const propBatchList = Array.from(propBatches.values()).sort((left, right) => left.key.localeCompare(right.key));
+  const assetBatchList = Array.from(assetBatches.values()).sort((left, right) => left.key.localeCompare(right.key));
+  const debugSnapshot: LowPolySceneDebugSnapshot = {
+    wrapBandKey: wrapBand.key,
+    totalVisibleTiles,
+    woodsTiles,
+    rainforestTiles,
+    visibleTreeTiles,
+    fogTreeTiles,
+    suppressedTreeTiles,
+    propBatchCount: propBatchList.length,
+    propInstanceCount: sumInstanceCount(propBatchList),
+    assetBatchCount: assetBatchList.length,
+    assetInstanceCount: sumInstanceCount(assetBatchList),
+    assetBatches: assetBatchList.map((batch) => ({
+      key: batch.key,
+      assetPath: batch.assetPath,
+      instanceCount: batch.instances.length,
+      status: 'queued',
+    })),
+  };
+
+  return {
+    propBatches: propBatchList,
+    assetBatches: assetBatchList,
+    debugSnapshot,
+  };
+}
+
+export function buildLowPolySceneDebugSnapshot(
+  mapData: Record<string, EngineTileSnapshot>,
+  terrainSurfaceSampler: TerrainSurfaceSampler | undefined,
+  wrapBand: WrappedWorldBand,
+  curvature?: WorldCurvatureSettings | null,
+): LowPolySceneDebugSnapshot {
+  return buildLowPolyBatches(mapData, terrainSurfaceSampler, wrapBand, curvature).debugSnapshot;
 }
 
 function BatchMesh({ batch }: { batch: PropBatch }) {
@@ -320,9 +591,72 @@ function BatchMesh({ batch }: { batch: PropBatch }) {
       args={[geometry, material, batch.instances.length]}
       castShadow={false}
       receiveShadow={false}
+      frustumCulled={false}
       renderOrder={9}
     />
   );
+}
+
+function AssetBatchMesh({
+  batch,
+  onDebugStateChange,
+}: {
+  batch: AssetBatch;
+  onDebugStateChange?: (state: FeatureAssetDebugState) => void;
+}) {
+  return (
+    <FeatureAssetInstanced
+      assetPath={batch.assetPath}
+      instances={batch.instances}
+      targetHeight={batch.targetHeight}
+      materialRules={batch.materialRules}
+      castShadow={false}
+      receiveShadow={false}
+      debugKey={batch.key}
+      onDebugStateChange={onDebugStateChange}
+    />
+  );
+}
+
+interface AssetBatchErrorBoundaryProps {
+  readonly resetKey: string;
+  readonly onError: (message: string) => void;
+  readonly children: ReactNode;
+}
+
+interface AssetBatchErrorBoundaryState {
+  readonly hasError: boolean;
+}
+
+class AssetBatchErrorBoundary extends Component<
+  AssetBatchErrorBoundaryProps,
+  AssetBatchErrorBoundaryState
+> {
+  override state: AssetBatchErrorBoundaryState = {
+    hasError: false,
+  };
+
+  static getDerivedStateFromError(): AssetBatchErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: unknown): void {
+    this.props.onError(error instanceof Error ? error.message : String(error));
+  }
+
+  override componentDidUpdate(prevProps: AssetBatchErrorBoundaryProps): void {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) {
+      return null;
+    }
+
+    return this.props.children;
+  }
 }
 
 export default function LowPolySceneProps({
@@ -330,21 +664,114 @@ export default function LowPolySceneProps({
   terrainSurfaceSampler,
   wrapBand = DEFAULT_WRAP_BAND,
   curvature,
+  renderDebug = false,
+  onDebugSnapshotChange,
 }: LowPolyScenePropsProps) {
-  const batches = useMemo(
+  if (renderDebug) {
+    console.warn('[RenderDebug][lowPolyScenePropsRender]', wrapBand.key);
+  }
+  const { propBatches, assetBatches, debugSnapshot: baseDebugSnapshot } = useMemo(
     () => buildLowPolyBatches(mapData, terrainSurfaceSampler, wrapBand, curvature),
     [curvature, mapData, terrainSurfaceSampler, wrapBand],
   );
+  const [assetDebugStateByKey, setAssetDebugStateByKey] = useState<Record<string, LowPolySceneAssetDebugEntry>>({});
 
-  if (batches.length === 0) {
+  useEffect(() => {
+    setAssetDebugStateByKey({});
+  }, [baseDebugSnapshot.assetBatchCount, baseDebugSnapshot.assetInstanceCount, wrapBand.key]);
+
+  const handleAssetDebugStateChange = useCallback((state: FeatureAssetDebugState) => {
+    if (!state.key) {
+      return;
+    }
+
+    setAssetDebugStateByKey((current) => {
+      const nextEntry: LowPolySceneAssetDebugEntry = {
+        key: state.key!,
+        assetPath: state.assetPath,
+        instanceCount: state.instanceCount,
+        status: state.status,
+        renderableCount: state.renderableCount,
+      };
+      const previous = current[state.key!];
+      if (
+        previous
+        && previous.status === nextEntry.status
+        && previous.instanceCount === nextEntry.instanceCount
+        && previous.renderableCount === nextEntry.renderableCount
+        && previous.assetPath === nextEntry.assetPath
+      ) {
+        return current;
+      }
+
+      return {
+        ...current,
+        [state.key!]: nextEntry,
+      };
+    });
+  }, []);
+
+  const handleAssetDebugError = useCallback((batch: AssetBatch, message: string) => {
+    setAssetDebugStateByKey((current) => ({
+      ...current,
+      [batch.key]: {
+        key: batch.key,
+        assetPath: batch.assetPath,
+        instanceCount: batch.instances.length,
+        status: 'error',
+        errorMessage: message,
+      },
+    }));
+  }, []);
+
+  const debugSnapshot = useMemo<LowPolySceneDebugSnapshot>(() => {
+    if (!renderDebug) {
+      return baseDebugSnapshot;
+    }
+
+    return {
+      ...baseDebugSnapshot,
+      assetBatches: baseDebugSnapshot.assetBatches.map((batch) => assetDebugStateByKey[batch.key] ?? batch),
+    };
+  }, [assetDebugStateByKey, baseDebugSnapshot, renderDebug]);
+
+  useEffect(() => {
+    if (renderDebug) {
+      console.warn('[RenderDebug][lowPolyScenePropsLocal]', JSON.stringify(debugSnapshot));
+    }
+  }, [debugSnapshot, renderDebug]);
+
+  useEffect(() => {
+    if (!renderDebug || !onDebugSnapshotChange) {
+      return;
+    }
+
+    onDebugSnapshotChange(debugSnapshot);
+  }, [debugSnapshot, onDebugSnapshotChange, renderDebug]);
+
+  if (propBatches.length === 0 && assetBatches.length === 0) {
     return null;
   }
 
   return (
     <group>
-      {batches.map((batch) => (
+      {propBatches.map((batch) => (
         <BatchMesh key={batch.key} batch={batch} />
       ))}
+      <Suspense fallback={null}>
+        {assetBatches.map((batch) => (
+          <AssetBatchErrorBoundary
+            key={batch.key}
+            resetKey={`${batch.key}:${batch.instances.length}`}
+            onError={(message) => handleAssetDebugError(batch, message)}
+          >
+            <AssetBatchMesh
+              batch={batch}
+              onDebugStateChange={renderDebug ? handleAssetDebugStateChange : undefined}
+            />
+          </AssetBatchErrorBoundary>
+        ))}
+      </Suspense>
     </group>
   );
 }

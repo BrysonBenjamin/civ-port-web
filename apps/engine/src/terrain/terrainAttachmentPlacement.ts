@@ -5,6 +5,7 @@ import { TILE_TOP_Y } from './reliefProfiles';
 import type { TerrainSurfaceSample, TerrainSurfaceSampler } from './terrainSurfaceSampler';
 
 export type TerrainAttachmentPlacementBias = 'high-pocket' | 'center' | 'flat' | 'any';
+export type TerrainAttachmentSupportMode = 'center' | 'footprint-min' | 'footprint-average';
 
 export interface TerrainAttachmentPlacementProfile {
   readonly instanceCount: number;
@@ -13,6 +14,8 @@ export interface TerrainAttachmentPlacementProfile {
   readonly maxScale: number;
   readonly baseLift: number;
   readonly placementBias: TerrainAttachmentPlacementBias;
+  readonly supportMode?: TerrainAttachmentSupportMode;
+  readonly supportRadius?: number;
   readonly candidateCount?: number;
   readonly searchRadius?: number;
 }
@@ -36,6 +39,14 @@ interface RankedCandidate {
 
 const DEFAULT_SEARCH_RADIUS = HexConstants.SIZE * 0.72;
 const DEFAULT_CANDIDATE_MULTIPLIER = 18;
+const SUPPORT_SAMPLE_DIRECTIONS = [
+  [1, 0],
+  [0.5, 0.8660254037844386],
+  [-0.5, 0.8660254037844386],
+  [-1, 0],
+  [-0.5, -0.8660254037844386],
+  [0.5, -0.8660254037844386],
+] as const;
 
 export function resolveTerrainAttachmentPoints(
   tile: Pick<EngineTileSnapshot, 'hex_id' | 'coord'>,
@@ -122,9 +133,17 @@ export function resolveTerrainAttachmentPoints(
       placement.maxScale,
       seededFloat(seedSalt + selected.length * 53 + 31),
     );
+    const worldY = resolveAttachmentSupportY(
+      terrainSurfaceSampler,
+      candidate.sample,
+      candidate.worldX,
+      candidate.worldZ,
+      placement,
+      scale,
+    );
     selected.push({
       worldX: candidate.worldX,
-      worldY: candidate.sample.y + placement.baseLift,
+      worldY,
       worldZ: candidate.worldZ,
       rotationY: seededFloat(seedSalt + selected.length * 61 + 37) * Math.PI * 2,
       scale,
@@ -200,6 +219,40 @@ function resolveSlopeNeighbor(
   }
 
   return neighbor.y;
+}
+
+function resolveAttachmentSupportY(
+  sampler: TerrainSurfaceSampler,
+  sample: TerrainSurfaceSample,
+  worldX: number,
+  worldZ: number,
+  placement: TerrainAttachmentPlacementProfile,
+  scale: number,
+): number {
+  const supportMode = placement.supportMode ?? 'center';
+  if (supportMode === 'center') {
+    return sample.y + placement.baseLift;
+  }
+
+  const supportRadius = (placement.supportRadius ?? placement.footprintRadius) * Math.max(0.72, scale);
+  const supportSamples = [sample.y];
+
+  for (const [dx, dz] of SUPPORT_SAMPLE_DIRECTIONS) {
+    const supportSample = sampler.sample(
+      worldX + (dx * supportRadius),
+      worldZ + (dz * supportRadius),
+    );
+    if (!supportSample || supportSample.tileHexId !== sample.tileHexId) {
+      continue;
+    }
+    supportSamples.push(supportSample.y);
+  }
+
+  const contactY = supportMode === 'footprint-average'
+    ? supportSamples.reduce((sum, value) => sum + value, 0) / supportSamples.length
+    : Math.min(...supportSamples);
+
+  return contactY + placement.baseLift;
 }
 
 function scoreTerrainCandidate(

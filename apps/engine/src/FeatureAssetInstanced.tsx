@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -26,6 +26,14 @@ export interface FeatureSwayOptions {
   readonly verticalAmplitude?: number;
 }
 
+export interface FeatureAssetDebugState {
+  readonly key?: string;
+  readonly assetPath: string;
+  readonly instanceCount: number;
+  readonly renderableCount: number;
+  readonly status: 'ready';
+}
+
 interface PreparedRenderable {
   readonly key: string;
   readonly geometry: THREE.BufferGeometry;
@@ -40,6 +48,8 @@ interface FeatureAssetInstancedProps {
   readonly castShadow?: boolean;
   readonly receiveShadow?: boolean;
   readonly sway?: FeatureSwayOptions;
+  readonly debugKey?: string;
+  readonly onDebugStateChange?: (state: FeatureAssetDebugState) => void;
 }
 
 function matchesMaterialRule(
@@ -157,6 +167,8 @@ export default function FeatureAssetInstanced({
   castShadow = true,
   receiveShadow = true,
   sway,
+  debugKey,
+  onDebugStateChange,
 }: FeatureAssetInstancedProps) {
   const gltf = useLoader(GLTFLoader, assetPath);
   const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
@@ -218,6 +230,20 @@ export default function FeatureAssetInstanced({
     applyInstanceTransforms(state.clock.elapsedTime);
   });
 
+  useEffect(() => {
+    if (!onDebugStateChange || instances.length === 0) {
+      return;
+    }
+
+    onDebugStateChange({
+      key: debugKey,
+      assetPath,
+      instanceCount: instances.length,
+      renderableCount: renderables.length,
+      status: 'ready',
+    });
+  }, [assetPath, debugKey, instances.length, onDebugStateChange, renderables.length]);
+
   if (instances.length === 0) return null;
 
   return (
@@ -231,6 +257,7 @@ export default function FeatureAssetInstanced({
           args={[renderable.geometry, renderable.material, instances.length]}
           castShadow={castShadow}
           receiveShadow={receiveShadow}
+          frustumCulled={false}
         />
       ))}
     </group>
