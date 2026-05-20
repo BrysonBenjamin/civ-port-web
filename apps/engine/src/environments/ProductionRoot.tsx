@@ -83,7 +83,7 @@ function ProductionLoadingState() {
           textTransform: 'uppercase',
         }}
       >
-        Waiting for worldgen scene
+        
       </div>
     </div>
   );
