@@ -4,6 +4,11 @@ import { CanvasTexture, SRGBColorSpace } from 'three';
 import * as THREE from 'three';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import type { YieldModifier } from '@civ/types';
+import type { EngineRenderProfile } from './environments/shared/types';
+import {
+  isLowPolyFacetsProfile,
+  resolveLowPolyYieldTone,
+} from './environments/shared/lowPolyTheme';
 import { getTileWorldAnchor } from './terrain/tilePlacement';
 import {
   applyWrappedWorldOffset,
@@ -35,6 +40,7 @@ interface BillboardBatch {
 interface YieldBillboardInstancedProps {
   readonly mapData: Record<string, EngineTileSnapshot>;
   readonly visible: boolean;
+  readonly renderProfile?: EngineRenderProfile;
   readonly wrapBand?: WrappedWorldBand;
   readonly curvature?: WorldCurvatureSettings | null;
 }
@@ -44,7 +50,16 @@ interface BillboardBatchMeshProps {
   readonly instances: readonly BillboardInstance[];
 }
 
-function createBillboardTexture(label: string, amount: number, color: string): CanvasTexture {
+function createBillboardTexture(
+  label: string,
+  amount: number,
+  color: string,
+  options?: {
+    readonly stroke?: string;
+    readonly text?: string;
+    readonly lowPoly?: boolean;
+  },
+): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 192;
   canvas.height = 96;
@@ -55,16 +70,32 @@ function createBillboardTexture(label: string, amount: number, color: string): C
   }
 
   context.clearRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = 'rgba(10, 12, 18, 0.78)';
-  context.strokeStyle = color;
-  context.lineWidth = 5;
+  context.fillStyle = options?.lowPoly ? color : 'rgba(10, 12, 18, 0.78)';
+  context.strokeStyle = options?.stroke ?? color;
+  context.lineWidth = options?.lowPoly ? 6 : 5;
   context.beginPath();
-  context.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 22);
+
+  if (options?.lowPoly) {
+    const inset = 10;
+    const halfHeight = canvas.height / 2;
+    context.moveTo(inset + 18, inset);
+    context.lineTo(canvas.width - inset - 18, inset);
+    context.lineTo(canvas.width - inset, halfHeight);
+    context.lineTo(canvas.width - inset - 18, canvas.height - inset);
+    context.lineTo(inset + 18, canvas.height - inset);
+    context.lineTo(inset, halfHeight);
+    context.closePath();
+  } else {
+    context.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 22);
+  }
+
   context.fill();
   context.stroke();
 
-  context.fillStyle = '#f5f7fa';
-  context.font = '700 40px ui-sans-serif, system-ui, sans-serif';
+  context.fillStyle = options?.text ?? '#f5f7fa';
+  context.font = options?.lowPoly
+    ? '700 38px ui-monospace, SFMono-Regular, Menlo, monospace'
+    : '700 40px ui-sans-serif, system-ui, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(`${label}${amount}`, canvas.width / 2, canvas.height / 2 + 2);
@@ -156,10 +187,12 @@ function BillboardBatchMesh({ texture, instances }: BillboardBatchMeshProps) {
 export default function YieldBillboardInstanced({
   mapData,
   visible,
+  renderProfile = 'default',
   wrapBand = { key: 'center', x: 0, z: 0 },
   curvature,
 }: YieldBillboardInstancedProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const lowPolyYields = isLowPolyFacetsProfile(renderProfile);
   const batches = useMemo(
     () => (visible ? buildBillboardBatches(mapData, wrapBand, curvature) : []),
     [curvature, mapData, visible, wrapBand],
@@ -170,6 +203,24 @@ export default function YieldBillboardInstanced({
 
     for (const batch of batches) {
       const [yieldKey, amountText] = batch.textureKey.split(':') as [YieldKey, string];
+      if (lowPolyYields) {
+        const presentation = resolveLowPolyYieldTone(yieldKey);
+        result.set(
+          batch.textureKey,
+          createBillboardTexture(
+            presentation.label,
+            Number.parseInt(amountText, 10),
+            presentation.fill,
+            {
+              stroke: presentation.stroke,
+              text: presentation.text,
+              lowPoly: true,
+            },
+          ),
+        );
+        continue;
+      }
+
       const presentation = YIELD_PRESENTATION[yieldKey];
       result.set(
         batch.textureKey,
@@ -182,7 +233,7 @@ export default function YieldBillboardInstanced({
     }
 
     return result;
-  }, [batches]);
+  }, [batches, lowPolyYields]);
 
   useEffect(() => {
     return () => {

@@ -1,14 +1,29 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { resolvePlayRenderProfile } from "@/lib/playRenderProfiles";
+import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 
 const DEFAULT_ENGINE_URL = "http://localhost:5173";
 const ENGINE_CONNECT_TIMEOUT_MS = 1600;
 
 type EngineConnectionState = "checking" | "connected" | "unreachable";
 
-function buildUrl(url: string, attempt: number): string {
-  return `${url}${url.includes("?") ? "&" : "?"}env=production&attempt=${attempt}`;
+function buildUrl(
+  url: string,
+  attempt: number,
+  renderProfile: string,
+  renderDebugEnabled: boolean,
+): string {
+  const params = new URLSearchParams();
+  params.set("env", "production");
+  params.set("renderProfile", renderProfile);
+  params.set("attempt", String(attempt));
+  if (renderDebugEnabled) {
+    params.set("renderdebug", "1");
+  }
+
+  return `${url}${url.includes("?") ? "&" : "?"}${params.toString()}`;
 }
 
 export function normalizeEngineUrl(url: string | undefined): string {
@@ -75,19 +90,49 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const engineUrl = normalizeEngineUrl(process.env.NEXT_PUBLIC_ENGINE_URL);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [connectionState, setConnectionState] = useState<EngineConnectionState>("checking");
+  const [hasMounted, setHasMounted] = useState(false);
   const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
   const [frameAttempt, setFrameAttempt] = useState(0);
+  const [locationSearch, setLocationSearch] = useState(
+    typeof window === "undefined" ? "" : window.location.search,
+  );
   const pendingRef = useRef<object[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
   const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
+  const renderProfile = resolvePlayRenderProfile(new URLSearchParams(locationSearch).get("renderProfile"));
+  const renderDebugEnabled = useMemo(
+    () => new URLSearchParams(locationSearch).get("renderdebug") === "1",
+    [locationSearch],
+  );
+  const frameSrc = buildUrl(engineUrl, frameAttempt, renderProfile, renderDebugEnabled);
+  const frameIdentity = `${engineUrl}|${renderProfile}|${renderDebugEnabled ? "renderdebug" : "normal"}`;
   const connected = connectionState === "connected";
   const engineUnavailable = connectionState === "unreachable";
 
   useEffect(() => {
+    setHasMounted(true);
+  }, []);
+
+  useEffect(() => {
     setWebGpuSupported("gpu" in navigator);
   }, []);
+
+  useEffect(() => {
+    const syncLocationSearch = () => setLocationSearch(window.location.search);
+    syncLocationSearch();
+    window.addEventListener("popstate", syncLocationSearch);
+    window.addEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    return () => {
+      window.removeEventListener("popstate", syncLocationSearch);
+      window.removeEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    };
+  }, []);
+
+  useEffect(() => {
+    setConnectionState("checking");
+  }, [frameIdentity]);
 
   const sendToEngine = useCallback((msg: object) => {
     const m = msg as Record<string, unknown>;
@@ -181,13 +226,15 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
           </a>
           <p className="text-xs text-slate-600">Chrome 113+ · Edge 113+ · Chrome on Android 113+</p>
         </div>
-      ) : (
+      ) : hasMounted ? (
         <iframe
           ref={iframeRef}
-          src={buildUrl(engineUrl, frameAttempt)}
+          src={frameSrc}
           className={`fixed inset-0 z-0 h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
           title="Game Engine"
         />
+      ) : (
+        <div className="fixed inset-0 z-0 bg-black" />
       )}
       {engineUnavailable ? (
         <div

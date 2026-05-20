@@ -11,7 +11,11 @@ import {
 } from '@civ/math';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import { createHexEdges, resolveTileRelief, type OwnedHexEdge } from '@civ/types';
-import type { EngineEdgeOverlayConfig } from './environments/shared/types';
+import type { EngineEdgeOverlayConfig, EngineRenderProfile } from './environments/shared/types';
+import {
+  isLowPolyFacetsProfile,
+  resolveLowPolyEdgeColor,
+} from './environments/shared/lowPolyTheme';
 import { HexConstants } from './constants';
 import {
   applyWrappedWorldOffset,
@@ -22,6 +26,7 @@ import {
 interface HexEdgeOverlayProps {
   mapData: Record<string, EngineTileSnapshot>;
   edgeOverlay?: EngineEdgeOverlayConfig;
+  renderProfile?: EngineRenderProfile;
   wrapBand?: WrappedWorldBand;
   curvature?: WorldCurvatureSettings | null;
 }
@@ -33,6 +38,7 @@ interface EdgeStripInstance {
   outerEnd: readonly [number, number];
   color: string;
   emissive: string;
+  emissiveIntensity: number;
   opacity: number;
 }
 
@@ -72,7 +78,23 @@ function resolveEdgeSurfaceLift(tile: EngineTileSnapshot): number {
 function resolveEdgeStyle(
   edgeType: 'river' | 'cliff',
   visibility: number | undefined,
-): Pick<EdgeStripInstance, 'color' | 'emissive' | 'opacity'> & { depth: number } | null {
+  renderProfile: EngineRenderProfile,
+): Pick<EdgeStripInstance, 'color' | 'emissive' | 'emissiveIntensity' | 'opacity'> & { depth: number } | null {
+  if (isLowPolyFacetsProfile(renderProfile)) {
+    const lowPolyStyle = resolveLowPolyEdgeColor(edgeType, visibility);
+    if (!lowPolyStyle) {
+      return null;
+    }
+
+    return {
+      color: lowPolyStyle.color,
+      emissive: lowPolyStyle.emissive,
+      emissiveIntensity: edgeType === 'river' ? 0.42 : 0.2,
+      opacity: lowPolyStyle.opacity,
+      depth: lowPolyStyle.depth,
+    };
+  }
+
   if (visibility === 0) {
     return null;
   }
@@ -83,15 +105,17 @@ function resolveEdgeStyle(
     return {
       color: isFogged ? '#70818d' : '#4ea4eb',
       emissive: isFogged ? '#1f2b33' : '#10304f',
+      emissiveIntensity: 0.8,
       opacity: isFogged ? 0.7 : 0.96,
       depth: 0.12,
     };
   }
 
   return {
-    color: isFogged ? '#8f7764' : '#d0a178',
-    emissive: isFogged ? '#2f231b' : '#4d3527',
-    opacity: isFogged ? 0.75 : 0.96,
+    color: isFogged ? '#8a786a' : '#b89679',
+    emissive: isFogged ? '#16110d' : '#241a14',
+    emissiveIntensity: 0.28,
+    opacity: isFogged ? 0.72 : 0.88,
     depth: 0.17,
   };
 }
@@ -106,10 +130,11 @@ function buildEdgeStrip(
     readonly [number, number],
     readonly [number, number],
   ],
+  renderProfile: EngineRenderProfile,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
-  const style = resolveEdgeStyle(edgeType, tile.visibility);
+  const style = resolveEdgeStyle(edgeType, tile.visibility, renderProfile);
   if (!style) return null;
 
   const stripY =
@@ -130,6 +155,7 @@ function buildEdgeStrip(
     outerEnd,
     color: style.color,
     emissive: style.emissive,
+    emissiveIntensity: style.emissiveIntensity,
     opacity: style.opacity,
   };
 }
@@ -173,6 +199,7 @@ function buildOwnedEdgeStrip(
   hexId: string,
   tile: EngineTileSnapshot,
   edge: OwnedHexEdge,
+  renderProfile: EngineRenderProfile,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
@@ -183,15 +210,16 @@ function buildOwnedEdgeStrip(
     tile.coord,
     getVisibleHexSideForOwnedEdge(edge),
     HexConstants.SIZE,
-    resolveEdgeStyle(edgeType, tile.visibility)?.depth ?? 0,
+    resolveEdgeStyle(edgeType, tile.visibility, renderProfile)?.depth ?? 0,
   );
-  return buildEdgeStrip(`${hexId}:${edge}:${edgeType}`, tile, edgeType, stripPoints, wrapBand, curvature);
+  return buildEdgeStrip(`${hexId}:${edge}:${edgeType}`, tile, edgeType, stripPoints, renderProfile, wrapBand, curvature);
 }
 
 function buildVisibleSideStrip(
   centerTile: EngineTileSnapshot,
   mapData: Record<string, EngineTileSnapshot>,
   side: VisibleHexSide,
+  renderProfile: EngineRenderProfile,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
 ): EdgeStripInstance | null {
@@ -206,13 +234,14 @@ function buildVisibleSideStrip(
     centerTile.coord,
     side,
     HexConstants.SIZE,
-    resolveEdgeStyle(edgeType, centerTile.visibility)?.depth ?? 0,
+    resolveEdgeStyle(edgeType, centerTile.visibility, renderProfile)?.depth ?? 0,
   );
   return buildEdgeStrip(
     `${centerTile.hex_id}:${side}:${edgeType}`,
     centerTile,
     edgeType,
     stripPoints,
+    renderProfile,
     wrapBand,
     curvature,
   );
@@ -221,6 +250,7 @@ function buildVisibleSideStrip(
 export default function HexEdgeOverlay({
   mapData,
   edgeOverlay,
+  renderProfile = 'default',
   wrapBand = { key: 'center', x: 0, z: 0 },
   curvature,
 }: HexEdgeOverlayProps) {
@@ -231,7 +261,7 @@ export default function HexEdgeOverlay({
 
         Object.entries(mapData).forEach(([hexId, tile]) => {
           (['NE', 'E', 'SE'] as const).forEach((edge) => {
-            const strip = buildOwnedEdgeStrip(hexId, tile, edge, wrapBand, curvature);
+            const strip = buildOwnedEdgeStrip(hexId, tile, edge, renderProfile, wrapBand, curvature);
             if (strip) {
               nextStrips.push(strip);
             }
@@ -246,7 +276,7 @@ export default function HexEdgeOverlay({
           if (!centerTile) return [];
 
           return VISIBLE_HEX_SIDES
-            .map((side) => buildVisibleSideStrip(centerTile, mapData, side, wrapBand, curvature))
+            .map((side) => buildVisibleSideStrip(centerTile, mapData, side, renderProfile, wrapBand, curvature))
             .filter((strip): strip is EdgeStripInstance => strip !== null);
         })()
         : (() => {
@@ -254,7 +284,7 @@ export default function HexEdgeOverlay({
 
           Object.entries(mapData).forEach(([hexId, tile]) => {
             (['NE', 'E', 'SE'] as const).forEach((edge) => {
-              const strip = buildOwnedEdgeStrip(hexId, tile, edge, wrapBand, curvature);
+              const strip = buildOwnedEdgeStrip(hexId, tile, edge, renderProfile, wrapBand, curvature);
               if (strip) {
                 nextStrips.push(strip);
               }
@@ -306,7 +336,7 @@ export default function HexEdgeOverlay({
       edgeStrips: strips,
       cornerMarkers: nextCornerMarkers,
     };
-  }, [curvature, edgeOverlay, mapData, wrapBand]);
+  }, [curvature, edgeOverlay, mapData, renderProfile, wrapBand]);
 
   return (
     <group>
@@ -319,7 +349,7 @@ export default function HexEdgeOverlay({
           <meshStandardMaterial
             color={strip.color}
             emissive={strip.emissive}
-            emissiveIntensity={0.8}
+            emissiveIntensity={strip.emissiveIntensity}
             transparent
             opacity={strip.opacity}
             side={THREE.DoubleSide}

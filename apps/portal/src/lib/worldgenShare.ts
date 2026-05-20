@@ -8,11 +8,13 @@ interface BuildWorldgenUrlOptions {
   readonly baseUrl?: string;
   readonly pathname?: string;
   readonly recipe?: string;
+  readonly renderProfile?: string;
 }
 
 interface WorldgenSearchParseResult {
   readonly settings: WorldgenSettings | null;
   readonly recipe: WorldgenRecipe | null;
+  readonly renderProfile: string | null;
 }
 
 function formatRiverDensity(value: number): string {
@@ -82,6 +84,7 @@ function parseRecipeFromSearch(params: URLSearchParams): WorldgenRecipe | null {
 export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   const params = new URLSearchParams(search);
   const recipe = parseRecipeFromSearch(params);
+  const renderProfile = params.get("renderProfile");
 
   const seedParam = params.get("seed");
   const mapTypeParam = params.get("mapType");
@@ -106,6 +109,7 @@ export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   if (recipe) {
     return {
       recipe,
+      renderProfile,
       settings: {
         ...recipe.worldgen,
         ...(mapType ? { mapType } : {}),
@@ -120,6 +124,7 @@ export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   if (seedParam !== null && (!Number.isInteger(seed) || !Number.isFinite(seed))) {
     return {
       recipe: null,
+      renderProfile,
       settings: mapType ? { mapType } : null,
     };
   }
@@ -130,6 +135,7 @@ export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   ) {
     return {
       recipe: null,
+      renderProfile,
       settings: {
         ...(mapType ? { mapType } : {}),
         ...(seed !== undefined ? { seed } : {}),
@@ -140,12 +146,14 @@ export function parseWorldgenSearch(search: string): WorldgenSearchParseResult {
   if (seed === undefined && mapType === undefined && isWrapped === undefined && riverDensity === undefined && mapSize === undefined) {
     return {
       recipe: null,
+      renderProfile,
       settings: null,
     };
   }
 
   return {
     recipe: null,
+    renderProfile,
     settings: {
       ...(mapType ? { mapType } : {}),
       ...(seed !== undefined ? { seed } : {}),
@@ -174,6 +182,10 @@ export function buildWorldgenSearchParams(
 
   if (options.recipe) {
     params.set("recipe", encodeBase64Url(options.recipe));
+  }
+
+  if (options.renderProfile) {
+    params.set("renderProfile", options.renderProfile);
   }
 
   return params;

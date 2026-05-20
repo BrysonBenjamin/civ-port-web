@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench:relief": "pnpm --filter @civ/portal exec playwright test -c playwright.engine-relief.config.ts"
   },
   "dependencies": {
     "@civ/assets": "workspace:*",

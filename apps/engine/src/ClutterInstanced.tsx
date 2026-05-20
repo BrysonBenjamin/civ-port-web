@@ -9,7 +9,13 @@ import {
   type WorldCurvatureSettings,
   type WrappedWorldBand,
 } from './terrain/wrappedWorld';
-import { isHillGradeTile, isMountainGradeTile } from './terrain/tilePlacement';
+import { isMountainGradeTile } from './terrain/tilePlacement';
+import {
+  resolveTerrainAttachmentPoints,
+  sampleTileSurfaceCenter,
+  type TerrainAttachmentPlacementProfile,
+} from './terrain/terrainAttachmentPlacement';
+import type { TerrainSurfaceSampler } from './terrain/terrainSurfaceSampler';
 import FeatureAssetInstanced, {
   type FeatureInstanceTransform,
   type FeatureMaterialRule,
@@ -23,18 +29,18 @@ function seededRand(seed: number): number {
 
 interface ClutterInstancedProps {
   mapData: Record<string, MapTile>;
-  // CPU terrain sampler — when present, trees are lifted to the terrain surface.
-  // Provided by App.tsx once the heightmap compute pass completes.
-  heightSampler?: (worldX: number, worldZ: number) => number;
+  terrainSurfaceSampler?: TerrainSurfaceSampler;
   terrainPalette: TerrainPalettePreset;
   wrapBand?: WrappedWorldBand;
   curvature?: WorldCurvatureSettings | null;
   animate?: boolean;
   castShadow?: boolean;
   receiveShadow?: boolean;
+  renderMountainAssets?: boolean;
 }
 
 interface MapTile {
+  hex_id: string;
   feature: TerrainFeature;
   coord: { q: number; r: number };
   visibility?: number;
@@ -63,6 +69,28 @@ const TREE_SWAY: FeatureSwayOptions = {
   speed: 1.15,
   rotationAmplitude: 0.06,
   verticalAmplitude: 0.18,
+};
+
+const WOODS_ATTACHMENT_PROFILE: TerrainAttachmentPlacementProfile = {
+  instanceCount: 4,
+  footprintRadius: 0.16,
+  minScale: 0.74,
+  maxScale: 1.04,
+  baseLift: 0,
+  placementBias: 'high-pocket',
+  candidateCount: 64,
+  searchRadius: 0.64,
+};
+
+const RAINFOREST_ATTACHMENT_PROFILE: TerrainAttachmentPlacementProfile = {
+  instanceCount: 3,
+  footprintRadius: 0.18,
+  minScale: 0.82,
+  maxScale: 1.08,
+  baseLift: 0,
+  placementBias: 'high-pocket',
+  candidateCount: 52,
+  searchRadius: 0.58,
 };
 
 function createFeatureVisibilityBatches(): FeatureVisibilityBatches {
@@ -96,7 +124,7 @@ function buildFeatureBatches(
   mapData: Record<string, MapTile>,
   wrapBand: WrappedWorldBand,
   curvature?: WorldCurvatureSettings | null,
-  heightSampler?: (worldX: number, worldZ: number) => number,
+  terrainSurfaceSampler?: TerrainSurfaceSampler,
 ): FeatureBatches {
   const batches: FeatureBatches = {
     woods: createFeatureVisibilityBatches(),
@@ -115,68 +143,46 @@ function buildFeatureBatches(
     if (visibilityBucket === 'hidden') continue;
 
     const [cx, cz] = axialToWorld(tile.coord.q, tile.coord.r, HexConstants.SIZE);
-    const groundY = heightSampler ? heightSampler(cx, cz) : 0;
-    const hillGrade = isHillGradeTile(tile);
     const hillBiasSeed = (tile.coord.q + 17) * 97 + (tile.coord.r + 29) * 131;
+    const centerSample = sampleTileSurfaceCenter(tile, terrainSurfaceSampler);
+    const groundY = centerSample.y;
 
     if (tile.feature === 'woods') {
-      const total = hillGrade ? 3 : 4;
-      const hillBiasAngle = seededRand(hillBiasSeed) * Math.PI * 2;
-      for (let i = 0; i < total; i++) {
-        const angleNoise = seededRand(seedBase * 7 + i * 13);
-        const radiusNoise = seededRand(seedBase * 11 + i * 17);
-        const flankSign = i === 0 ? -1 : i === 1 ? 1 : 0;
-        const angle = hillGrade
-          ? (
-            flankSign === 0
-              ? hillBiasAngle + Math.PI + (angleNoise - 0.5) * 0.54
-              : hillBiasAngle
-                + flankSign * (0.98 + radiusNoise * 0.28)
-                + (angleNoise - 0.5) * 0.26
-          )
-          : angleNoise * Math.PI * 2;
-        const radius = hillGrade
-          ? (
-            flankSign === 0
-              ? 0.24 + radiusNoise * 0.08
-              : 0.3 + radiusNoise * 0.1
-          )
-          : radiusNoise * 0.42;
-        const rotation = seededRand(seedBase * 19 + i * 5) * Math.PI * 2;
-        const scale = (hillGrade ? 0.76 : 0.82) + seededRand(seedBase * 23 + i * 7) * (hillGrade ? 0.24 : 0.34);
-        const tx = cx + Math.cos(angle) * radius;
-        const tz = cz + Math.sin(angle) * (hillGrade ? radius * 1.04 : radius);
-        const ty = heightSampler ? heightSampler(tx, tz) : groundY;
-
-        const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
-        batches.woods[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
+      const placements = resolveTerrainAttachmentPoints(
+        tile,
+        terrainSurfaceSampler,
+        WOODS_ATTACHMENT_PROFILE,
+        hillBiasSeed + seedBase * 41,
+      );
+      for (const placement of placements) {
+        const position = applyWrappedWorldOffset(
+          new THREE.Vector3(placement.worldX, placement.worldY, placement.worldZ),
+          wrapBand,
+          curvature,
+        );
+        batches.woods[visibilityBucket].push(
+          makeFeatureInstance(position.x, position.y, position.z, placement.rotationY, placement.scale),
+        );
       }
       continue;
     }
 
     if (tile.feature === 'rainforest') {
-      const total = hillGrade ? 2 : 3;
-      const hillBiasAngle = seededRand(hillBiasSeed * 1.7 + 31) * Math.PI * 2;
-      for (let i = 0; i < total; i++) {
-        const angleNoise = seededRand(seedBase * 29 + i * 11);
-        const radiusNoise = seededRand(seedBase * 31 + i * 3);
-        const flankSign = i === 0 ? -1 : 1;
-        const angle = hillGrade
-          ? hillBiasAngle
-            + flankSign * (1.04 + radiusNoise * 0.18)
-            + (angleNoise - 0.5) * 0.22
-          : angleNoise * Math.PI * 2;
-        const radius = hillGrade
-          ? 0.28 + radiusNoise * 0.08
-          : radiusNoise * 0.34;
-        const rotation = seededRand(seedBase * 37 + i * 5) * Math.PI * 2;
-        const scale = (hillGrade ? 0.84 : 0.92) + seededRand(seedBase * 41 + i * 9) * (hillGrade ? 0.18 : 0.24);
-        const tx = cx + Math.cos(angle) * radius;
-        const tz = cz + Math.sin(angle) * (hillGrade ? radius * 1.04 : radius);
-        const ty = heightSampler ? heightSampler(tx, tz) : groundY;
-
-        const position = applyWrappedWorldOffset(new THREE.Vector3(tx, ty, tz), wrapBand, curvature);
-        batches.rainforest[visibilityBucket].push(makeFeatureInstance(position.x, position.y, position.z, rotation, scale));
+      const placements = resolveTerrainAttachmentPoints(
+        tile,
+        terrainSurfaceSampler,
+        RAINFOREST_ATTACHMENT_PROFILE,
+        hillBiasSeed + seedBase * 53,
+      );
+      for (const placement of placements) {
+        const position = applyWrappedWorldOffset(
+          new THREE.Vector3(placement.worldX, placement.worldY, placement.worldZ),
+          wrapBand,
+          curvature,
+        );
+        batches.rainforest[visibilityBucket].push(
+          makeFeatureInstance(position.x, position.y, position.z, placement.rotationY, placement.scale),
+        );
       }
       continue;
     }
@@ -210,17 +216,18 @@ function buildFeatureBatches(
 
 export default function ClutterInstanced({
   mapData,
-  heightSampler,
+  terrainSurfaceSampler,
   terrainPalette,
   wrapBand = { key: 'center', x: 0, z: 0 },
   curvature,
   animate = true,
   castShadow = true,
   receiveShadow = true,
+  renderMountainAssets = true,
 }: ClutterInstancedProps) {
   const featureBatches = useMemo(
-    () => buildFeatureBatches(mapData, wrapBand, curvature, heightSampler),
-    [curvature, mapData, heightSampler, wrapBand],
+    () => buildFeatureBatches(mapData, wrapBand, curvature, terrainSurfaceSampler),
+    [curvature, mapData, terrainSurfaceSampler, wrapBand],
   );
 
   const woodsMaterialRules = useMemo<FeatureMaterialRule[]>(
@@ -420,22 +427,26 @@ export default function ClutterInstanced({
         castShadow={castShadow}
         receiveShadow={receiveShadow}
       />
-      <FeatureAssetInstanced
-        assetPath={AssetManifest.models.features.MOUNTAINS}
-        instances={featureBatches.mountains.visible}
-        targetHeight={MOUNTAIN_HEIGHT}
-        materialRules={mountainMaterialRules}
-        castShadow={castShadow}
-        receiveShadow={receiveShadow}
-      />
-      <FeatureAssetInstanced
-        assetPath={AssetManifest.models.features.MOUNTAINS}
-        instances={featureBatches.mountains.fog}
-        targetHeight={MOUNTAIN_HEIGHT}
-        materialRules={mountainFogMaterialRules}
-        castShadow={castShadow}
-        receiveShadow={receiveShadow}
-      />
+      {renderMountainAssets && (
+        <FeatureAssetInstanced
+          assetPath={AssetManifest.models.features.MOUNTAINS}
+          instances={featureBatches.mountains.visible}
+          targetHeight={MOUNTAIN_HEIGHT}
+          materialRules={mountainMaterialRules}
+          castShadow={castShadow}
+          receiveShadow={receiveShadow}
+        />
+      )}
+      {renderMountainAssets && (
+        <FeatureAssetInstanced
+          assetPath={AssetManifest.models.features.MOUNTAINS}
+          instances={featureBatches.mountains.fog}
+          targetHeight={MOUNTAIN_HEIGHT}
+          materialRules={mountainFogMaterialRules}
+          castShadow={castShadow}
+          receiveShadow={receiveShadow}
+        />
+      )}
       <FeatureAssetInstanced
         assetPath={AssetManifest.models.features.POND}
         instances={featureBatches.marsh.visible}

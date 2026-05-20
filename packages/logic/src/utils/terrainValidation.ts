@@ -8,6 +8,7 @@ import {
   type TerrainFeature,
   resolveReliefFromFeature,
 } from "@civ/types";
+import { canPlaceRainforestFeature, canPlaceWoodsFeature } from "./terrainFeatureLegality";
 
 export interface TileConfigurationValidation {
   readonly isValid: boolean;
@@ -164,12 +165,22 @@ function validateTileInput({
       }
       return valid();
     case "woods":
-    case "rainforest":
-      if (isWater || baseTerrain === "snow" || baseTerrain === "desert") {
-        return invalid(`${feature === "woods" ? "Forest" : "Rainforest"} cannot be placed on water, Snow, or Desert.`);
+      if (isWater) {
+        return invalid("Forest cannot be placed on water.");
       }
       if (isMountainGrade) {
-        return invalid(`${feature === "woods" ? "Forest" : "Rainforest"} cannot be placed on mountain-grade relief.`);
+        return invalid("Forest cannot be placed on mountain-grade relief.");
+      }
+      if (!canPlaceWoodsFeature(baseTerrain, relief)) {
+        return invalid("Forest cannot be placed on Desert or Snow.");
+      }
+      return valid();
+    case "rainforest":
+      if (!canPlaceRainforestFeature(baseTerrain, relief)) {
+        if (isMountainGrade) {
+          return invalid("Rainforest can only be placed on Plains or Plains Hills.");
+        }
+        return invalid("Rainforest can only be placed on Plains or Plains Hills.");
       }
       return valid();
     case "marsh":

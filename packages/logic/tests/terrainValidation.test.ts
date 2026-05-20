@@ -20,7 +20,7 @@ import {
   resolveTileRelief,
   type Tile,
 } from "@civ/types";
-import { generateHexMap, generateWorldSnapshot, resolveProvisionalFeature } from "../src/worldgen";
+import { generateHexMap, generateWorldSnapshot, resolveBaseTerrain, resolveProvisionalFeature } from "../src/worldgen";
 import { validateImprovementPlacement } from "../src/utils/improvementValidation";
 import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/terrainValidation";
 import { computeWorldBounds, computeWorldBoundsFromMapData } from "../../../apps/engine/src/constants";
@@ -220,6 +220,35 @@ describe("terrain validation", () => {
     expect(result.reason).toMatch(/mountain-grade relief/i);
   });
 
+  it("rejects rainforest on non-plains terrain", () => {
+    const result = validateTileConfiguration(
+      TERRAIN_TYPE_IDS.grassland,
+      0.58,
+      FEATURE_TYPE_IDS.rainforest,
+    );
+
+    expect(result.isValid).toBe(false);
+    expect(result.reason).toMatch(/plains or plains hills/i);
+  });
+
+  it("rejects woods on desert flat and hill relief", () => {
+    const flatResult = validateTileConfiguration(
+      TERRAIN_TYPE_IDS.desert,
+      0.32,
+      FEATURE_TYPE_IDS.woods,
+    );
+    const hillResult = validateTileConfiguration(
+      TERRAIN_TYPE_IDS.desert,
+      0.58,
+      FEATURE_TYPE_IDS.woods,
+    );
+
+    expect(flatResult.isValid).toBe(false);
+    expect(flatResult.reason).toMatch(/desert or snow/i);
+    expect(hillResult.isValid).toBe(false);
+    expect(hillResult.reason).toMatch(/desert or snow/i);
+  });
+
   it("rejects forests on mountain-grade relief", () => {
     const result = validateTileConfiguration(
       TERRAIN_TYPE_IDS.grassland,
@@ -254,10 +283,16 @@ describe("terrain validation", () => {
 });
 
 describe("terrain feature resolution", () => {
+  it("keeps hot saturated tropics on a plains foundation for rainforest pairing", () => {
+    expect(resolveBaseTerrain(0.58, 0.7, 0.8)).toBe("plains");
+    expect(resolveBaseTerrain(0.58, 0.68, 0.6)).toBe("plains");
+    expect(resolveBaseTerrain(0.58, 0.46, 0.8)).toBe("grassland");
+  });
+
   it("prefers rainforest for hot humid tropics while keeping cooler saturated grassland marshy", () => {
     expect(
       resolveProvisionalFeature(
-        "grassland",
+        "plains",
         "flat",
         0.22,
         0.18,
@@ -285,12 +320,12 @@ describe("terrain feature resolution", () => {
   it("lets tropical rainforest bias promote humid hot tiles without globally raising rainforest density", () => {
     expect(
       resolveProvisionalFeature(
-        "grassland",
+        "plains",
         "flat",
         0.22,
         0.18,
         0.67,
-        0.66,
+        0.61,
         1,
         0,
       ),
@@ -298,12 +333,12 @@ describe("terrain feature resolution", () => {
 
     expect(
       resolveProvisionalFeature(
-        "grassland",
+        "plains",
         "flat",
         0.22,
         0.18,
         0.67,
-        0.66,
+        0.61,
         1,
         1.8,
       ),
@@ -326,7 +361,7 @@ describe("terrain feature resolution", () => {
 
     expect(
       resolveProvisionalFeature(
-        "grassland",
+        "plains",
         "hills",
         0.22,
         0.18,
@@ -336,6 +371,21 @@ describe("terrain feature resolution", () => {
         1,
       ),
     ).toBe("rainforest");
+  });
+
+  it("keeps hot humid grassland out of rainforest legality", () => {
+    expect(
+      resolveProvisionalFeature(
+        "grassland",
+        "hills",
+        0.22,
+        0.18,
+        0.69,
+        0.72,
+        1,
+        1,
+      ),
+    ).toBe("woods");
   });
 });
 
@@ -821,6 +871,39 @@ describe("initial edge generation", () => {
 
     expect(woodedHills).toBeGreaterThan(0);
     expect(rainforestHills).toBeGreaterThan(0);
+  });
+
+  it("keeps generated rainforest tiles on plains foundations only", () => {
+    const snapshot = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      equatorThickness: 1.8,
+      rainforestDensity: 1.55,
+      tropicalRainforestBias: 1.35,
+    });
+
+    for (const tile of Object.values(snapshot.map)) {
+      if (tile.feature !== "rainforest") continue;
+      expect(tile.baseTerrain).toBe("plains");
+      expect(isMountainRelief(tile)).toBe(false);
+    }
+  });
+
+  it("keeps generated woods off desert foundations", () => {
+    const snapshot = generateWorldSnapshot(24, 24, {
+      mapType: "continents",
+      seed: 42,
+      mapSize: 24,
+      equatorThickness: 1.8,
+      rainforestDensity: 1.55,
+      tropicalRainforestBias: 1.35,
+    });
+
+    for (const tile of Object.values(snapshot.map)) {
+      if (tile.feature !== "woods") continue;
+      expect(tile.baseTerrain).not.toBe("desert");
+    }
   });
 
   it("lets tectonic controls thin mountain bands without removing uplands entirely", () => {

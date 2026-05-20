@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import EngineViewport from './shared/EngineViewport';
-import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset, UnitFocusRequest } from './shared/types';
+import type {
+  EngineCameraPolicy,
+  EngineRenderProfile,
+  EngineSceneData,
+  EngineViewportPreset,
+  UnitFocusRequest,
+} from './shared/types';
 import { computeWorldBoundsFromMapData } from '../constants';
 import {
   applyPortalMessageToSceneData,
@@ -8,6 +14,7 @@ import {
   validateInitMapEventForRender,
   validateWorldgenPreviewEventForRender,
 } from './shared/portalMessages';
+import { isEngineRenderProfile } from './shared/renderProfiles';
 
 const CAMERA_YAW_DEGREES = -30;
 
@@ -47,6 +54,15 @@ function logProductionMessage(message: string, payload?: unknown) {
   console.warn(`[Engine][production] ${message}`, payload);
 }
 
+function resolveProductionRenderProfile(): EngineRenderProfile {
+  if (typeof window === 'undefined') {
+    return 'lowPolyFacets';
+  }
+
+  const renderProfile = new URLSearchParams(window.location.search).get('renderProfile');
+  return isEngineRenderProfile(renderProfile) ? renderProfile : 'lowPolyFacets';
+}
+
 function ProductionLoadingState() {
   return (
     <div
@@ -78,6 +94,7 @@ export function ProductionRoot() {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
+  const renderProfile = useMemo(resolveProductionRenderProfile, []);
 
   useEffect(() => {
     let readyPing: number | null = null;
@@ -153,7 +170,7 @@ export function ProductionRoot() {
   return (
     <EngineViewport
       sceneData={sceneData}
-      renderProfile="production"
+      renderProfile={renderProfile}
       selectedUnitId={selectedUnitId}
       focusRequest={focusRequest}
       cameraPosition={viewportPreset?.cameraPosition}

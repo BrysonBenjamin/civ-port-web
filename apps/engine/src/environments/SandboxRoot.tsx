@@ -23,10 +23,19 @@ import {
   isEngineToPortalMessage,
 } from './shared/portalMessages';
 import type {
+  EngineRenderProfile,
   EngineSceneData,
   EngineViewportPreset,
   UnitFocusRequest,
 } from './shared/types';
+import {
+  PRIMARY_ENGINE_RENDER_PROFILE_ORDER,
+  isEngineRenderProfile,
+} from './shared/renderProfiles';
+
+function isSandboxScenarioId(value: string | null): value is SandboxScenarioDefinition['id'] {
+  return SANDBOX_SCENARIOS.some((scenario) => scenario.id === value);
+}
 
 function buildLogEntry(
   counter: number,
@@ -124,15 +133,32 @@ export function SandboxRoot() {
   const logCounterRef = useRef(0);
   const focusRequestIdRef = useRef(0);
   type ScenarioKey = SandboxScenarioDefinition['id'];
+  const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const initialScenario = isSandboxScenarioId(initialParams.get('scenario'))
+    ? initialParams.get('scenario')
+    : DEFAULT_SANDBOX_SCENARIO_ID;
+  const initialRenderProfileParam = initialParams.get('renderProfile');
+  const initialRenderProfile = isEngineRenderProfile(initialRenderProfileParam)
+    ? initialRenderProfileParam
+    : 'default';
+  const renderProfileOptions = (PRIMARY_ENGINE_RENDER_PROFILE_ORDER as readonly EngineRenderProfile[])
+    .includes(initialRenderProfile)
+    ? [...PRIMARY_ENGINE_RENDER_PROFILE_ORDER]
+    : [initialRenderProfile, ...PRIMARY_ENGINE_RENDER_PROFILE_ORDER];
   const controls = useControls('Test Environment', {
     activeScenario: {
       options: SANDBOX_SCENARIOS.map((scenario) => scenario.id),
-      value: DEFAULT_SANDBOX_SCENARIO_ID,
+      value: initialScenario,
       label: 'scenario',
     },
     showPerformanceOverlay: {
       value: true,
       label: 'stats',
+    },
+    renderProfile: {
+      options: renderProfileOptions,
+      value: initialRenderProfile,
+      label: 'render profile',
     },
     showEventLog: {
       value: true,
@@ -213,8 +239,21 @@ export function SandboxRoot() {
   }, [appendLog]);
 
   const activeScenario = controls.activeScenario as ScenarioKey;
+  const renderProfile = controls.renderProfile as EngineRenderProfile;
   const activeScenarioDefinition = getSandboxScenario(activeScenario);
   const ActiveScenarioComponent = activeScenarioDefinition.component;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('scenario', activeScenario);
+    params.set('renderProfile', renderProfile);
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      query ? `${window.location.pathname}?${query}` : window.location.pathname,
+    );
+  }, [activeScenario, renderProfile]);
 
   useEffect(() => {
     setViewportPreset(null);
@@ -249,6 +288,7 @@ export function SandboxRoot() {
         selectedUnitId={selectedUnitId}
         focusRequest={focusRequest}
         enableDebugTools
+        renderProfile={renderProfile}
         canvasOverlay={controls.showPerformanceOverlay ? <Stats showPanel={0} /> : null}
       >
         {controls.showEventLog && <SandboxEventLogPanel eventLog={eventLog} />}

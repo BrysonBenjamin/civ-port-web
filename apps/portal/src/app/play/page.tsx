@@ -19,6 +19,11 @@ import { PlayHeaderChrome } from "@/components/play/PlayHeaderChrome";
 import { PlayStudioDock } from "@/components/play/PlayStudioDock";
 import { PlayTileInspector } from "@/components/play/PlayTileInspector";
 import { PlayWorldHud } from "@/components/play/PlayWorldHud";
+import {
+  getPlayRenderProfileLabel,
+  resolvePlayRenderProfile,
+  type PlayRenderProfile,
+} from "@/lib/playRenderProfiles";
 import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
 import {
   parseWorldgenSearch,
@@ -36,6 +41,11 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
   : null;
 
 type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
+type EngineRenderDebugMessage = {
+  type: "ENGINE_RENDER_DEBUG";
+  scope: "sceneFeatures" | "lowPolySceneProps" | "assetFetch";
+  payload: Record<string, unknown>;
+};
 type PlayPerfWindow = Window & typeof globalThis & {
   __CIV_PLAY_PERF?: {
     portal?: Record<string, number | string>;
@@ -92,6 +102,22 @@ function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetri
   );
 }
 
+function isEngineRenderDebugMessage(message: unknown): message is EngineRenderDebugMessage {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as {
+    type?: unknown;
+    scope?: unknown;
+    payload?: unknown;
+  };
+
+  return (
+    candidate.type === "ENGINE_RENDER_DEBUG"
+    && (candidate.scope === "sceneFeatures" || candidate.scope === "lowPolySceneProps" || candidate.scope === "assetFetch")
+    && candidate.payload !== null
+    && typeof candidate.payload === "object"
+  );
+}
+
 function measureSync<T>(fn: () => T): { value: T; durationMs: number } {
   const start = performance.now();
   const value = fn();
@@ -124,6 +150,7 @@ export default function PlayPage() {
   const [locationSearch, setLocationSearch] = useState(
     typeof window === "undefined" ? "" : window.location.search,
   );
+  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugMessage["scope"], Record<string, unknown>>>>({});
 
   useEffect(() => {
     const syncLocationSearch = () => setLocationSearch(window.location.search);
@@ -142,10 +169,18 @@ export default function PlayPage() {
     const params = new URLSearchParams(locationSearch);
     return params.has("debug") || params.get("devhud") === "1";
   }, [locationSearch]);
+  const renderProfile = useMemo(
+    () => resolvePlayRenderProfile(urlSearch.renderProfile),
+    [urlSearch.renderProfile],
+  );
   const perfCaptureEnabled = useMemo(() => {
     if (!locationSearch) return false;
     const params = new URLSearchParams(locationSearch);
     return params.has("perf") || params.get("perf") === "1";
+  }, [locationSearch]);
+  const renderDebugEnabled = useMemo(() => {
+    if (!locationSearch) return false;
+    return new URLSearchParams(locationSearch).get("renderdebug") === "1";
   }, [locationSearch]);
 
   const setDeveloperHudEnabled = useCallback((enabled: boolean) => {
@@ -156,6 +191,18 @@ export default function PlayPage() {
       params.delete("devhud");
     }
 
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      query ? `${window.location.pathname}?${query}` : window.location.pathname,
+    );
+    window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
+  }, []);
+
+  const setRenderProfile = useCallback((nextRenderProfile: PlayRenderProfile) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set("renderProfile", nextRenderProfile);
     const query = params.toString();
     window.history.replaceState(
       {},
@@ -395,6 +442,14 @@ export default function PlayPage() {
         return;
       }
 
+      if (isEngineRenderDebugMessage(data)) {
+        setRenderDebugPayloads((current) => ({
+          ...current,
+          [data.scope]: data.payload,
+        }));
+        return;
+      }
+
       if (!isEnginePerfMetricMessage(data)) return;
 
       const perfWindow = window as PlayPerfWindow;
@@ -470,6 +525,7 @@ export default function PlayPage() {
     `${snapshot.width}x${snapshot.height}`,
     `seed ${worldgen.seed}`,
     worldgen.isWrapped ? "wrap on" : "wrap off",
+    getPlayRenderProfileLabel(renderProfile),
     `layer ${layer}`,
     stageInspectionEnabled ? `stage ${inspectionStage}` : "preview live",
   ];
@@ -497,9 +553,43 @@ export default function PlayPage() {
         />
       ) : null}
 
+      {renderDebugEnabled ? (
+        <div
+          className="fixed bottom-4 left-4 z-50 w-[28rem] rounded-xl border border-white/10 bg-slate-950/90 p-3 font-mono text-[11px] leading-5 text-slate-100 shadow-2xl backdrop-blur"
+          data-play-ui="true"
+          data-testid="play-render-debug"
+        >
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+            Render Debug
+          </div>
+          <div className="space-y-2">
+            <div>
+              <div className="mb-1 text-slate-400">Scene Features</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.sceneFeatures ?? null, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <div className="mb-1 text-slate-400">Low Poly Scene Props</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.lowPolySceneProps ?? null, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <div className="mb-1 text-slate-400">Asset Fetch</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.assetFetch ?? null, null, 2)}
+              </pre>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <PlayStudioDock summaryChips={dockSummaryChips}>
         <MapgenSidebar
           snapshot={snapshot}
+          renderProfile={renderProfile}
+          onRenderProfileChange={setRenderProfile}
           layer={layer}
           onLayerChange={setLayer}
           developerHudEnabled={developerHudEnabled}

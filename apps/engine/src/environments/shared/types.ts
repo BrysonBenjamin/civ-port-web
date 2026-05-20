@@ -1,8 +1,9 @@
+import type { VisualPackId } from '@civ/assets';
 import type { EngineTileSnapshot, WorldgenPerfCaptureMetadata } from '@civ/protocol';
 import type { Unit, WorldgenSettings } from '@civ/types';
 
 export type TileGridDebugView = 'terrain' | 'normalWorld' | 'positionWorld';
-export type EngineRenderProfile = 'default' | 'production';
+export type EngineRenderProfile = VisualPackId;
 
 export type EngineCameraMode = 'orbit' | 'standardizedWrapped';
 
@@ -39,6 +40,14 @@ export interface EngineWrappedWorldConfig {
   curvatureFactor?: number;
 }
 
+export interface EngineCityBorderOverlayConfig {
+  territoryHexIds: readonly string[];
+  playerColor: string;
+  strokeDepth?: number;
+  glowDepth?: number;
+  glowOpacity?: number;
+}
+
 export interface EngineSceneData {
   width: number;
   height: number;
@@ -46,6 +55,7 @@ export interface EngineSceneData {
   units: Unit[];
   worldgen?: Required<WorldgenSettings>;
   edgeOverlay?: EngineEdgeOverlayConfig;
+  cityBorderOverlay?: EngineCityBorderOverlayConfig;
   wrappedWorld?: EngineWrappedWorldConfig;
   overlayColors?: Float32Array;
   perfCapture?: WorldgenPerfCaptureMetadata;

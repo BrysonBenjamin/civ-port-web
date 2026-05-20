@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 import { EngineProvider, normalizeEngineUrl } from "./EngineProvider";
 
 function getEngineIframe(): HTMLIFrameElement {
@@ -30,6 +31,7 @@ function dispatchEngineReady(engineWindow: Window) {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.history.replaceState({}, "", "/");
 });
 
 describe("EngineProvider", () => {
@@ -60,6 +62,16 @@ describe("EngineProvider", () => {
     expect(getEngineIframe()).toHaveClass("opacity-0");
   });
 
+  it("defaults the iframe renderProfile to lowPolyFacets when the URL omits it", () => {
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyFacets"));
+  });
+
   it("increments the iframe attempt when Retry now is clicked", () => {
     vi.useFakeTimers();
 
@@ -78,6 +90,48 @@ describe("EngineProvider", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
 
     expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("attempt=2"));
+  });
+
+  it("preserves the selected renderProfile across automatic and manual retries", () => {
+    vi.useFakeTimers();
+    window.history.replaceState({}, "", "/play?renderProfile=lowPolyTokens");
+
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyTokens"));
+
+    act(() => {
+      vi.advanceTimersByTime(1601);
+    });
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyTokens"));
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("attempt=1"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyTokens"));
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("attempt=2"));
+  });
+
+  it("updates the iframe src when the play renderProfile changes", () => {
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyFacets"));
+
+    act(() => {
+      window.history.replaceState({}, "", "/play?renderProfile=default");
+      window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
+    });
+
+    expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=default"));
   });
 
   it("recovers from unreachable when ENGINE_READY arrives later", () => {

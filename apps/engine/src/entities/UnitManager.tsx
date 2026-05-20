@@ -7,13 +7,24 @@ import { axialToWorld } from '@civ/math';
 import { parseHexKey } from '@civ/logic';
 import type { TerrainPalettePreset } from '@civ/assets';
 import type { HexCoordinate, Unit } from '@civ/types';
+import type { EngineRenderProfile } from '../environments/shared/types';
+import {
+  LOW_POLY_FACETS_THEME,
+  isLowPolyFacetsProfile,
+  resolveLowPolyOwnerColor,
+} from '../environments/shared/lowPolyTheme';
+import {
+  sampleTerrainSurfaceY,
+  type TerrainSurfaceSampler,
+} from '../terrain/terrainSurfaceSampler';
 
 interface UnitManagerProps {
   units: Unit[];
   worldScale: number;
-  heightSampler?: (worldX: number, worldZ: number) => number;
+  terrainSurfaceSampler?: TerrainSurfaceSampler;
   selectedUnitId?: string | null;
   terrainPalette: TerrainPalettePreset;
+  renderProfile?: EngineRenderProfile;
   castShadow?: boolean;
   receiveShadow?: boolean;
 }
@@ -66,6 +77,30 @@ function buildSelectionRingMaterial(terrainPalette: TerrainPalettePreset): MeshS
   return mat;
 }
 
+function buildLowPolyUnitMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: LOW_POLY_FACETS_THEME.units.neutral,
+    roughness: 0.88,
+    metalness: 0.04,
+    flatShading: true,
+    vertexColors: true,
+  });
+}
+
+function buildLowPolySelectionMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: LOW_POLY_FACETS_THEME.units.selectionStroke,
+    emissive: LOW_POLY_FACETS_THEME.units.selectionFill,
+    emissiveIntensity: 0.42,
+    roughness: 0.72,
+    metalness: 0.02,
+    flatShading: true,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.96,
+  });
+}
+
 function resolveBucketId(unit: EngineUnit): string {
   return unit.type_id?.trim() || UNIT_BUCKET_FALLBACK;
 }
@@ -78,20 +113,21 @@ function resolveTargetPosition(
   target: THREE.Vector3,
   unit: EngineUnit,
   worldScale: number,
-  heightSampler?: (worldX: number, worldZ: number) => number,
+  terrainSurfaceSampler?: TerrainSurfaceSampler,
 ): THREE.Vector3 {
   const coord = resolveUnitCoord(unit);
   const [x, z] = axialToWorld(coord.q, coord.r, worldScale);
-  const y = (heightSampler ? heightSampler(x, z) : 0) + UNIT_HEIGHT_OFFSET;
+  const y = sampleTerrainSurfaceY(terrainSurfaceSampler, x, z, 0) + UNIT_HEIGHT_OFFSET;
   return target.set(x, y, z);
 }
 
 export function UnitManager({
   units,
   worldScale,
-  heightSampler,
+  terrainSurfaceSampler,
   selectedUnitId,
   terrainPalette,
+  renderProfile = 'default',
   castShadow = true,
   receiveShadow = true,
 }: UnitManagerProps) {
@@ -99,6 +135,7 @@ export function UnitManager({
   const bucketLerpStatesRef = useRef<Record<string, BucketLerpState>>({});
   const selectionRingRef = useRef<THREE.Mesh | null>(null);
   const selectedPositionRef = useRef<THREE.Vector3 | null>(null);
+  const lowPolyUnits = isLowPolyFacetsProfile(renderProfile);
 
   const unitBuckets = useMemo<UnitBucket[]>(() => {
     const buckets = new Map<string, EngineUnit[]>();
@@ -122,22 +159,42 @@ export function UnitManager({
   }, [units]);
 
   const unitGeometry = useMemo(
-    () => new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS),
-    [],
+    () => (
+      lowPolyUnits
+        ? new THREE.OctahedronGeometry(UNIT_RADIUS * 1.42, 0)
+        : new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS)
+    ),
+    [lowPolyUnits],
+  );
+  const civilianGeometry = useMemo(
+    () => (
+      lowPolyUnits
+        ? new THREE.CylinderGeometry(UNIT_RADIUS * 0.9, UNIT_RADIUS * 1.1, UNIT_RADIUS * 1.6, 6, 1)
+        : null
+    ),
+    [lowPolyUnits],
   );
   const selectionRingGeometry = useMemo(
-    () => new THREE.TorusGeometry(SELECTION_RING_RADIUS, SELECTION_RING_TUBE, 12, 48),
-    [],
+    () => (
+      lowPolyUnits
+        ? new THREE.RingGeometry(SELECTION_RING_RADIUS - 0.12, SELECTION_RING_RADIUS + 0.03, 6)
+        : new THREE.TorusGeometry(SELECTION_RING_RADIUS, SELECTION_RING_TUBE, 12, 48)
+    ),
+    [lowPolyUnits],
   );
-  const unitMaterial = useMemo(() => buildUnitMaterial(terrainPalette), [terrainPalette]);
+  const unitMaterial = useMemo(
+    () => (lowPolyUnits ? buildLowPolyUnitMaterial() : buildUnitMaterial(terrainPalette)),
+    [lowPolyUnits, terrainPalette],
+  );
   const selectionRingMaterial = useMemo(
-    () => buildSelectionRingMaterial(terrainPalette),
-    [terrainPalette],
+    () => (lowPolyUnits ? buildLowPolySelectionMaterial() : buildSelectionRingMaterial(terrainPalette)),
+    [lowPolyUnits, terrainPalette],
   );
   const instanceMatrix = useMemo(() => new THREE.Matrix4(), []);
   const identityRotation = useMemo(() => new THREE.Quaternion(), []);
   const scratchTargetPosition = useMemo(() => new THREE.Vector3(), []);
   const unitScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
+  const scratchColor = useMemo(() => new THREE.Color(), []);
 
   useLayoutEffect(() => {
     const nextBucketStates: Record<string, BucketLerpState> = {};
@@ -162,7 +219,7 @@ export function UnitManager({
           scratchTargetPosition,
           unit,
           worldScale,
-          heightSampler,
+          terrainSurfaceSampler,
         ).clone();
         const nextPosition = previousPosition ? previousPosition.clone() : targetPosition.clone();
 
@@ -190,17 +247,26 @@ export function UnitManager({
       bucketState.positions.forEach((position, index) => {
         instanceMatrix.compose(position, identityRotation, unitScale);
         mesh.setMatrixAt(index, instanceMatrix);
+        if (lowPolyUnits) {
+          scratchColor.set(resolveLowPolyOwnerColor(bucket.units[index]?.owner_id ?? 'neutral-owner'));
+          mesh.setColorAt(index, scratchColor);
+        }
       });
 
       mesh.count = bucket.units.length;
       mesh.instanceMatrix.needsUpdate = true;
+      if (lowPolyUnits && mesh.instanceColor) {
+        mesh.instanceColor.needsUpdate = true;
+      }
       mesh.computeBoundingSphere();
     }
   }, [
-    heightSampler,
+    terrainSurfaceSampler,
     identityRotation,
     instanceMatrix,
+    lowPolyUnits,
     scratchTargetPosition,
+    scratchColor,
     unitBuckets,
     unitScale,
     worldScale,
@@ -232,7 +298,7 @@ export function UnitManager({
           scratchTargetPosition,
           unit,
           worldScale,
-          heightSampler,
+          terrainSurfaceSampler,
         );
         const currentPosition = bucketState.positions[index] ?? targetPosition.clone();
 
@@ -306,7 +372,13 @@ export function UnitManager({
               mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             }
           }}
-          args={[unitGeometry, unitMaterial, bucket.units.length]}
+          args={[
+            lowPolyUnits && bucket.units[0]?.unit_layer === 'CIVILIAN' && civilianGeometry
+              ? civilianGeometry
+              : unitGeometry,
+            unitMaterial,
+            bucket.units.length,
+          ]}
           castShadow={castShadow}
           receiveShadow={receiveShadow}
         />

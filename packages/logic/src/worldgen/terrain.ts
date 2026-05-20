@@ -1,4 +1,5 @@
 import type { BaseTerrainType, ReliefType, TerrainFeature } from "@civ/types";
+import { canPlaceRainforestFeature, canPlaceWoodsFeature } from "../utils/terrainFeatureLegality";
 
 export const OCEAN_HEIGHT_THRESHOLD = 0.36;
 export const COAST_HEIGHT_THRESHOLD = 0.43;
@@ -33,17 +34,17 @@ export function resolveBiomeClimateSignals(
   const tropicalBiomeBias = resolveTropicalBiomeBias(temperature);
   const tropicalRainforestPreference = tropicalBiomeBias * tropicalRainforestBias;
   const rainforestHeatThreshold = (
-    0.56
+    0.54
     - ((rainforestDensity - 1) * 0.08)
-    - (tropicalRainforestPreference * 0.02)
+    - (tropicalRainforestPreference * 0.03)
   );
   const rainforestMoistureThreshold = (
-    0.72
-    - ((rainforestDensity - 1) * 0.12)
+    0.64
+    - ((rainforestDensity - 1) * 0.15)
     - (tropicalRainforestPreference * 0.08)
   );
   const woodsMoistureThreshold = temperature > rainforestHeatThreshold
-    ? 0.54 + ((rainforestDensity - 1) * 0.05) + (tropicalRainforestPreference * 0.08)
+    ? 0.56 + ((rainforestDensity - 1) * 0.04) + (tropicalRainforestPreference * 0.06)
     : 0.46 + (tropicalRainforestPreference * 0.02);
 
   return {
@@ -64,7 +65,16 @@ export function resolveBaseTerrain(heightValue: number, temperature: number, moi
   if (temperature < 0.12) return "snow";
   if (temperature < 0.28) return "tundra";
   if (temperature > 0.58 && moisture < 0.22) return "desert";
-  if (moisture > 0.5) return "grassland";
+  const tropicalBiomeBias = resolveTropicalBiomeBias(temperature);
+  // Keep the hot, saturated tropical lane on a plains foundation so
+  // rainforest can express as a terrain+feature combination instead of
+  // collapsing into grassland-only visuals.
+  if (moisture > 0.5) {
+    if (tropicalBiomeBias > 0.24 && moisture > (0.64 - (tropicalBiomeBias * 0.1))) {
+      return "plains";
+    }
+    return "grassland";
+  }
   return "plains";
 }
 
@@ -120,7 +130,7 @@ export function resolveProvisionalFeature(
     rainforestDensity,
     tropicalRainforestBias,
   );
-  if (climateSignals.rainforestEligible) {
+  if (climateSignals.rainforestEligible && canPlaceRainforestFeature(baseTerrain, relief)) {
     return "rainforest";
   }
 
@@ -128,11 +138,7 @@ export function resolveProvisionalFeature(
     return "marsh";
   }
 
-  if (
-    baseTerrain !== "desert"
-    && baseTerrain !== "snow"
-    && climateSignals.woodsEligible
-  ) {
+  if (climateSignals.woodsEligible && canPlaceWoodsFeature(baseTerrain, relief)) {
     return "woods";
   }
 
