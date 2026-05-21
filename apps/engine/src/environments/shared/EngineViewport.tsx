@@ -726,9 +726,15 @@ function StandardizedCameraController({
   ]);
 
   useEffect(() => {
-    if (!frame || !focusRequest || !sceneData) return;
+    if (!frame || !focusRequest) return;
 
-    const focusTarget = resolveUnitWorldTarget(sceneData, focusRequest.unitId);
+    let focusTarget: { x: number; z: number } | null = null;
+    if (focusRequest.hexCoord) {
+      const [x, z] = axialToWorld(focusRequest.hexCoord.q, focusRequest.hexCoord.r, 1);
+      focusTarget = { x, z };
+    } else if (focusRequest.unitId && sceneData) {
+      focusTarget = resolveUnitWorldTarget(sceneData, focusRequest.unitId);
+    }
     if (!focusTarget) return;
 
     const projected = projectCameraPosition(focusTarget, frame);

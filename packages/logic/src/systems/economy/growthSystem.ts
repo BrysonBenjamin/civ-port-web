@@ -8,7 +8,7 @@
 
 import type { GameState, City } from "../../types";
 import { getActivePlayer } from "../../types";
-import { GROWTH_MATTER_THRESHOLD_MULTIPLIER } from "../../constants";
+import { GROWTH_MATTER_THRESHOLD_MULTIPLIER, LEGACY_GM_PLAGUE } from "../../constants";
 
 export function runGrowthSystem(state: GameState): GameState {
   const activePlayer = getActivePlayer(state);
@@ -30,7 +30,7 @@ export function runGrowthSystem(state: GameState): GameState {
   });
 
   // Plague modifier: -1 population per city
-  if (state.globalModifiers["Plague"] === true) {
+  if (state.globalModifiers[LEGACY_GM_PLAGUE] === true) {
     updatedCities = updatedCities.map((city: City) => {
       if (city.owner_id !== activePlayer.player_id) return city;
       if (city.population > 1) {

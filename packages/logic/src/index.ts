@@ -16,7 +16,7 @@ export { validateTileConfiguration, validateTileSnapshot } from "./utils/terrain
 export * from "./modifiers";
 // Event bus (ADR-013)
 export * from "./events/events";
-export { register, dispatch, reset } from "./events/bus";
+export { register, dispatch, reset, isInitialized } from "./events/bus";
 export { setupEventBus } from "./events/setup";
 export type { EurekaBlueprint, EurekaReward } from "./systems/progression/eurekaListener";
 export { EUREKA_BLUEPRINTS } from "./systems/progression/eurekaListener";

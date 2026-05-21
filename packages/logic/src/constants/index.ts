@@ -299,3 +299,11 @@ export const GAME_ERA_TECH_UNLOCK_REQUIREMENTS: Readonly<Record<number, number>>
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;
+
+// ─── Legacy Global Modifier Keys (migration target: activeModifiers, ADR-011) ──
+// These string constants replace raw literals in economy systems.
+// Each should eventually become an ActiveModifier with ModifierScope.GLOBAL.
+
+export const LEGACY_GM_NUCLEAR_WINTER = "Nuclear_Winter" as const;
+export const LEGACY_GM_GOLDEN_AGE = "Golden_Age" as const;
+export const LEGACY_GM_PLAGUE = "Plague" as const;

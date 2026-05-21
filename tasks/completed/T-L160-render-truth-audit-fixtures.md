@@ -2,14 +2,14 @@
 id: T-L160
 domain: logic
 title: Add render-truth audit fixtures for protocol and engine consumers
-status: todo
+status: done
 task_type: stabilization
 priority: normal
 parent_epic: T-L154
 delivery_wave: wave-4
 depends_on: [T-L155, T-L156, T-L157, T-L158]
 blocks: []
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 verification_surface: logic snapshot fixtures consumed by protocol translation and engine scene review
 linked_debt: []
 linked_adr: [ADR-001, ADR-003, ADR-011, ADR-013, ADR-014]
