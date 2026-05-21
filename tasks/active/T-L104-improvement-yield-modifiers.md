@@ -3,14 +3,18 @@ id: T-L104
 domain: logic
 title: Move improvement yield bonuses into a shared derived-yield pipeline
 status: blocked
+task_type: stabilization
 priority: high
-depends_on: [T-L101, T-L103]
+parent_epic: T-L154
+delivery_wave: wave-4
+depends_on: [T-X012, T-L159]
 blocks: []
 claimed_by: null
+verification_surface: logic economy and modifier tests covering improvement yields, adjacency bonuses, and unlock-gated bonuses
 linked_debt: []
 linked_adr: [ADR-001, ADR-002]
 created: 2026-04-30
-updated: 2026-04-30
+updated: 2026-05-20
 ---
 
 # T-L104: Improvement Yield Modifier Mapping
@@ -20,8 +24,10 @@ path instead of hardcoding all effects directly into tile mutation.
 
 ## Blocked By
 
-`T-L101` and `T-L103` must land first so the improvement taxonomy and placement
-rules are stable.
+The improvement taxonomy now depends on the active `T-X012` rollout, and the
+broader canonical modifier-path migration now lives under `T-L159`. This task
+should build on those newer seams instead of the completed `T-L101` / `T-L103`
+history.
 
 ## Scope
 
@@ -47,4 +53,3 @@ rules are stable.
 - Adjacency bonuses use shared hex-neighbor utilities
 - Unlock-gated bonuses rely on actual progression/global-modifier state
 - Tests cover at least one farm-adjacency bonus and one improvement yield bonus
-

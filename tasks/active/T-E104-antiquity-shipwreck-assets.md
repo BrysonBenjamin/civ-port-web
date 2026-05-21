@@ -3,14 +3,18 @@ id: T-E104
 domain: engine
 title: Add antiquity site and shipwreck visual markers
 status: blocked
+task_type: coverage
 priority: normal
-depends_on: [T-E103, T-L101]
+parent_epic: T-E122
+delivery_wave: wave-2
+depends_on: [T-E103, T-X012]
 blocks: []
 claimed_by: null
+verification_surface: sandbox archaeology marker fixtures for land and water tiles once shared unlock and visibility state exists
 linked_debt: []
 linked_adr: [ADR-003, ADR-005, ADR-006, ADR-007]
 created: 2026-04-30
-updated: 2026-04-30
+updated: 2026-05-20
 ---
 
 # T-E104: Antiquity Sites & Shipwreck Assets
@@ -20,9 +24,9 @@ hardcoding civic logic into the engine.
 
 ## Blocked By
 
-The engine has no archaeology marker path yet, and the current progression
-model does not expose a `Natural History`-style unlock signal. This task should
-consume a generic visibility or unlock flag from shared state once one exists.
+The marker path still depends on shared taxonomy cleanup in `T-X012`, the
+resource/marker rendering foundation in `T-E103`, and a generic unlock or
+visibility signal from shared state once one exists.
 
 ## Scope
 
@@ -44,4 +48,3 @@ consume a generic visibility or unlock flag from shared state once one exists.
 - Visibility is driven by shared state rather than engine-only civic checks
 - Water placement respects the ocean / coast presentation rules in the terrain
   pipeline
-

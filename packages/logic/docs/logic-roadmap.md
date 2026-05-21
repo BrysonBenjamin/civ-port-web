@@ -2,6 +2,11 @@
 
 This document tracks the current state and planned evolution of the `packages/logic` package.
 
+For a current-source audit of what is implemented right now, see
+`packages/logic/docs/implementation-audit.md`. This roadmap reflects an older
+snapshot of the package and is not a complete representation of the present
+code surface.
+
 ## Current Structure (Implemented)
 
 ```

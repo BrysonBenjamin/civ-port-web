@@ -3,14 +3,18 @@ id: T-E105
 domain: engine
 title: Render player-built improvements as tile meshes with suppression rules
 status: blocked
+task_type: coverage
 priority: high
-depends_on: [T-L101, T-L103]
+parent_epic: T-E122
+delivery_wave: wave-2
+depends_on: [T-X012]
 blocks: []
 claimed_by: null
+verification_surface: sandbox improvement coexistence fixtures and mixed-content settlement scenes
 linked_debt: []
 linked_adr: [ADR-005, ADR-006, ADR-007]
 created: 2026-04-30
-updated: 2026-04-30
+updated: 2026-05-20
 ---
 
 # T-E105: Improvement Mesh Integration
@@ -20,9 +24,10 @@ when improvement meshes suppress or replace underlying feature meshes.
 
 ## Blocked By
 
-The current shared improvement taxonomy is much narrower than the requested Civ
-set, and placement rules are still duplicated between logic actions. `T-L101`
-and `T-L103` should settle the type and validation surface first.
+The active `T-X012` rollout is now the live dependency for the shared tile
+taxonomy and compatibility story. Improvement placement and coexistence rules
+also still need further simulation-side cleanup before the engine can treat the
+contract as stable.
 
 ## Scope
 
@@ -44,4 +49,3 @@ and `T-L103` should settle the type and validation surface first.
 - Improvement meshes render from shared tile state
 - Suppression/replacement behavior is explicit and tested in sandbox fixtures
 - Improvement placement remains stable on displaced or elevated terrain
-

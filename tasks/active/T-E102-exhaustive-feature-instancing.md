@@ -3,14 +3,18 @@ id: T-E102
 domain: engine
 title: Expand feature instancing to exhaustive overlay coverage
 status: blocked
+task_type: coverage
 priority: high
-depends_on: [T-L101]
+parent_epic: T-E122
+delivery_wave: wave-2
+depends_on: [T-X012]
 blocks: []
 claimed_by: null
+verification_surface: sandbox feature legality reviews and mixed-content coverage galleries
 linked_debt: []
 linked_adr: [ADR-005, ADR-006, ADR-007]
 created: 2026-04-30
-updated: 2026-04-30
+updated: 2026-05-20
 ---
 
 # T-E102: Exhaustive Feature Instancing Pipeline
@@ -20,9 +24,10 @@ Extend the current feature renderer beyond `woods`, `rainforest`, and
 
 ## Blocked By
 
-The shared `TerrainFeature` union does not currently include several requested
-states such as `oasis`, `floodplains`, `ice`, and `volcanic_soil`. `T-L101`
-must expand the taxonomy first so engine work does not fork the type system.
+The active `T-X012` rollout still owns the final shared taxonomy and
+transitional compatibility rules for several requested states such as `oasis`,
+`floodplains`, `ice`, and `volcanic_soil`. That cross-package work needs to
+finish before engine coverage can treat the schema as settled.
 
 ## Scope
 
@@ -49,4 +54,3 @@ must expand the taxonomy first so engine work does not fork the type system.
 - `geothermal_fissure` has a defined emissive / FX path rather than a plain
   static mesh drop-in
 - Sandbox coverage exists for visual verification
-
