@@ -19,6 +19,7 @@ import { PlayHeaderChrome } from "@/components/play/PlayHeaderChrome";
 import { PlayStudioDock } from "@/components/play/PlayStudioDock";
 import { PlayTileInspector } from "@/components/play/PlayTileInspector";
 import { PlayWorldHud } from "@/components/play/PlayWorldHud";
+import { Minimap } from "@/components/play/Minimap";
 import {
   getPlayRenderProfileLabel,
   resolvePlayRenderProfile,
@@ -584,6 +585,10 @@ export default function PlayPage() {
           </div>
         </div>
       ) : null}
+
+      <div className="fixed bottom-4 right-4 z-50" data-play-ui="true" data-testid="play-minimap">
+        <Minimap />
+      </div>
 
       <PlayStudioDock summaryChips={dockSummaryChips}>
         <MapgenSidebar

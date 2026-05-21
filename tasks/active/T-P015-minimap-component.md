@@ -2,11 +2,11 @@
 id: T-P015
 domain: portal
 title: Minimap component
-status: todo
+status: in-progress
 priority: low
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 linked_debt: []
 linked_adr: []
 created: 2026-05-03

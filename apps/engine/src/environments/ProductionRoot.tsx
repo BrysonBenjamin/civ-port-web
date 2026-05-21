@@ -10,6 +10,7 @@ import type {
 import { computeWorldBoundsFromMapData } from '../constants';
 import {
   applyPortalMessageToSceneData,
+  isFocusHexEvent,
   isPortalToEngineMessage,
   validateInitMapEventForRender,
   validateWorldgenPreviewEventForRender,
@@ -138,6 +139,15 @@ export function ProductionRoot() {
         setSelectedUnitId(message.unitId);
         setFocusRequest({
           unitId: message.unitId,
+          requestId: focusRequestIdRef.current,
+        });
+        return;
+      }
+
+      if (isFocusHexEvent(message)) {
+        focusRequestIdRef.current += 1;
+        setFocusRequest({
+          hexCoord: message.coord,
           requestId: focusRequestIdRef.current,
         });
       }

@@ -1,5 +1,6 @@
 import type {
   FocusUnitEvent,
+  FocusHexEvent,
   EngineToPortalMessage,
   HexClickedEvent,
   HexHoveredEvent,
@@ -136,6 +137,17 @@ export function isFocusUnitEvent(value: unknown): value is FocusUnitEvent {
   );
 }
 
+export function isFocusHexEvent(value: unknown): value is FocusHexEvent {
+  if (!isRecord(value)) return false;
+  if (value.type !== 'FOCUS_HEX') return false;
+  const coord = value.coord;
+  return (
+    isRecord(coord) &&
+    typeof coord.q === 'number' &&
+    typeof coord.r === 'number'
+  );
+}
+
 export function isPortalToEngineMessage(
   value: unknown,
 ): value is PortalToEngineMessage {
@@ -147,7 +159,8 @@ export function isPortalToEngineMessage(
     value.type === 'INPUT_CLICK' ||
     value.type === 'INPUT_KEY' ||
     value.type === 'UNIT_MOVE' ||
-    value.type === 'FOCUS_UNIT'
+    value.type === 'FOCUS_UNIT' ||
+    value.type === 'FOCUS_HEX'
   );
 }
 
