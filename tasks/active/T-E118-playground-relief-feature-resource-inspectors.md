@@ -3,14 +3,18 @@ id: T-E118
 domain: engine
 title: Rework playground inspectors around relief, feature, and resource groupings
 status: in-progress
+task_type: foundation
 priority: normal
+parent_epic: T-E123
+delivery_wave: wave-1
 depends_on: [T-X012, T-L149]
 blocks: []
 claimed_by: civ-port-web@HEAD
+verification_surface: sandbox biome inspector, seed playground, and stage replay inspector panels
 linked_debt: []
 linked_adr: [ADR-003, ADR-005, ADR-006, ADR-007]
 created: 2026-05-16
-updated: 2026-05-16
+updated: 2026-05-20
 ---
 
 # T-E118: Playground Relief / Feature / Resource Inspectors

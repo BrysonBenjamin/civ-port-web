@@ -52,3 +52,10 @@
 ### Buffer Format Expansion
 
 The GPU tile buffer now ships as 8 floats/tile `[q, r, terrainType, elevation, featureType, visibility, edgeMask, resourceId]` via ADR-005 plus the ongoing **T-E035** expansion. The renderer uses the head `vec4` chunk for placement + elevation and the tail `vec4` chunk for fog-of-war visibility, edge ownership, and resource metadata without opening a second map-data channel.
+
+---
+
+## Planning Docs
+
+- `docs/management/VISUAL_IPC_LOGIC_STRATEGY.md` — cross-domain strategy for
+  parallel engine visuals, protocol hardening, and logic stabilization

@@ -3,14 +3,18 @@ id: T-E103
 domain: engine
 title: Add instanced 3D resource rendering for map resources
 status: blocked
+task_type: coverage
 priority: high
-depends_on: [T-L101]
+parent_epic: T-E122
+delivery_wave: wave-2
+depends_on: [T-X012]
 blocks: []
 claimed_by: null
+verification_surface: sandbox resource coverage fixtures and mixed-content settlement scenes
 linked_debt: []
 linked_adr: [ADR-005, ADR-006, ADR-007]
 created: 2026-04-30
-updated: 2026-04-30
+updated: 2026-05-20
 ---
 
 # T-E103: Resource Model Instancing
@@ -20,9 +24,9 @@ bonus, and luxury resources with instanced 3D models.
 
 ## Blocked By
 
-There is no shared `ResourceType` coverage in `@civ/types` today beyond the
-logic package's narrow strategic-resource union. `T-L101` must establish the
-single source of truth before renderer-side model mapping is added.
+`T-X012` is now the active source of truth for the split terrain / relief /
+feature / resource contract. Resource model mapping should wait for that
+cross-package rollout to finish so renderer coverage does not fork the schema.
 
 ## Scope
 
@@ -48,4 +52,3 @@ single source of truth before renderer-side model mapping is added.
 - Water resources place correctly on water tiles without colliding with future
   boat or reef rendering
 - The system is ready for the exhaustive bonus / luxury / strategic resource set
-
