@@ -13,7 +13,7 @@
 import type { GameState } from "../types";
 import type { ActiveModifier, ModifierScope, Requirement, StatName } from "./types";
 import { hexNeighbours, parseHexKey } from "../utils/hexMath";
-import { UNIT_BLUEPRINTS } from "../blueprints/data/units";
+import { UNIT_BLUEPRINTS } from "../blueprints";
 
 function resolveUnitBlueprintId(typeId: string): string | null {
   if (UNIT_BLUEPRINTS[typeId]) return typeId;

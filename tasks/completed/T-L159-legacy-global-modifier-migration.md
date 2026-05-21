@@ -2,14 +2,14 @@
 id: T-L159
 domain: logic
 title: Migrate remaining legacy globalModifiers paths toward the active modifier architecture
-status: todo
+status: done
 task_type: stabilization
 priority: normal
 parent_epic: T-L154
 delivery_wave: wave-4
 depends_on: [T-L158]
 blocks: [T-L160]
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 verification_surface: logic economy and progression snapshot tests covering modifier-driven behavior
 linked_debt: []
 linked_adr: [ADR-001, ADR-011, ADR-014]

@@ -6,9 +6,10 @@
  * Check tags[] for combat modifiers (ranged_attack, fortified, flanking).
  */
 
-import type { GameAction, AttackCommand } from "../../types";
+import type { GameAction, AttackCommand, GameState } from "../../types";
 import { getActivePlayer } from "../../types";
 import { HexMath } from "../../utils";
+import { dispatch } from "../../events/bus";
 
 export const AttackAction: GameAction<AttackCommand> = {
   id: "ATTACK",
@@ -76,8 +77,11 @@ export const AttackAction: GameAction<AttackCommand> = {
     let updatedUnits = [...state.units];
     const updatedMap = { ...state.map };
 
+    const targetKilled = newTargetHp <= 0;
+    const attackerKilled = newAttackerHp <= 0;
+
     // Resolve target
-    if (newTargetHp <= 0) {
+    if (targetKilled) {
       logMessages.push(`${target.type_id} destroyed!`);
       if (updatedMap[target.position]) {
         updatedMap[target.position] = {
@@ -93,7 +97,7 @@ export const AttackAction: GameAction<AttackCommand> = {
     }
 
     // Resolve attacker
-    if (newAttackerHp <= 0) {
+    if (attackerKilled) {
       logMessages.push(`${attacker.type_id} destroyed in retaliation!`);
       if (updatedMap[attacker.position]) {
         updatedMap[attacker.position] = {
@@ -110,6 +114,22 @@ export const AttackAction: GameAction<AttackCommand> = {
       );
     }
 
-    return { ...state, units: updatedUnits, map: updatedMap, log: logMessages };
+    let nextState: GameState = { ...state, units: updatedUnits, map: updatedMap, log: logMessages };
+
+    // Emit combat events for listeners (Eureka, Era Score, etc.)
+    if (targetKilled) {
+      nextState = dispatch(
+        { type: "UNIT_KILLED", playerId: attacker.owner_id, unitTypeId: target.type_id },
+        nextState,
+      );
+    }
+    if (!attackerKilled && targetKilled) {
+      nextState = dispatch(
+        { type: "COMBAT_WON", playerId: attacker.owner_id, unitTypeId: attacker.type_id },
+        nextState,
+      );
+    }
+
+    return nextState;
   },
 };

@@ -2,14 +2,15 @@
 id: T-L155
 domain: logic
 title: Move generated counters and transient IDs into GameState
-status: todo
+status: done
 task_type: stabilization
 priority: high
 parent_epic: T-L154
 delivery_wave: wave-4
 depends_on: []
 blocks: [T-L160]
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
+completed_date: 2026-05-21
 verification_surface: logic replay fixtures and deterministic snapshot tests for generated entity IDs
 linked_debt: []
 linked_adr: [ADR-001, ADR-002]

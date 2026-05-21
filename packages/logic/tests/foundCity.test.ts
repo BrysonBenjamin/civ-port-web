@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { STARTING_CITY_HOUSING } from "../src/constants";
 import { FoundCityAction } from "../src/actions/handlers/foundCity";
+import { setupEventBus } from "../src/events/setup";
+import { reset } from "../src/events/bus";
 import { EMPTY_RESEARCH_PROGRESS } from "../src/systems/progression/progressionTypes";
 import type { GameState, Player, Tile, Unit, UnitSlots } from "../src/types";
 
@@ -89,10 +91,14 @@ function makeState(): GameState {
     activeModifiers: [],
     log: [],
     randomSeed: 0,
+    nextCityId: 0,
   };
 }
 
 describe("FoundCityAction", () => {
+  beforeEach(() => { setupEventBus(); });
+  afterEach(() => { reset(); });
+
   it("assigns the starting housing value to newly founded cities", () => {
     const state = makeState();
     const command = {
@@ -109,5 +115,24 @@ describe("FoundCityAction", () => {
     expect(next.cities[0].housing).toBe(STARTING_CITY_HOUSING);
     expect(next.units).toHaveLength(0);
     expect(next.unitSlots["0,0"]).toBeUndefined();
+  });
+
+  it("assigns deterministic city IDs from nextCityId counter", () => {
+    const state = makeState();
+    const command = { type: "FOUND_CITY" as const, unit_id: "settler-1", city_name: "Alpha" };
+
+    const next = FoundCityAction.perform(state, command);
+    expect(next.cities[0].city_id).toBe("city-1");
+    expect(next.nextCityId).toBe(1);
+  });
+
+  it("produces the same city ID for the same initial state regardless of invocation order", () => {
+    const state = makeState();
+    const command = { type: "FOUND_CITY" as const, unit_id: "settler-1", city_name: "Alpha" };
+
+    const resultA = FoundCityAction.perform(state, command);
+    const resultB = FoundCityAction.perform(state, command);
+    expect(resultA.cities[0].city_id).toBe(resultB.cities[0].city_id);
+    expect(resultA.nextCityId).toBe(resultB.nextCityId);
   });
 });
