@@ -15,11 +15,10 @@ import {
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
 import { useEngine } from "@/components/EngineProvider";
-import { PlayHeaderChrome } from "@/components/play/PlayHeaderChrome";
+import { CivHUD } from "@/components/hud/CivHUD";
 import { PlayStudioDock } from "@/components/play/PlayStudioDock";
 import { PlayTileInspector } from "@/components/play/PlayTileInspector";
 import { PlayWorldHud } from "@/components/play/PlayWorldHud";
-import { Minimap } from "@/components/play/Minimap";
 import {
   getPlayRenderProfileLabel,
   resolvePlayRenderProfile,
@@ -533,7 +532,7 @@ export default function PlayPage() {
 
   return (
     <main className="relative min-h-screen overflow-hidden text-slate-50">
-      <PlayHeaderChrome />
+      <CivHUD />
 
       {developerHudEnabled ? (
         <PlayWorldHud
@@ -585,10 +584,6 @@ export default function PlayPage() {
           </div>
         </div>
       ) : null}
-
-      <div className="fixed bottom-4 right-4 z-50" data-play-ui="true" data-testid="play-minimap">
-        <Minimap />
-      </div>
 
       <PlayStudioDock summaryChips={dockSummaryChips}>
         <MapgenSidebar
