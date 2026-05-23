@@ -167,6 +167,7 @@ function createHousingScenarioState(
     religions: {},
     log: ['── Turn 1 ──', "Sandbox Player's turn."],
     randomSeed: 42,
+    nextCityId: 0,
   });
 }
 
