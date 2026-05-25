@@ -38,6 +38,7 @@ import { UnitManager } from '../../entities/UnitManager';
 import { InputManager } from '../../systems/InputManager';
 import { computeWorldBounds, computeWorldBoundsFromMapData, type WorldBounds } from '../../constants';
 import { useCartographicTextureAssets } from '../../visuals/factory/AssetLoader';
+import ParchmentBackground, { type ParchmentVariant } from '../../ParchmentBackground';
 import {
   DEFAULT_TONE_MAPPING_EXPOSURE,
   createConfiguredWebGPURenderer,
@@ -1113,6 +1114,7 @@ interface EngineViewportProps {
   selectedUnitId?: string | null;
   focusRequest?: UnitFocusRequest | null;
   background?: string;
+  parchmentVariant?: ParchmentVariant;
   enableDebugTools?: boolean;
   renderProfile?: EngineRenderProfile;
   splatThresholds?: {
@@ -1131,7 +1133,8 @@ export default function EngineViewport({
   cameraPolicy,
   selectedUnitId,
   focusRequest,
-  background = '#0a0a0a',
+  background = '#2d1a0a',
+  parchmentVariant = 'textured',
   enableDebugTools = false,
   renderProfile = 'default',
   splatThresholds,
@@ -1435,6 +1438,12 @@ export default function EngineViewport({
         shadows={enableSceneShadows}
         style={{ width: '100%', height: '100%' }}
       >
+        <ParchmentBackground
+          worldBounds={worldBounds}
+          parchmentTexture={parchmentTexture ?? undefined}
+          noiseTexture={inkCloudMaskTexture ?? undefined}
+          variant={parchmentVariant}
+        />
         <SceneLighting
           azimuth={lightAzimuth}
           elevation={lightElevation}
