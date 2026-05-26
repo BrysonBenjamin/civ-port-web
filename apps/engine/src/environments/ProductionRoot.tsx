@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import EngineViewport from './shared/EngineViewport';
+import type { ParchmentVariant } from '../ParchmentBackground';
 import type {
   EngineCameraPolicy,
   EngineRenderProfile,
@@ -64,13 +65,19 @@ function resolveProductionRenderProfile(): EngineRenderProfile {
   return isEngineRenderProfile(renderProfile) ? renderProfile : 'lowPolyFacets';
 }
 
+function resolveProductionParchmentVariant(): ParchmentVariant {
+  if (typeof window === 'undefined') return 'textured';
+  const v = new URLSearchParams(window.location.search).get('parchmentVariant');
+  return v === 'procedural' ? 'procedural' : 'textured';
+}
+
 function ProductionLoadingState() {
   return (
     <div
       style={{
         width: '100vw',
         height: '100vh',
-        background: '#050505',
+        background: '#2d1a0a',
         display: 'grid',
         placeItems: 'center',
       }}
@@ -96,6 +103,7 @@ export function ProductionRoot() {
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
   const renderProfile = useMemo(resolveProductionRenderProfile, []);
+  const parchmentVariant = useMemo(resolveProductionParchmentVariant, []);
 
   useEffect(() => {
     let readyPing: number | null = null;
@@ -181,6 +189,7 @@ export function ProductionRoot() {
     <EngineViewport
       sceneData={sceneData}
       renderProfile={renderProfile}
+      parchmentVariant={parchmentVariant}
       selectedUnitId={selectedUnitId}
       focusRequest={focusRequest}
       cameraPosition={viewportPreset?.cameraPosition}
