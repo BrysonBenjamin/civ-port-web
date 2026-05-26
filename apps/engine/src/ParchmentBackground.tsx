@@ -32,7 +32,7 @@ function buildVignette(cx: number, cz: number, ww: number, wh: number) {
   const relZ = div(sub(positionWorld.z, float(cz)), float(wh * 0.5));
   const ellDist = length(vec2(relX, relZ));
   const vignette = smoothstep(float(0.7), float(2.2), ellDist);
-  const vignetteEdge = vec3(color(0x2d1a0a));
+  const vignetteEdge = vec3(color(0x2d1a0a) as any);
   return { vignette, vignetteEdge };
 }
 
@@ -51,10 +51,10 @@ function buildTexturedMaterial(
 
   const parchUV = div(positionWorld.xz, float(60.0));
   const rawColor = parchTex
-    ? vec3(texture(parchTex, parchUV))
+    ? vec3(texture(parchTex, parchUV) as any)
     : vec3(float(0.78), float(0.68), float(0.50));
 
-  const warmTint = vec3(color(0xd4b87a));
+  const warmTint = vec3(color(0xd4b87a) as any);
   const parchColor = mix(rawColor, warmTint, float(0.12));
 
   const grainOffset = noiseTex
