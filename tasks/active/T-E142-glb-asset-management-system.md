@@ -2,14 +2,14 @@
 id: T-E142
 domain: engine
 title: GLB asset management system for entities
-status: open
+status: in-progress
 task_type: infrastructure
 priority: high
 parent_epic: T-E124
 delivery_wave: wave-3
 depends_on: [T-X012]
 blocks: [T-E104, T-E105]
-claimed_by: null
+claimed_by: claude/asset-management-glb-system-EbrDo
 verification_surface: sandbox scene loads a GLB for at least one unit type and one feature type; missing GLBs fall back to procedural geometry without throwing
 linked_debt: []
 linked_adr: [ADR-005, ADR-006, ADR-007]
