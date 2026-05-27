@@ -87,3 +87,24 @@ Hex-edge overlays for rivers and cliffs are canonical **top-face strip meshes**
 derived from `@civ/math` visible-side helpers. Do not reintroduce centered bar
 primitives or alternate side-mapping geometry. See
 `docs/architecture/hex-edge-overlay.md`.
+
+## Entity GLB Asset Pipeline
+
+3-D entity meshes (units, buildings, features, improvements, resources,
+wonders) live under `public/assets/models/<category>/` and are declared in
+`packages/assets/src/index.ts` (`AssetManifest.models`). The engine resolves
+paths via `resolveAssetPath(category, typeId)` and loads them through the
+`useEntityModel(category, typeId)` hook in `src/assets/useEntityModel.ts`.
+
+The hook is non-suspending and gracefully falls back to `null` when:
+
+- there is no manifest entry for the `typeId`, or
+- the GLB fails to fetch (404 / parse error — logged once).
+
+Consumers that want a GLB swap (e.g. `UnitManager`) read `{ scene }` and pass
+the procedural geometry as a fallback. The low-poly facets render profile
+keeps procedural geometry on purpose.
+
+Adding a new mesh is a two-step drop-in: place the `.glb` in the matching
+folder and add one line to `AssetManifest`. Full conventions (scale, pivot,
+drop-in checklist) live in `apps/engine/public/assets/models/README.md`.
