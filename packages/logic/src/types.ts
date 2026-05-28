@@ -343,6 +343,8 @@ export interface GameState {
    * Math.random() is FORBIDDEN. Use helpers/prng.ts instead.
    */
   readonly randomSeed: number;
+  /** Monotonic counter for city ID generation. Stored in state so replays produce identical IDs. */
+  readonly nextCityId: number;
 }
 
 /** Helper to get the active player from state. */

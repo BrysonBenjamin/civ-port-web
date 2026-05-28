@@ -2,14 +2,14 @@
 id: T-L157
 domain: logic
 title: Emit missing gameplay events from the state transitions that own them
-status: todo
+status: done
 task_type: stabilization
 priority: high
 parent_epic: T-L154
 delivery_wave: wave-4
 depends_on: [T-L156]
 blocks: [T-L160]
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 verification_surface: logic action tests for city founding and combat outcomes plus listener integration smoke tests
 linked_debt: []
 linked_adr: [ADR-001, ADR-002, ADR-003]

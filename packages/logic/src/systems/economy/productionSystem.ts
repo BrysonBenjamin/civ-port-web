@@ -9,6 +9,10 @@
 import type { GameState } from "../../types";
 import { getActivePlayer } from "../../types";
 import * as Economy from "../../utils/economyMath";
+import {
+  LEGACY_GM_NUCLEAR_WINTER,
+  LEGACY_GM_GOLDEN_AGE,
+} from "../../constants";
 
 function cityProductionPerTurn(state: GameState, territory: readonly string[]): number {
   return territory.reduce((total, hexId) => {
@@ -87,10 +91,10 @@ export function runProductionSystem(state: GameState): GameState {
   }
 
   // Apply global modifiers
-  if (state.globalModifiers["Nuclear_Winter"] === true) {
+  if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
     totalEnergy = Math.floor(totalEnergy * 0.5);
   }
-  if (state.globalModifiers["Golden_Age"] === true) {
+  if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
     totalCredits = Math.floor(totalCredits * 1.25);
   }
 
@@ -103,10 +107,10 @@ export function runProductionSystem(state: GameState): GameState {
   );
 
   const logMessages: string[] = [];
-  if (state.globalModifiers["Nuclear_Winter"] === true) {
+  if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
     logMessages.push(`☢ Nuclear Winter: -50% Energy yield.`);
   }
-  if (state.globalModifiers["Golden_Age"] === true) {
+  if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
     logMessages.push(`✨ Golden Age: +25% Credits yield.`);
   }
 

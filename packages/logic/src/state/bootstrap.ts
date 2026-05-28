@@ -173,6 +173,7 @@ export function createInitialStateFromSnapshot(
     log: ["── Turn 1 ──", "Player 1's turn."],
     worldgen: settings,
     randomSeed: settings.seed,
+    nextCityId: 0,
   };
 
   return runVisibilitySystem(initialState);

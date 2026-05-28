@@ -9,8 +9,7 @@ import type { GameAction, FoundCityCommand, City, District, HexId } from "../../
 import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
 import { STARTING_CITY_HOUSING } from "../../constants";
 import { HexMath } from "../../utils";
-
-let cityCounter = 0;
+import { dispatch } from "../../events/bus";
 
 export const FoundCityAction: GameAction<FoundCityCommand> = {
   id: "FOUND_CITY",
@@ -37,7 +36,8 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
   perform: (state, params) => {
     const unitIdx = state.units.findIndex((u) => u.unit_id === params.unit_id);
     const unit = state.units[unitIdx];
-    const cityId = `city-${++cityCounter}`;
+    const nextCityId = state.nextCityId + 1;
+    const cityId = `city-${nextCityId}`;
 
     const wrapOptions = state.worldgen?.isWrapped
       ? { wrap: true as const, mapWidth: state.mapSize.width }
@@ -97,8 +97,9 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
     }
 
     const coord = HexMath.parseHexKey(unit.position);
-    return {
+    const nextState = {
       ...state,
+      nextCityId,
       units: updatedUnits,
       cities: [...state.cities, newCity],
       districts: [...state.districts, cityCenterDistrict],
@@ -109,5 +110,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
         `City "${params.city_name}" founded at (${coord.q}, ${coord.r}) with ${territory.length} territory tiles.`,
       ],
     };
+
+    return dispatch({ type: "CITY_FOUNDED", playerId: unit.owner_id, cityId }, nextState);
   },
 };

@@ -15,7 +15,7 @@ import {
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
 import { useEngine } from "@/components/EngineProvider";
-import { PlayHeaderChrome } from "@/components/play/PlayHeaderChrome";
+import { CivHUD } from "@/components/hud/CivHUD";
 import { PlayStudioDock } from "@/components/play/PlayStudioDock";
 import { PlayTileInspector } from "@/components/play/PlayTileInspector";
 import { PlayWorldHud } from "@/components/play/PlayWorldHud";
@@ -532,7 +532,7 @@ export default function PlayPage() {
 
   return (
     <main className="relative min-h-screen overflow-hidden text-slate-50">
-      <PlayHeaderChrome />
+      <CivHUD />
 
       {developerHudEnabled ? (
         <PlayWorldHud

@@ -226,15 +226,21 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
           </a>
           <p className="text-xs text-slate-600">Chrome 113+ · Edge 113+ · Chrome on Android 113+</p>
         </div>
-      ) : hasMounted ? (
-        <iframe
-          ref={iframeRef}
-          src={frameSrc}
-          className={`fixed inset-0 z-0 h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
-          title="Game Engine"
-        />
       ) : (
-        <div className="fixed inset-0 z-0 bg-black" />
+        <>
+          {/* Parchment backdrop — always visible; gives the engine a warm
+              base color during SSR, the connect handshake, and the
+              pre-data loading state instead of a black flash. */}
+          <div className="fixed inset-0 z-0 bg-[#2d1a0a]" />
+          {hasMounted && (
+            <iframe
+              ref={iframeRef}
+              src={frameSrc}
+              className={`fixed inset-0 z-[1] h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
+              title="Game Engine"
+            />
+          )}
+        </>
       )}
       {engineUnavailable ? (
         <div

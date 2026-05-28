@@ -2,14 +2,14 @@
 id: T-L156
 domain: logic
 title: Wire setupEventBus into real portal and /play bootstrap paths
-status: todo
+status: done
 task_type: stabilization
 priority: high
 parent_epic: T-L154
 delivery_wave: wave-4
 depends_on: []
 blocks: [T-L157, T-L160]
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 verification_surface: portal bootstrap, /play startup, and logic event listener smoke tests
 linked_debt: []
 linked_adr: [ADR-001, ADR-003]

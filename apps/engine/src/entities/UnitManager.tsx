@@ -17,6 +17,9 @@ import {
   sampleTerrainSurfaceY,
   type TerrainSurfaceSampler,
 } from '../terrain/terrainSurfaceSampler';
+import { extractFirstMesh, useEntityModel } from '../assets/useEntityModel';
+
+const UNIT_GLB_TARGET_HEIGHT = 0.6;
 
 interface UnitManagerProps {
   units: Unit[];
@@ -363,26 +366,74 @@ export function UnitManager({
         visible={false}
         receiveShadow={false}
       />
-      {unitBuckets.map((bucket) => (
-        <instancedMesh
-          key={`${bucket.typeId}:${bucket.units.length}`}
-          ref={(mesh) => {
-            meshRefs.current[bucket.typeId] = mesh;
-            if (mesh) {
-              mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-            }
-          }}
-          args={[
-            lowPolyUnits && bucket.units[0]?.unit_layer === 'CIVILIAN' && civilianGeometry
-              ? civilianGeometry
-              : unitGeometry,
-            unitMaterial,
-            bucket.units.length,
-          ]}
-          castShadow={castShadow}
-          receiveShadow={receiveShadow}
-        />
-      ))}
+      {unitBuckets.map((bucket) => {
+        const fallbackGeometry =
+          lowPolyUnits && bucket.units[0]?.unit_layer === 'CIVILIAN' && civilianGeometry
+            ? civilianGeometry
+            : unitGeometry;
+        return (
+          <UnitBucketMesh
+            key={`${bucket.typeId}:${bucket.units.length}`}
+            typeId={bucket.typeId}
+            instanceCount={bucket.units.length}
+            fallbackGeometry={fallbackGeometry}
+            fallbackMaterial={unitMaterial}
+            allowGlb={!lowPolyUnits}
+            castShadow={castShadow}
+            receiveShadow={receiveShadow}
+            onMeshRef={(mesh) => {
+              meshRefs.current[bucket.typeId] = mesh;
+              if (mesh) {
+                mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+              }
+            }}
+          />
+        );
+      })}
     </group>
+  );
+}
+
+interface UnitBucketMeshProps {
+  readonly typeId: string;
+  readonly instanceCount: number;
+  readonly fallbackGeometry: THREE.BufferGeometry;
+  readonly fallbackMaterial: THREE.Material;
+  readonly allowGlb: boolean;
+  readonly castShadow: boolean;
+  readonly receiveShadow: boolean;
+  readonly onMeshRef: (mesh: THREE.InstancedMesh | null) => void;
+}
+
+function UnitBucketMesh({
+  typeId,
+  instanceCount,
+  fallbackGeometry,
+  fallbackMaterial,
+  allowGlb,
+  castShadow,
+  receiveShadow,
+  onMeshRef,
+}: UnitBucketMeshProps) {
+  const { scene } = useEntityModel('units', allowGlb ? typeId : '');
+  const glbMesh = useMemo(
+    () => (allowGlb ? extractFirstMesh(scene, UNIT_GLB_TARGET_HEIGHT) : null),
+    [allowGlb, scene],
+  );
+
+  const geometry = glbMesh?.geometry ?? fallbackGeometry;
+  const material = glbMesh
+    ? Array.isArray(glbMesh.material)
+      ? glbMesh.material[0] ?? fallbackMaterial
+      : glbMesh.material
+    : fallbackMaterial;
+
+  return (
+    <instancedMesh
+      ref={onMeshRef}
+      args={[geometry, material, instanceCount]}
+      castShadow={castShadow}
+      receiveShadow={receiveShadow}
+    />
   );
 }
