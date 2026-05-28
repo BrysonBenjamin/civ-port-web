@@ -59,8 +59,19 @@ export const HEAL_PER_TURN   = 5;
 
 // ─── Economy ─────────────────────────────────────────────────────────────────
 
-/** matter threshold for city growth: player must have ≥ (population × this) matter */
+/**
+ * @deprecated Use FOOD_GROWTH_THRESHOLD_MULTIPLIER — this constant checked the
+ * shared player treasury, which is incorrect for multi-city games. Kept for
+ * backwards-compatibility with old test fixtures only.
+ */
 export const GROWTH_MATTER_THRESHOLD_MULTIPLIER = 10;
+
+/**
+ * Per-city food accumulation threshold multiplier.
+ * A city grows when: city.foodAccumulated >= city.population × this value.
+ * Net food per turn = computeCityYields(state, city).food − city.population.
+ */
+export const FOOD_GROWTH_THRESHOLD_MULTIPLIER = 10;
 /** matter consumed per city per turn (population × 1) */
 export const POPULATION_MATTER_CONSUMPTION      = 1;
 /** data produced per city per population point */

@@ -1,24 +1,72 @@
 /**
  * @module ProductionSystem
- * @description Engine System: Accumulates city yields to player treasury.
+ * @description Engine System: Accumulates city yields to player treasury,
+ * advances per-city production queues, and spawns units on completion.
  *
  * This is a "Rule" — it runs automatically at end-of-turn.
  * Actions MUST NOT import or call this directly.
+ *
+ * Per-city yields are computed via computeCityYields() — the single source
+ * of truth for what a city produces per turn.
+ *
+ * Unit spawning: when a unit queue item completes, the unit is placed at the
+ * city's position if the layer slot is vacant, otherwise at the first adjacent
+ * tile with a vacant slot. If no slot is available the unit is lost and a log
+ * entry is written.
  */
 
-import type { GameState } from "../../types";
-import { getActivePlayer } from "../../types";
+import type { GameState, City, Unit, UnitTemplate } from "../../types";
+import { getActivePlayer, slotKey, UNIT_TEMPLATES } from "../../types";
+import { computeCityYields } from "../../utils/cityYields";
+import { HexMath } from "../../utils";
 import * as Economy from "../../utils/economyMath";
+import type { HexId } from "@civ/types";
 import {
   LEGACY_GM_NUCLEAR_WINTER,
   LEGACY_GM_GOLDEN_AGE,
 } from "../../constants";
 
-function cityProductionPerTurn(state: GameState, territory: readonly string[]): number {
-  return territory.reduce((total, hexId) => {
-    const tile = state.map[hexId];
-    return total + (tile?.yields.matter ?? 0);
-  }, 0);
+// ── Spawn-request collected from unit completions during the city map pass ──
+interface SpawnRequest {
+  readonly typeId: string;
+  readonly template: UnitTemplate;
+  readonly ownerId: string;
+  readonly cityId: string;
+  readonly cityName: string;
+  readonly spawnOrigin: HexId;
+  readonly unitId: string;
+}
+
+/**
+ * Find the first hex near `origin` where `layer` slot is vacant.
+ * Checks origin first, then each immediate neighbour in ring order.
+ * Returns undefined when no tile in the map has a free slot.
+ */
+function findSpawnHex(
+  origin: HexId,
+  template: UnitTemplate,
+  unitSlots: GameState["unitSlots"],
+  map: GameState["map"],
+  worldgen: GameState["worldgen"],
+  mapWidth: number,
+): HexId | undefined {
+  const layer = slotKey(template.unit_layer);
+  const candidates: HexId[] = [origin];
+
+  const wrapOptions = worldgen?.isWrapped
+    ? { wrap: true as const, mapWidth }
+    : undefined;
+
+  const coord = HexMath.parseHexKey(origin);
+  const neighbours = HexMath.hexNeighbours(coord, wrapOptions);
+  candidates.push(...neighbours);
+
+  for (const hex of candidates) {
+    if (!map[hex]) continue;
+    const slots = unitSlots[hex];
+    if (!slots || slots[layer] === undefined) return hex;
+  }
+  return undefined;
 }
 
 export function runProductionSystem(state: GameState): GameState {
@@ -29,24 +77,38 @@ export function runProductionSystem(state: GameState): GameState {
 
   if (playerCities.length === 0) return state;
 
-  let totalMatter = 0;
-  let totalEnergy = 0;
-  let totalData = 0;
+  let totalMatter  = 0;
+  let totalEnergy  = 0;
+  let totalData    = 0;
   let totalCredits = 0;
   const productionLogs: string[] = [];
+  const spawnRequests: SpawnRequest[] = [];
 
-  const updatedCities = state.cities.map((city) => {
-    if (city.owner_id !== activePlayer.player_id || city.production_queue.length === 0) {
-      return city;
-    }
+  const updatedCities = state.cities.map((city: City) => {
+    if (city.owner_id !== activePlayer.player_id) return city;
 
-    const [head, ...rest] = city.production_queue;
-    const producedMatter = cityProductionPerTurn(state, city.territory);
-    const nextProgress = Math.min(head.progress_points + producedMatter, head.cost);
+    const yields = computeCityYields(state, city);
+
+    // ── Accumulate to player treasury totals ─────────────────────────────────
+    totalMatter  += yields.production - city.population; // net matter after population upkeep
+    totalEnergy  += yields.energy;
+    totalData    += yields.science;   // Σ tile.data + building SCIENCE + population
+    totalCredits += yields.gold;
+
+    // ── Advance production queue head ────────────────────────────────────────
+    let updatedCity: City = {
+      ...city,
+      cultureAccumulated: (city.cultureAccumulated ?? 0) + yields.culture,
+    };
+
+    if (updatedCity.production_queue.length === 0) return updatedCity;
+
+    const [head, ...rest] = updatedCity.production_queue;
+    const nextProgress = Math.min(head.progress_points + yields.production, head.cost);
 
     if (nextProgress < head.cost) {
       return {
-        ...city,
+        ...updatedCity,
         production_queue: [
           { ...head, progress_points: nextProgress },
           ...rest,
@@ -62,40 +124,49 @@ export function runProductionSystem(state: GameState): GameState {
         : [...city.buildings, head.type_id];
 
       return {
-        ...city,
+        ...updatedCity,
         buildings: updatedBuildings,
         production_queue: rest,
       };
     }
 
+    // ── Unit completion: collect spawn request, dequeue ─────────────────────
+    const template = UNIT_TEMPLATES[head.type_id];
+    if (template) {
+      // Deterministic unit ID: one unit completion per city per turn guaranteed.
+      const unitId = `unit-${head.type_id.toLowerCase()}-${city.city_id}-t${state.turn}`;
+      spawnRequests.push({
+        typeId: head.type_id,
+        template,
+        ownerId: city.owner_id,
+        cityId: city.city_id,
+        cityName: city.name,
+        spawnOrigin: city.position,
+        unitId,
+      });
+    } else {
+      productionLogs.push(
+        `${city.name}: Unknown unit type "${head.type_id}" — skipped.`
+      );
+    }
+
     return {
-      ...city,
+      ...updatedCity,
       production_queue: rest,
     };
   });
 
-  for (const city of playerCities) {
-    for (const hexId of city.territory) {
-      const tile = state.map[hexId];
-      if (tile) {
-        totalMatter += tile.yields.matter;
-        totalEnergy += tile.yields.energy;
-        totalData += tile.yields.data;
-        totalCredits += tile.yields.credits;
-      }
-    }
-    // Population generates Data
-    totalData += city.population;
-    // Population consumes Matter
-    totalMatter -= city.population;
-  }
-
-  // Apply global modifiers
+  // ── Apply global modifiers ────────────────────────────────────────────────
+  // Yields are already accumulated inside the city.map() loop above via
+  // computeCityYields — no separate territory loop needed here.
+  const logMessages: string[] = [];
   if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
     totalEnergy = Math.floor(totalEnergy * 0.5);
+    logMessages.push(`☢ Nuclear Winter: -50% Energy yield.`);
   }
   if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
     totalCredits = Math.floor(totalCredits * 1.25);
+    logMessages.push(`✨ Golden Age: +25% Credits yield.`);
   }
 
   const yields = { matter: totalMatter, energy: totalEnergy, data: totalData, credits: totalCredits };
@@ -106,28 +177,84 @@ export function runProductionSystem(state: GameState): GameState {
       : p
   );
 
-  const logMessages: string[] = [];
-  if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
-    logMessages.push(`☢ Nuclear Winter: -50% Energy yield.`);
-  }
-  if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
-    logMessages.push(`✨ Golden Age: +25% Credits yield.`);
+  // ── Apply unit spawns ─────────────────────────────────────────────────────
+  // Accumulated outside the city map so multi-city spawns don't trample each other.
+  let spawnedUnits: Unit[] = [...state.units];
+  let spawnedSlots: GameState["unitSlots"] = { ...state.unitSlots };
+  let spawnedMap: GameState["map"] = state.map;
+  const spawnLogs: string[] = [];
+
+  for (const req of spawnRequests) {
+    const spawnHex = findSpawnHex(
+      req.spawnOrigin,
+      req.template,
+      spawnedSlots,
+      state.map,
+      state.worldgen,
+      state.mapSize.width,
+    );
+
+    if (!spawnHex) {
+      spawnLogs.push(
+        `${req.cityName}: No space to spawn ${req.typeId} — unit lost.`
+      );
+      continue;
+    }
+
+    const layer = slotKey(req.template.unit_layer);
+
+    const newUnit: Unit = {
+      unit_id:            req.unitId,
+      owner_id:           req.ownerId,
+      type_id:            req.typeId,
+      unit_layer:         req.template.unit_layer,
+      position:           spawnHex,
+      movement_remaining: req.template.max_movement,
+      max_movement:       req.template.max_movement,
+      facing_direction:   0,
+      current_health:     req.template.max_health,
+      max_health:         req.template.max_health,
+      base_strength:      req.template.base_strength,
+      experience_points:  0,
+      tags:               [...req.template.tags],
+      ...(req.template.max_charges !== undefined
+        ? { charges: req.template.max_charges }
+        : {}),
+    };
+
+    spawnedUnits = [...spawnedUnits, newUnit];
+    spawnedSlots = {
+      ...spawnedSlots,
+      [spawnHex]: { ...(spawnedSlots[spawnHex] ?? {}), [layer]: req.unitId },
+    };
+
+    if (spawnedMap[spawnHex]) {
+      // Lazily copy the map only when we first need to mutate it.
+      if (spawnedMap === state.map) spawnedMap = { ...state.map };
+      spawnedMap = {
+        ...spawnedMap,
+        [spawnHex]: {
+          ...spawnedMap[spawnHex],
+          unitIds: [...spawnedMap[spawnHex].unitIds, req.unitId],
+        },
+      };
+    }
+
+    spawnLogs.push(`${req.cityName} spawned ${req.typeId}.`);
   }
 
-  // Accumulate culture (credits yield) per city for border expansion.
-  const citiesWithCulture = updatedCities.map((city) => {
-    if (city.owner_id !== activePlayer.player_id) return city;
-    const cultureThisTurn = city.territory.reduce((sum, hexId) => {
-      const tile = state.map[hexId];
-      return sum + (tile?.yields.credits ?? 0);
-    }, 0);
-    return { ...city, cultureAccumulated: (city.cultureAccumulated ?? 0) + cultureThisTurn };
-  });
+  // Culture accumulation per city happens inside the city.map() loop above
+  // via `cultureAccumulated: (city.cultureAccumulated ?? 0) + yields.culture` —
+  // no separate post-loop pass needed. (computeCityYields.culture sums tile
+  // credits + building CULTURE; equivalent to the legacy territory.reduce path.)
 
   return {
     ...state,
-    cities: citiesWithCulture,
+    cities: updatedCities,
     players: updatedPlayers,
-    log: [...state.log, ...logMessages, ...productionLogs],
+    units: spawnedUnits,
+    unitSlots: spawnedSlots,
+    map: spawnedMap,
+    log: [...state.log, ...logMessages, ...productionLogs, ...spawnLogs],
   };
 }

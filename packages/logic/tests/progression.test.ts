@@ -208,16 +208,19 @@ describe("SET_RESEARCH — validation", () => {
 
 // ─── 3. Multi-turn Science simulation ─────────────────────────────────────────
 //
-// Fixture: 1 city, tile.data=5, population=1
+// Fixture: 1 city, tile.data=5, tile.matter=1, population=1
 // Pipeline order: Production → Growth → Healing → Progression
-// Turn 1: GrowthSystem fires first (matter 10 >= 10*pop 1), pop grows to 2.
-//   Then ProgressionSystem sees population=2 → 5+2=7 science.
-// Subsequent turns: matter < 10*2, no further growth → 7 science/turn.
-// Science/turn = 7 from turn 1 onward.
 //
-// MINING cost = 30  → unlocks after 5 turns (5 × 7 = 35 ≥ 30 — actually on turn 5: 35 ≥ 30 ✓)
-//   Turn 4: 4 × 7 = 28 < 30 (not yet). Turn 5: 35 ≥ 30 → unlock.
-// MASONRY cost = 35 → unlocks after 5 more turns (5 × 7 = 35 ≥ 35)
+// Growth model (post-refactor): growth requires per-city food accumulation.
+//   netFood = tile.matter(1) - population(1) = 0  → no surplus, city never grows.
+//   population stays at 1 throughout.
+//
+// Science/turn = tile.data(5) + population(1) = 6  (every turn, unchanged)
+//
+// MINING cost  = 30 → unlocks on turn 5  (5 × 6 = 30 ≥ 30 ✓)
+//   Turn 4: 4 × 6 = 24 < 30 (not yet). Turn 5: 30 ≥ 30 → unlock.
+// MASONRY cost = 35 → unlocks on turn 6 (6 × 6 = 36 ≥ 35 ✓)
+//   Turn 5: 5 × 6 = 30 < 35 (not yet). Turn 6: 36 ≥ 35 → unlock.
 
 describe("Science research — multi-turn simulation", () => {
   it("does not unlock MINING before 5 turns", () => {
@@ -225,10 +228,8 @@ describe("Science research — multi-turn simulation", () => {
     const after4 = produceNextState(state, { type: "SET_RESEARCH", tree: "science", nodeId: "MINING" });
     const result = advanceTurns(after4, 4);
     expect(result.players[0].scienceProgress?.unlockedNodes).not.toContain("MINING");
-    // Turn 1: pop grows 1→2 (GrowthSystem runs before ProgressionSystem), sci yield = 5+2 = 7
-    // Turns 2-4: pop stays 2, sci yield = 7 each turn
-    // Total after 4 turns: 7 × 4 = 28
-    expect(result.players[0].scienceProgress?.accumulatedProgress["MINING"]).toBe(28);
+    // 4 turns × 6 sci/turn (tile.data=5 + population=1) = 24
+    expect(result.players[0].scienceProgress?.accumulatedProgress["MINING"]).toBe(24);
   });
 
   it("unlocks MINING exactly on turn 5 (5 × 6 science = 30 = cost)", () => {
@@ -249,9 +250,9 @@ describe("Science research — multi-turn simulation", () => {
     expect(result.log.some((l) => l.includes("Mining"))).toBe(true);
   });
 
-  it("unlocks MASONRY after 5 more turns and grants a GLOBAL +1 matter modifier", () => {
+  it("unlocks MASONRY after 6 more turns and grants a GLOBAL +1 matter modifier", () => {
     // Bootstrap: unlock MINING first, then research MASONRY
-    // MASONRY cost = 35; 5 × 7 sci/turn = 35 → unlocks exactly on turn 5
+    // MASONRY cost = 35; 6 × 6 sci/turn = 36 ≥ 35 → unlocks on turn 6
     const base = makeState();
     const withMining = produceNextState(base, { type: "SET_RESEARCH", tree: "science", nodeId: "MINING" });
     const miningDone = advanceTurns(withMining, 5);
@@ -259,7 +260,7 @@ describe("Science research — multi-turn simulation", () => {
     const withMasonry = produceNextState(miningDone, {
       type: "SET_RESEARCH", tree: "science", nodeId: "MASONRY",
     });
-    const result = advanceTurns(withMasonry, 5);
+    const result = advanceTurns(withMasonry, 6);
 
     expect(result.players[0].scienceProgress?.unlockedNodes).toContain("MASONRY");
     expect(result.players[0].scienceProgress?.unlockedNodes).toContain("MINING");
@@ -276,7 +277,7 @@ describe("Science research — multi-turn simulation", () => {
     const withMining  = produceNextState(base, { type: "SET_RESEARCH", tree: "science", nodeId: "MINING" });
     const miningDone  = advanceTurns(withMining, 5);
     const withMasonry = produceNextState(miningDone, { type: "SET_RESEARCH", tree: "science", nodeId: "MASONRY" });
-    const result      = advanceTurns(withMasonry, 5);
+    const result      = advanceTurns(withMasonry, 6); // 6 × 6 sci/turn = 36 ≥ 35 (MASONRY cost)
 
     expect({
       unlockedNodes:  result.players[0].scienceProgress?.unlockedNodes,
@@ -353,12 +354,12 @@ describe("Culture research — multi-turn simulation", () => {
       { type: "SET_RESEARCH" as const, tree: "culture" as const, nodeId: "CODE_OF_LAWS" },
     ].reduce((s, cmd) => produceNextState(s, cmd), state);
 
-    // 4 turns at 7 sci/turn:  MINING (cost 30) → 28 pts, NOT yet done.
+    // 4 turns at 6 sci/turn:  MINING (cost 30) → 24 pts, NOT yet done.
     // 4 turns at 5 cul/turn:  CODE_OF_LAWS (cost 20) → 20 pts, DONE.
     const result = advanceTurns(withBoth, 4);
 
     expect(result.players[0].scienceProgress?.unlockedNodes).not.toContain("MINING");
-    expect(result.players[0].scienceProgress?.accumulatedProgress["MINING"]).toBe(28);
+    expect(result.players[0].scienceProgress?.accumulatedProgress["MINING"]).toBe(24);
     expect(result.players[0].cultureProgress?.unlockedNodes).toContain("CODE_OF_LAWS");
   });
 });

@@ -1,9 +1,14 @@
+import { computeCityYields } from "@civ/logic";
 import { useGameStore } from "@/store/useGameStore";
 
 export type GameSnapshot = ReturnType<typeof useGameStore.getState>["state"];
 export type UnitSnapshot = GameSnapshot["units"][number];
 export type CitySnapshot = GameSnapshot["cities"][number];
 
+/**
+ * Thin UI wrapper around CityYields from @civ/logic.
+ * Field names match the original portal interface so existing consumers compile unchanged.
+ */
 export interface CityYieldBreakdown {
   readonly production: number;
   readonly energy: number;
@@ -70,29 +75,13 @@ export function computeCityYieldBreakdown(
   state: GameSnapshot,
   city: CitySnapshot,
 ): CityYieldBreakdown {
-  const territory = city.territory.reduce(
-    (total, hexId) => {
-      const tile = state.map[hexId];
-      if (!tile) return total;
-
-      return {
-        production: total.production + tile.yields.matter,
-        energy: total.energy + tile.yields.energy,
-        data: total.data + tile.yields.data,
-        credits: total.credits + tile.yields.credits,
-      };
-    },
-    {
-      production: 0,
-      energy: 0,
-      data: 0,
-      credits: 0,
-    },
-  );
-
+  const yields = computeCityYields(state, city);
   return {
-    ...territory,
-    science: territory.data + city.population,
+    production: yields.production,
+    energy:     yields.energy,
+    data:       yields.science - city.population, // raw tile data without population bonus
+    credits:    yields.gold,
+    science:    yields.science,
   };
 }
 

@@ -1,5 +1,6 @@
 import type {
   HexCoordinate,
+  HexId,
   Tile,
   Unit,
   WorldgenOverlayLayerId,
@@ -11,6 +12,31 @@ export type EngineTileSnapshot = Tile & {
   readonly visibility?: number;
   readonly elevation?: number;
 };
+
+/**
+ * Minimal city payload for the engine. The engine only needs placement +
+ * owner data to render the placeholder podium; production_queue, buildings,
+ * districtIds, etc. stay on the portal side.
+ */
+export interface EngineCitySnapshot {
+  readonly city_id: string;
+  readonly owner_id: string;
+  readonly name: string;
+  readonly position: HexId;
+  readonly population: number;
+}
+
+/**
+ * Per-player territory border overlay payload. In v1 the portal sends one
+ * config for the active player. Multi-player overlay stacking is a follow-up.
+ */
+export interface EngineCityBorderOverlayPayload {
+  readonly territoryHexIds: readonly string[];
+  readonly playerColor: string;
+  readonly strokeDepth?: number;
+  readonly glowDepth?: number;
+  readonly glowOpacity?: number;
+}
 
 export type WorldgenPreviewKind = "worldgen" | "stage";
 
@@ -28,6 +54,10 @@ export interface WorldgenScenePayload {
   readonly height: number;
   readonly mapData: Record<string, EngineTileSnapshot>;
   readonly units: Unit[];
+  /** Founded cities — used by the engine to render city podium placeholders. */
+  readonly cities?: readonly EngineCitySnapshot[];
+  /** Active player's territory border overlay. v1 = single overlay. */
+  readonly cityBorderOverlay?: EngineCityBorderOverlayPayload;
   readonly worldgen?: Required<WorldgenSettings>;
   readonly wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
   readonly edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };

@@ -201,3 +201,153 @@ describe("runProductionSystem queue progression", () => {
     expect(next.log.at(-1)).toMatch(/completed BUILDING_FACTORY/i);
   });
 });
+
+describe("runProductionSystem — unit spawning", () => {
+  it("spawns a WARRIOR when the unit queue item completes", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "WARRIOR", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+
+    // Queue should be cleared
+    expect(next.cities[0].production_queue).toHaveLength(0);
+
+    // A unit should have been spawned
+    expect(next.units).toHaveLength(1);
+    const unit = next.units[0];
+    expect(unit.type_id).toBe("WARRIOR");
+    expect(unit.owner_id).toBe("p1");
+    expect(unit.unit_layer).toBe("MILITARY");
+    expect(unit.position).toBe("0,0"); // city position
+    expect(unit.current_health).toBe(100);
+    expect(unit.max_movement).toBe(2);
+    expect(unit.movement_remaining).toBe(2);
+    expect(unit.base_strength).toBe(20);
+    expect(unit.experience_points).toBe(0);
+
+    // Slot index updated
+    expect(next.unitSlots["0,0"]?.military).toBe(unit.unit_id);
+
+    // Tile unitIds updated
+    expect(next.map["0,0"].unitIds).toContain(unit.unit_id);
+
+    // Log entry
+    const logEntry = next.log.find((l) => /spawned WARRIOR/i.test(l));
+    expect(logEntry).toBeDefined();
+  });
+
+  it("spawns a SETTLER with CIVILIAN layer and charges absent", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "SETTLER", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+    const unit = next.units[0];
+
+    expect(unit.type_id).toBe("SETTLER");
+    expect(unit.unit_layer).toBe("CIVILIAN");
+    expect(next.unitSlots["0,0"]?.civilian).toBe(unit.unit_id);
+    // SETTLER has no max_charges — charges field must be absent
+    expect(unit.charges).toBeUndefined();
+  });
+
+  it("spawns a BUILDER with charges from template", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "BUILDER", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+    const unit = next.units[0];
+
+    expect(unit.type_id).toBe("BUILDER");
+    expect(unit.charges).toBe(3); // BUILDER.max_charges = 3
+  });
+
+  it("unit ID is deterministic — unit-<type_id_lower>-<city_id>-t<turn>", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "WARRIOR", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+    expect(next.units[0].unit_id).toBe("unit-warrior-city-1-t1");
+  });
+
+  it("places the unit on an adjacent tile when the city position slot is occupied", () => {
+    // Pre-populate the military slot at "0,0" with an existing unit
+    const existingUnit = {
+      unit_id: "u-existing",
+      owner_id: "p1",
+      type_id: "WARRIOR",
+      unit_layer: "MILITARY" as const,
+      position: "0,0",
+      movement_remaining: 2,
+      max_movement: 2,
+      facing_direction: 0,
+      current_health: 100,
+      max_health: 100,
+      base_strength: 20,
+      experience_points: 0,
+      tags: [],
+    };
+
+    const state = makeState({
+      units: [existingUnit],
+      unitSlots: { "0,0": { military: "u-existing" } },
+      map: {
+        "0,0": makeTile("0,0", 3, "city-1"),
+        "1,0": makeTile("1,0", 2),
+      },
+      cities: [
+        makeCity("p1", [
+          { type_id: "WARRIOR", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+
+    // Two units total — the existing one and the new one
+    expect(next.units).toHaveLength(2);
+    const newUnit = next.units.find((u) => u.unit_id !== "u-existing")!;
+
+    // Should NOT be at "0,0" (occupied), should be at "1,0" (first neighbour in the map)
+    expect(newUnit.position).not.toBe("0,0");
+    expect(next.map["0,0"].unitIds).not.toContain(newUnit.unit_id);
+    // It should have landed somewhere in the map
+    expect(next.map[newUnit.position].unitIds).toContain(newUnit.unit_id);
+  });
+
+  it("does not spawn a unit when no template exists for the type_id", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "UNKNOWN_UNIT_XYZ", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+    // Queue cleared, no unit spawned, a log entry about skipping
+    expect(next.cities[0].production_queue).toHaveLength(0);
+    expect(next.units).toHaveLength(0);
+    const skipLog = next.log.find((l) => /skipped/i.test(l));
+    expect(skipLog).toBeDefined();
+  });
+});

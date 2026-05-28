@@ -233,14 +233,18 @@ export interface City {
   readonly territory: HexId[];
   readonly buildings: BuildingId[];
   readonly districtIds: readonly string[];
-  // ── Culture / Border Expansion ────────────────────────────────────────────
-  // Optional for backwards-compatibility. Absent ≡ 0.
-  // Incremented by productionSystem each END_TURN; consumed by borderExpansionSystem.
-  readonly cultureAccumulated?: number;
   // ── Loyalty (ADR-017) — optional for backwards-compatibility ───────────────
   // Absent loyaltyScore ≡ 100 (full loyalty). loyaltyTrend is informational only.
   readonly loyaltyScore?: number;   // 0–100
   readonly loyaltyTrend?: number;   // last-turn net delta (written by loyaltySystem)
+  // ── Per-city yield accumulators ────────────────────────────────────────────
+  // Optional for backwards-compatibility with pre-city-yields test fixtures.
+  // Absent foodAccumulated ≡ 0 (no surplus banked yet).
+  // Absent cultureAccumulated ≡ 0 (no culture banked yet).
+  // cultureAccumulated is incremented by productionSystem each END_TURN and
+  // consumed by borderExpansionSystem.
+  readonly foodAccumulated?: number;    // net matter surplus banked toward next population growth
+  readonly cultureAccumulated?: number; // credits banked toward next border expansion
 }
 
 export interface ResourceStockpile {
