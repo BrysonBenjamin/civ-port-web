@@ -110,9 +110,19 @@ export function runProductionSystem(state: GameState): GameState {
     logMessages.push(`✨ Golden Age: +25% Credits yield.`);
   }
 
+  // Accumulate culture (credits yield) per city for border expansion.
+  const citiesWithCulture = updatedCities.map((city) => {
+    if (city.owner_id !== activePlayer.player_id) return city;
+    const cultureThisTurn = city.territory.reduce((sum, hexId) => {
+      const tile = state.map[hexId];
+      return sum + (tile?.yields.credits ?? 0);
+    }, 0);
+    return { ...city, cultureAccumulated: (city.cultureAccumulated ?? 0) + cultureThisTurn };
+  });
+
   return {
     ...state,
-    cities: updatedCities,
+    cities: citiesWithCulture,
     players: updatedPlayers,
     log: [...state.log, ...logMessages, ...productionLogs],
   };
