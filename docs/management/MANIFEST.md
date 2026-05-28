@@ -6,6 +6,8 @@
 
 **Functional layout** (`packages/logic/src/`): `actions/handlers/`, `systems/`, `state/`, `utils/`, `constants/`, `modifiers/` — migrated 2026-04-27.
 
+**City mechanics (as of 2026-05-28):** Cities track per-city economy via `City.foodAccumulated` and `City.cultureAccumulated` (both optional / backwards-compatible). `computeCityYields(state, city)` in `utils/cityYields.ts` is the canonical per-turn yield calculator — aggregating territory tile yields, building `base_yields`, and population science bonuses — and is used by both `productionSystem` and the portal's `computeCityYieldBreakdown`. The 9-step end-of-turn pipeline runs: Production → Border Expansion → Growth → Healing → Visibility → Progression → Resource → Loyalty → Grievance Decay. The production queue spawns completed units at the city position (or first adjacent free hex). `EngineCitySnapshot` and `EngineCityBorderOverlayPayload` in `@civ/protocol` carry city and territory data to the engine renderer (`CityManager.tsx`). The portal `/play` page embeds a `CivHUD` overlay and nested `/play/tech` and `/play/civics` tree routes.
+
 ---
 
 ## Scaling Milestones

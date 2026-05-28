@@ -5,7 +5,7 @@ Pure TypeScript headless state machine. No browser APIs, no React, no `Math.rand
 ## Dev & Test
 
 ```bash
-cd packages/logic && pnpm test       # Vitest — 45 tests (Sprints 1.1–1.3)
+cd packages/logic && pnpm test       # Vitest — 363+ tests
 pnpm typecheck                        # from repo root
 ```
 
@@ -39,10 +39,11 @@ pnpm typecheck                        # from repo root
 | `src/types.ts` | All 6 GDS layers: World / Entity / Player / Meta / Command / Action |
 | `src/actions/registry.ts` | Command string → `GameAction` handler mapping |
 | `src/systems/pipeline.ts` | `SYSTEM_PIPELINE` — systems run in order at `END_TURN` |
-| `src/constants/index.ts` | `TERRAIN_MOVE_COST`, `XP_PER_ATTACK`, `HEAL_PER_TURN`, etc. |
+| `src/constants/index.ts` | `TERRAIN_MOVE_COST`, `XP_PER_ATTACK`, `HEAL_PER_TURN`, `CULTURE_BORDER_THRESHOLD_BASE`, etc. |
 | `src/utils/hexMath.ts` | `hexDistance`, `hexNeighbours`, `hexRing`, `hexArea`, `isAdjacent` |
 | `src/utils/prng.ts` | `nextRandom`, `randomInt`, `randomPick` |
 | `src/utils/economyMath.ts` | `canAfford`, `deductCost`, `addYield`, `sumYields`, `scaleYields` |
+| `src/utils/cityYields.ts` | `computeCityYields(state, city) → CityYields` — canonical per-city yield calculator |
 | `src/modifiers/index.ts` | Scaffold only — Effect/Requirement engine (task T-L010) |
 
 ## Helper Reference

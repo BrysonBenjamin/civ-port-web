@@ -64,7 +64,7 @@ The engine is a **pure TypeScript, headless state machine** with no React, no br
 - **Entry point**: `produceNextState(state, command) => GameState` in `state/store.ts`
 - **`END_TURN`** is a meta-action handled directly by `state/store.ts` — it runs `runSystems()` and advances the turn counter
 - **All other commands** are routed through `ActionRegistry` in `actions/registry.ts`. Each action has `validate()` (pure check, no mutation) and `perform()` (returns new state via spread)
-- **Systems pipeline** (`systems/pipeline.ts`): `runProductionSystem → runGrowthSystem → runHealingSystem`, run at end-of-turn only. Actions must never call systems directly.
+- **Systems pipeline** (`systems/pipeline.ts`): `runProductionSystem → runBorderExpansionSystem → runGrowthSystem → runHealingSystem → runVisibilitySystem → runProgressionSystem → runResourceSystem → runLoyaltySystem → runGrievanceDecaySystem`, run at end-of-turn only. Actions must never call systems directly.
 - **PRNG**: `utils/prng.ts` — `Math.random()` is forbidden inside `packages/logic`. Thread `nextSeed` through `GameState.randomSeed`.
 - **Immutability**: All state transitions use spread operators. Never mutate the previous state.
 
@@ -83,17 +83,18 @@ packages/logic/src/
 │       ├── addTag.ts, setGlobalModifier.ts
 ├── systems/
 │   ├── pipeline.ts       ← SYSTEM_PIPELINE runner (add new systems here)
-│   ├── healingSystem.ts
-│   └── economy/
-│       ├── productionSystem.ts, growthSystem.ts
+│   ├── healingSystem.ts, visibilitySystem.ts
+│   ├── economy/
+│   │   ├── productionSystem.ts, growthSystem.ts, borderExpansionSystem.ts
+│   ├── progression/, resources/, loyalty/, diplomacy/
 ├── state/
 │   ├── store.ts          ← produceNextState (rigid — do not add inline logic)
 │   ├── gameLoop.ts       ← tick() API surface
-│   └── initial.ts        ← stub (migration from portal planned)
+│   └── bootstrap.ts      ← createInitialState / generateHexMap (migrated from portal)
 ├── modifiers/index.ts    ← scaffold: Civ6-style Effect/Requirement engine
 ├── constants/index.ts    ← game balance values (move costs, XP, thresholds)
 └── utils/
-    ├── hexMath.ts, prng.ts, economyMath.ts
+    ├── hexMath.ts, prng.ts, economyMath.ts, cityYields.ts
 ```
 
 #### Adding a New Action
@@ -164,8 +165,9 @@ The portal uses **Next.js 16.2.4** with React 19 and the React Compiler (`reactC
 | `HexMath` | `hexKey`, `parseHexKey`, `hexS`, `hexDistance`, `hexNeighbours`, `isAdjacent`, `hexRing`, `hexArea`, `HEX_DIRECTIONS` |
 | `Economy` | `canAfford`, `deductCost`, `addYield`, `sumYields`, `scaleYields` |
 | `PRNG` | `nextRandom`, `randomInt`, `randomPick` |
+| `computeCityYields` | `computeCityYields(state, city) → CityYields` — canonical per-city yield calc (tile yields + buildings + pop science bonus) |
 
-Use these instead of reimplementing hex math or economy operations inline.
+Use these instead of reimplementing hex math, economy operations, or city yield logic inline.
 
 ## Branch Strategy
 
