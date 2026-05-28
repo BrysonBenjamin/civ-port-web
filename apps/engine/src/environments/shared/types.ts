@@ -1,5 +1,9 @@
 import type { VisualPackId } from '@civ/assets';
-import type { EngineTileSnapshot, WorldgenPerfCaptureMetadata } from '@civ/protocol';
+import type {
+  EngineCitySnapshot,
+  EngineTileSnapshot,
+  WorldgenPerfCaptureMetadata,
+} from '@civ/protocol';
 import type { Unit, WorldgenSettings } from '@civ/types';
 
 export type TileGridDebugView = 'terrain' | 'normalWorld' | 'positionWorld';
@@ -53,6 +57,8 @@ export interface EngineSceneData {
   height: number;
   mapData: Record<string, EngineTileSnapshot>;
   units: Unit[];
+  /** Cities to render as placeholder podiums at their `position` hex. */
+  cities?: readonly EngineCitySnapshot[];
   worldgen?: Required<WorldgenSettings>;
   edgeOverlay?: EngineEdgeOverlayConfig;
   cityBorderOverlay?: EngineCityBorderOverlayConfig;

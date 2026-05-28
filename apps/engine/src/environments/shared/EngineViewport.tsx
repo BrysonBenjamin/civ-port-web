@@ -13,6 +13,7 @@ import {
 } from '@civ/assets';
 import TileGrid from '../../TileGrid';
 import CityBorderOverlay from '../../CityBorderOverlay';
+import { CityManager } from '../../entities/CityManager';
 import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
 import LowPolySceneProps, {
@@ -1566,6 +1567,18 @@ export default function EngineViewport({
             worldScale={1.0}
             terrainSurfaceSampler={terrainSurfaceSampler}
             selectedUnitId={selectedUnitId}
+            terrainPalette={terrainPalette}
+            renderProfile={renderProfile}
+            castShadow={enableSceneShadows}
+            receiveShadow={enableSceneShadows}
+          />
+        )}
+
+        {sceneData && sceneData.cities && sceneData.cities.length > 0 && (
+          <CityManager
+            cities={sceneData.cities}
+            worldScale={1.0}
+            terrainSurfaceSampler={terrainSurfaceSampler}
             terrainPalette={terrainPalette}
             renderProfile={renderProfile}
             castShadow={enableSceneShadows}

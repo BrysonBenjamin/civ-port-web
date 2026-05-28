@@ -10,8 +10,6 @@ import { getActivePlayer, isWaterTerrain, slotKey } from "../../types";
 import { STARTING_CITY_HOUSING } from "../../constants";
 import { HexMath } from "../../utils";
 
-let cityCounter = 0;
-
 export const FoundCityAction: GameAction<FoundCityCommand> = {
   id: "FOUND_CITY",
 
@@ -37,7 +35,8 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
   perform: (state, params) => {
     const unitIdx = state.units.findIndex((u) => u.unit_id === params.unit_id);
     const unit = state.units[unitIdx];
-    const cityId = `city-${++cityCounter}`;
+    // Deterministic ID: city count + turn ensures uniqueness across replay.
+    const cityId = `city-${state.cities.length + 1}-t${state.turn}`;
 
     const wrapOptions = state.worldgen?.isWrapped
       ? { wrap: true as const, mapWidth: state.mapSize.width }

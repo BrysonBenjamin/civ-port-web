@@ -17,6 +17,7 @@ import {
   sampleTerrainSurfaceY,
   type TerrainSurfaceSampler,
 } from '../terrain/terrainSurfaceSampler';
+import { resolveLowPolyUnitGeometry } from './unitGeometries';
 
 interface UnitManagerProps {
   units: Unit[];
@@ -158,21 +159,11 @@ export function UnitManager({
       }));
   }, [units]);
 
-  const unitGeometry = useMemo(
-    () => (
-      lowPolyUnits
-        ? new THREE.OctahedronGeometry(UNIT_RADIUS * 1.42, 0)
-        : new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS)
-    ),
-    [lowPolyUnits],
-  );
-  const civilianGeometry = useMemo(
-    () => (
-      lowPolyUnits
-        ? new THREE.CylinderGeometry(UNIT_RADIUS * 0.9, UNIT_RADIUS * 1.1, UNIT_RADIUS * 1.6, 6, 1)
-        : null
-    ),
-    [lowPolyUnits],
+  // Default-profile geometry: single sphere shared by every bucket. lowPoly
+  // profile resolves per-type via `resolveLowPolyUnitGeometry` (see below).
+  const defaultUnitGeometry = useMemo(
+    () => new THREE.SphereGeometry(UNIT_RADIUS, UNIT_SEGMENTS, UNIT_SEGMENTS),
+    [],
   );
   const selectionRingGeometry = useMemo(
     () => (
@@ -373,9 +364,9 @@ export function UnitManager({
             }
           }}
           args={[
-            lowPolyUnits && bucket.units[0]?.unit_layer === 'CIVILIAN' && civilianGeometry
-              ? civilianGeometry
-              : unitGeometry,
+            lowPolyUnits
+              ? resolveLowPolyUnitGeometry(bucket.typeId)
+              : defaultUnitGeometry,
             unitMaterial,
             bucket.units.length,
           ]}

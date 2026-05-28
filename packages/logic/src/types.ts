@@ -237,6 +237,12 @@ export interface City {
   // Absent loyaltyScore ≡ 100 (full loyalty). loyaltyTrend is informational only.
   readonly loyaltyScore?: number;   // 0–100
   readonly loyaltyTrend?: number;   // last-turn net delta (written by loyaltySystem)
+  // ── Per-city yield accumulators ────────────────────────────────────────────
+  // Optional for backwards-compatibility with pre-city-yields test fixtures.
+  // Absent foodAccumulated ≡ 0 (no surplus banked yet).
+  // Absent cultureAccumulated ≡ 0 (no culture banked yet).
+  readonly foodAccumulated?: number;    // net matter surplus banked toward next population growth
+  readonly cultureAccumulated?: number; // credits banked toward next border expansion
 }
 
 export interface ResourceStockpile {

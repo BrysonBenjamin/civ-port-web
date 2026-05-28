@@ -1,5 +1,8 @@
 export * from "./types";
 export * from "./systems/economy/adjacency";
+// Per-city yield calculator — single source of truth for what a city produces per turn.
+export { computeCityYields } from "./utils/cityYields";
+export type { CityYields } from "./utils/cityYields";
 export * from "./state/store";
 export * from "./state/gameLoop";
 export * from "./worldgen";

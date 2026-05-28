@@ -51,6 +51,8 @@ function isWorldgenScenePayload(value: unknown): value is WorldgenScenePayload {
     typeof value.height === 'number' &&
     isRecord(value.mapData) &&
     Array.isArray(value.units) &&
+    (value.cities === undefined || Array.isArray(value.cities)) &&
+    (value.cityBorderOverlay === undefined || isRecord(value.cityBorderOverlay)) &&
     (
       value.worldgen === undefined ||
       (
@@ -169,6 +171,8 @@ function sceneDataFromWorldgenScenePayload(message: WorldgenScenePayload): Engin
     height: message.height,
     mapData: message.mapData,
     units: message.units,
+    ...(Array.isArray(message.cities) ? { cities: message.cities } : {}),
+    ...(message.cityBorderOverlay ? { cityBorderOverlay: message.cityBorderOverlay } : {}),
     worldgen: message.worldgen,
     ...(message.wrappedWorld ? { wrappedWorld: message.wrappedWorld } : {}),
     ...(message.edgeOverlay ? { edgeOverlay: message.edgeOverlay } : {}),
@@ -205,6 +209,14 @@ function validateWorldgenSceneMessageForRender(
     return { ok: false, reason: `${expectedType} units must be an array.` };
   }
 
+  if (value.cities !== undefined && !Array.isArray(value.cities)) {
+    return { ok: false, reason: `${expectedType} cities must be an array when present.` };
+  }
+
+  if (value.cityBorderOverlay !== undefined && !isRecord(value.cityBorderOverlay)) {
+    return { ok: false, reason: `${expectedType} cityBorderOverlay must be an object when present.` };
+  }
+
   if (expectedType === 'WORLDGEN_PREVIEW') {
     if (!isWorldgenPreviewKind(value.previewKind)) {
       return { ok: false, reason: 'WORLDGEN_PREVIEW previewKind must be "worldgen" or "stage".' };
@@ -231,6 +243,10 @@ function validateWorldgenSceneMessageForRender(
     height: value.height,
     mapData: value.mapData as InitMapEvent['mapData'],
     units: value.units as InitMapEvent['units'],
+    ...(Array.isArray(value.cities) ? { cities: value.cities as EngineSceneData['cities'] } : {}),
+    ...(isRecord(value.cityBorderOverlay)
+      ? { cityBorderOverlay: value.cityBorderOverlay as unknown as EngineSceneData['cityBorderOverlay'] }
+      : {}),
     worldgen: value.worldgen as InitMapEvent['worldgen'],
     ...(isRecord(value.wrappedWorld) ? { wrappedWorld: value.wrappedWorld as EngineSceneData['wrappedWorld'] } : {}),
     ...(isRecord(value.edgeOverlay) ? { edgeOverlay: value.edgeOverlay as EngineSceneData['edgeOverlay'] } : {}),
