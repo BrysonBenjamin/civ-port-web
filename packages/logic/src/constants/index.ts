@@ -296,6 +296,15 @@ export const GAME_ERA_TECH_UNLOCK_REQUIREMENTS: Readonly<Record<number, number>>
   7: 5,
 } as const;
 
+// ─── Culture / Border Expansion ──────────────────────────────────────────────
+
+/**
+ * Base culture cost for each border expansion event.
+ * Threshold = CULTURE_BORDER_THRESHOLD_BASE × (city.territory.length + 1),
+ * mirroring the food growth scaling so cities cost more to expand as they grow.
+ */
+export const CULTURE_BORDER_THRESHOLD_BASE = 20;
+
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 export const MAX_ACTION_HISTORY = 50;

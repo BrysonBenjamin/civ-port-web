@@ -233,6 +233,10 @@ export interface City {
   readonly territory: HexId[];
   readonly buildings: BuildingId[];
   readonly districtIds: readonly string[];
+  // ── Culture / Border Expansion ────────────────────────────────────────────
+  // Optional for backwards-compatibility. Absent ≡ 0.
+  // Incremented by productionSystem each END_TURN; consumed by borderExpansionSystem.
+  readonly cultureAccumulated?: number;
   // ── Loyalty (ADR-017) — optional for backwards-compatibility ───────────────
   // Absent loyaltyScore ≡ 100 (full loyalty). loyaltyTrend is informational only.
   readonly loyaltyScore?: number;   // 0–100
