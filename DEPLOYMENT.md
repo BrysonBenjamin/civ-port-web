@@ -88,6 +88,38 @@ Use `pnpm cf:preview` to catch 1102-class issues before deploying. The node dev 
 
 ---
 
+## Branch → Environment Mapping
+
+| Branch | Environment | How to deploy |
+|--------|-------------|---------------|
+| `develop` | Staging (preview) | `cd apps/portal && pnpm cf:preview` |
+| `main` | Production | `cd apps/portal && pnpm cf:deploy` |
+
+**Staging flow (`develop`):**
+```bash
+# After merging feature PRs into develop, run a staging smoke test:
+git checkout develop && git pull origin develop
+
+# Verify typecheck + tests are green
+pnpm typecheck && pnpm lint
+cd packages/logic && pnpm test
+
+# Start local Cloudflare simulation from develop
+cd apps/portal && pnpm cf:preview
+# Open http://localhost:8788/play — test terrain, minimap, camera pan
+```
+
+**Production promotion (`develop → main`):**
+```bash
+# Open a PR: develop → main with a changelog summary
+# After merge:
+cd apps/portal && pnpm cf:deploy
+```
+
+Feature branches should never be deployed directly to production. Always land on `develop` first.
+
+---
+
 ## Custom domains
 
 In Workers → Custom domains, attach your domain to the `portal` project. The engine can stay on `*.pages.dev`; it is only accessed as an iframe, never navigated to directly by users.

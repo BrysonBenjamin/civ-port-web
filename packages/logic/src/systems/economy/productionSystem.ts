@@ -21,6 +21,10 @@ import { computeCityYields } from "../../utils/cityYields";
 import { HexMath } from "../../utils";
 import * as Economy from "../../utils/economyMath";
 import type { HexId } from "@civ/types";
+import {
+  LEGACY_GM_NUCLEAR_WINTER,
+  LEGACY_GM_GOLDEN_AGE,
+} from "../../constants";
 
 // ── Spawn-request collected from unit completions during the city map pass ──
 interface SpawnRequest {
@@ -153,12 +157,14 @@ export function runProductionSystem(state: GameState): GameState {
   });
 
   // ── Apply global modifiers ────────────────────────────────────────────────
+  // Yields are already accumulated inside the city.map() loop above via
+  // computeCityYields — no separate territory loop needed here.
   const logMessages: string[] = [];
-  if (state.globalModifiers["Nuclear_Winter"] === true) {
+  if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
     totalEnergy = Math.floor(totalEnergy * 0.5);
     logMessages.push(`☢ Nuclear Winter: -50% Energy yield.`);
   }
-  if (state.globalModifiers["Golden_Age"] === true) {
+  if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
     totalCredits = Math.floor(totalCredits * 1.25);
     logMessages.push(`✨ Golden Age: +25% Credits yield.`);
   }
@@ -236,6 +242,11 @@ export function runProductionSystem(state: GameState): GameState {
 
     spawnLogs.push(`${req.cityName} spawned ${req.typeId}.`);
   }
+
+  // Culture accumulation per city happens inside the city.map() loop above
+  // via `cultureAccumulated: (city.cultureAccumulated ?? 0) + yields.culture` —
+  // no separate post-loop pass needed. (computeCityYields.culture sums tile
+  // credits + building CULTURE; equivalent to the legacy territory.reduce path.)
 
   return {
     ...state,

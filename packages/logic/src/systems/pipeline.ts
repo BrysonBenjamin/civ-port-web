@@ -14,6 +14,7 @@
 import type { GameState } from "../types";
 import { applyModifiers } from "../modifiers";
 import { runProductionSystem } from "./economy/productionSystem";
+import { runBorderExpansionSystem } from "./economy/borderExpansionSystem";
 import { runGrowthSystem } from "./economy/growthSystem";
 import { runHealingSystem } from "./healingSystem";
 import { runVisibilitySystem } from "./visibilitySystem";
@@ -24,14 +25,15 @@ import { runGrievanceDecaySystem } from "./diplomacy/grievanceSystem";
 
 /** Ordered list of systems to run at end-of-turn. */
 const SYSTEM_PIPELINE: readonly ((state: GameState) => GameState)[] = [
-  runProductionSystem,    // 1. Gather yields → treasury
-  runGrowthSystem,        // 2. Population changes (affects pressure next tick)
-  runHealingSystem,       // 3. Unit healing
-  runVisibilitySystem,    // 4. Fog-of-war reveal state
-  runProgressionSystem,   // 5. Advance Science / Culture research (ADR-014)
-  runResourceSystem,      // 6. Strategic resource accumulation & deficit (ADR-016)
-  runLoyaltySystem,       // 7. Loyalty gradient & rebellion (ADR-017)
-  runGrievanceDecaySystem, // 8. Grievance decay & era advancement (ADR-018)
+  runProductionSystem,       // 1. Gather yields → treasury; accumulate cultureAccumulated
+  runBorderExpansionSystem,  // 2. Consume cultureAccumulated → claim adjacent tiles
+  runGrowthSystem,           // 3. Population changes (affects pressure next tick)
+  runHealingSystem,          // 4. Unit healing
+  runVisibilitySystem,       // 5. Fog-of-war reveal state
+  runProgressionSystem,      // 6. Advance Science / Culture research (ADR-014)
+  runResourceSystem,         // 7. Strategic resource accumulation & deficit (ADR-016)
+  runLoyaltySystem,          // 8. Loyalty gradient & rebellion (ADR-017)
+  runGrievanceDecaySystem,   // 9. Grievance decay & era advancement (ADR-018)
 ];
 
 /**

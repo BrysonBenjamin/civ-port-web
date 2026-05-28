@@ -4,8 +4,7 @@
  * production queue.
  */
 
-import { BUILDING_BLUEPRINTS } from "../../blueprints/data/buildings";
-import { UNIT_BLUEPRINTS } from "../../blueprints/data/units";
+import { BUILDING_BLUEPRINTS, UNIT_BLUEPRINTS } from "../../blueprints";
 import type {
   GameAction,
   GameState,

@@ -16,7 +16,11 @@ import {
   getAction,
   produceNextState,
   resolveTileRelief,
+  setupEventBus,
 } from "@civ/logic";
+
+// Register all built-in logic event listeners before the store processes any commands.
+setupEventBus();
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 

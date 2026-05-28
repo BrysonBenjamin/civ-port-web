@@ -38,6 +38,15 @@ These rules are enforced by ADRs — do not violate them:
 
 Use these before merging any PR. Each item maps to an enforced ADR.
 
+### Branch Checklist (all domains)
+
+Before opening any PR:
+
+- [ ] Feature branch was based from `develop`, not `main`
+- [ ] PR targets `develop` (not `main`) — only `develop → main` promotions skip this
+- [ ] `pnpm typecheck && pnpm lint` pass with no new errors
+- [ ] `cd packages/logic && pnpm test` passes (if logic package was touched)
+
 ### Logic Track (`packages/logic`)
 
 - [ ] No `Math.random()` — use `PRNG.nextRandom()` from `utils/prng.ts` (ADR-001)

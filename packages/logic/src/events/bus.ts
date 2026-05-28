@@ -76,3 +76,8 @@ export function reset(): void {
 export function markInitialized(): void {
   _initialized = true;
 }
+
+/** Returns true if setupEventBus() has been called and not yet reset. */
+export function isInitialized(): boolean {
+  return _initialized;
+}

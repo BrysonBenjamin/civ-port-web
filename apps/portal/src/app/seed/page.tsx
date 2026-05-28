@@ -1,0 +1,623 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  buildWorldgenOverlayColorsFromTiles,
+  generateWorldSnapshot,
+} from "@civ/logic";
+import {
+  buildUpdateOverlayEvent,
+  buildWorldgenPreviewEvent,
+  type EnginePerfMetricEvent,
+  type WorldgenPerfCaptureMetadata,
+} from "@civ/protocol";
+import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
+import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
+import { useEngine } from "@/components/EngineProvider";
+import { PlayStudioDock } from "@/components/play/PlayStudioDock";
+import { PlayTileInspector } from "@/components/play/PlayTileInspector";
+import { PlayWorldHud } from "@/components/play/PlayWorldHud";
+import { Minimap } from "@/components/play/Minimap";
+import {
+  getPlayRenderProfileLabel,
+  resolvePlayRenderProfile,
+  type PlayRenderProfile,
+} from "@/lib/playRenderProfiles";
+import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
+import {
+  parseWorldgenSearch,
+  WORLDGEN_SEARCH_UPDATED_EVENT,
+} from "@/lib/worldgenShare";
+import { getWorldgenRecipeCaptureStages } from "@/lib/worldgenStudio";
+import { deriveWorldgenViewportDimensions, normalizeWorldgenViewportSettings } from "@/lib/worldgenViewport";
+import { useGameStore } from "@/store/useGameStore";
+
+const DevGameStateInspector = process.env.NODE_ENV === "development"
+  ? dynamic(
+      () => import("@/components/dev/GameStateInspector").then((mod) => mod.GameStateInspector),
+      { ssr: false },
+    )
+  : null;
+
+type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
+type EngineRenderDebugMessage = {
+  type: "ENGINE_RENDER_DEBUG";
+  scope: "sceneFeatures" | "lowPolySceneProps" | "assetFetch";
+  payload: Record<string, unknown>;
+};
+type PlayPerfWindow = Window & typeof globalThis & {
+  __CIV_PLAY_PERF?: {
+    portal?: Record<string, number | string>;
+    engine?: Partial<Record<EnginePerfMetricEvent["phase"], EnginePerfMetricEvent>>;
+  };
+};
+
+const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
+  "mapType",
+  "secondaryMapType",
+  "seed",
+  "isWrapped",
+  "riverDensity",
+  "mapSize",
+  "landmassBlendMode",
+  "landmassBlendStrength",
+  "equatorThickness",
+  "rainforestDensity",
+  "tropicalRainforestBias",
+  "tectonicPlateDensity",
+  "mountainUpliftFalloff",
+  "inlandLakeDensity",
+  "inlandLakeVariation",
+  "zones",
+];
+
+function isHexClickedMessage(message: unknown): message is HexClickedMessage {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
+  return (
+    candidate.type === "HEX_CLICKED"
+    && typeof candidate.coord?.q === "number"
+    && typeof candidate.coord?.r === "number"
+  );
+}
+
+function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetricEvent {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as {
+    type?: unknown;
+    phase?: unknown;
+    sceneId?: unknown;
+    tileCount?: unknown;
+    metrics?: unknown;
+  };
+
+  return (
+    candidate.type === "ENGINE_PERF_METRIC"
+    && (candidate.phase === "scene" || candidate.phase === "first-frame" || candidate.phase === "steady")
+    && typeof candidate.sceneId === "string"
+    && typeof candidate.tileCount === "number"
+    && candidate.metrics !== null
+    && typeof candidate.metrics === "object"
+  );
+}
+
+function isEngineRenderDebugMessage(message: unknown): message is EngineRenderDebugMessage {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as {
+    type?: unknown;
+    scope?: unknown;
+    payload?: unknown;
+  };
+
+  return (
+    candidate.type === "ENGINE_RENDER_DEBUG"
+    && (candidate.scope === "sceneFeatures" || candidate.scope === "lowPolySceneProps" || candidate.scope === "assetFetch")
+    && candidate.payload !== null
+    && typeof candidate.payload === "object"
+  );
+}
+
+function measureSync<T>(fn: () => T): { value: T; durationMs: number } {
+  const start = performance.now();
+  const value = fn();
+  return {
+    value,
+    durationMs: performance.now() - start,
+  };
+}
+
+function roundPerformanceMetric(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+export default function SeedPage() {
+  const worldgen = useGameStore((store) => store.worldgen);
+  const resetGame = useGameStore((store) => store.resetGame);
+  const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
+  const perfLogRef = useRef<string | null>(null);
+  const perfCaptureRef = useRef<WorldgenPerfCaptureMetadata | null>(null);
+  const lastFullSceneKeyRef = useRef<string | null>(null);
+  const lastOverlayKeyRef = useRef<string | null>(null);
+
+  const [showDebugInspector, setShowDebugInspector] = useState(false);
+  const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
+  const [curvedHorizon, setCurvedHorizon] = useState(false);
+  const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+  const [stageInspectionEnabled, setStageInspectionEnabled] = useState(false);
+  const [inspectionStage, setInspectionStage] = useState<WorldgenStageName>("assembly");
+  const [locationSearch, setLocationSearch] = useState(
+    typeof window === "undefined" ? "" : window.location.search,
+  );
+  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugMessage["scope"], Record<string, unknown>>>>({});
+
+  useEffect(() => {
+    const syncLocationSearch = () => setLocationSearch(window.location.search);
+    syncLocationSearch();
+    window.addEventListener("popstate", syncLocationSearch);
+    window.addEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    return () => {
+      window.removeEventListener("popstate", syncLocationSearch);
+      window.removeEventListener(WORLDGEN_SEARCH_UPDATED_EVENT, syncLocationSearch);
+    };
+  }, []);
+
+  const urlSearch = useMemo(() => parseWorldgenSearch(locationSearch), [locationSearch]);
+  const developerHudEnabled = useMemo(() => {
+    if (!locationSearch) return false;
+    const params = new URLSearchParams(locationSearch);
+    return params.has("debug") || params.get("devhud") === "1";
+  }, [locationSearch]);
+  const renderProfile = useMemo(
+    () => resolvePlayRenderProfile(urlSearch.renderProfile),
+    [urlSearch.renderProfile],
+  );
+  const perfCaptureEnabled = useMemo(() => {
+    if (!locationSearch) return false;
+    const params = new URLSearchParams(locationSearch);
+    return params.has("perf") || params.get("perf") === "1";
+  }, [locationSearch]);
+  const renderDebugEnabled = useMemo(() => {
+    if (!locationSearch) return false;
+    return new URLSearchParams(locationSearch).get("renderdebug") === "1";
+  }, [locationSearch]);
+
+  const setDeveloperHudEnabled = useCallback((enabled: boolean) => {
+    const params = new URLSearchParams(window.location.search);
+    if (enabled) {
+      params.set("devhud", "1");
+    } else {
+      params.delete("devhud");
+    }
+
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      query ? `${window.location.pathname}?${query}` : window.location.pathname,
+    );
+    window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
+  }, []);
+
+  const setRenderProfile = useCallback((nextRenderProfile: PlayRenderProfile) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set("renderProfile", nextRenderProfile);
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      query ? `${window.location.pathname}?${query}` : window.location.pathname,
+    );
+    window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
+  }, []);
+
+  useLayoutEffect(() => {
+    const captureStages = urlSearch?.recipe ? getWorldgenRecipeCaptureStages(urlSearch.recipe) : [];
+    if (captureStages?.length) {
+      setStageInspectionEnabled(true);
+      setInspectionStage(captureStages[captureStages.length - 1] ?? "assembly");
+    }
+  }, [urlSearch]);
+
+  const snapshotMeasurement = useMemo(
+    () => measureSync(() => {
+      const viewport = deriveWorldgenViewportDimensions(worldgen.mapSize);
+      return generateWorldSnapshot(
+        viewport.width,
+        viewport.height,
+        normalizeWorldgenViewportSettings(worldgen),
+        stageInspectionEnabled ? { captureStages: WORLDGEN_STAGE_NAMES } : {},
+      );
+    }),
+    [stageInspectionEnabled, worldgen],
+  );
+  const snapshot = snapshotMeasurement.value;
+  const stageSnapshot = useMemo(
+    () => snapshot.stages?.find((entry) => entry.stage === inspectionStage) ?? null,
+    [inspectionStage, snapshot.stages],
+  );
+  const scenePreviewMeasurement = useMemo(
+    () => measureSync(() => buildWorldgenStagePreviewScene(snapshot, stageInspectionEnabled ? stageSnapshot : null)),
+    [snapshot, stageInspectionEnabled, stageSnapshot],
+  );
+  const scenePreview = scenePreviewMeasurement.value;
+  const overlayMeasurement = useMemo(
+    () => measureSync(() => buildWorldgenOverlayColorsFromTiles(scenePreview.tiles, snapshot.debug, layer)),
+    [layer, scenePreview.tiles, snapshot.debug],
+  );
+  const overlayColors = overlayMeasurement.value;
+  const fullSceneDispatchKey = useMemo(
+    () => JSON.stringify({
+      worldgen,
+      stageInspectionEnabled,
+      inspectionStage: stageInspectionEnabled ? inspectionStage : null,
+      curvedHorizon,
+      curvatureFactor,
+      selectedHexId,
+    }),
+    [
+      curvedHorizon,
+      curvatureFactor,
+      inspectionStage,
+      selectedHexId,
+      stageInspectionEnabled,
+      worldgen,
+    ],
+  );
+  const perfCaptureBase = useMemo(() => {
+    if (!perfCaptureEnabled) return undefined;
+
+    const stageLabel = stageInspectionEnabled ? inspectionStage : "live";
+    return {
+      sceneId: [
+        snapshot.worldgen.mapType,
+        `${snapshot.width}x${snapshot.height}`,
+        `seed:${snapshot.worldgen.seed}`,
+        `layer:${layer}`,
+        `stage:${stageLabel}`,
+      ].join("|"),
+      portalPrepMs: roundPerformanceMetric(
+        snapshotMeasurement.durationMs
+        + scenePreviewMeasurement.durationMs
+        + overlayMeasurement.durationMs,
+      ),
+      snapshotMs: roundPerformanceMetric(snapshotMeasurement.durationMs),
+      scenePreviewMs: roundPerformanceMetric(scenePreviewMeasurement.durationMs),
+      overlayMs: roundPerformanceMetric(overlayMeasurement.durationMs),
+    };
+  }, [
+    inspectionStage,
+    layer,
+    overlayMeasurement.durationMs,
+    perfCaptureEnabled,
+    scenePreviewMeasurement.durationMs,
+    snapshot.height,
+    snapshot.width,
+    snapshot.worldgen.mapType,
+    snapshot.worldgen.seed,
+    snapshotMeasurement.durationMs,
+    stageInspectionEnabled,
+  ]);
+
+  useEffect(() => {
+    if (!perfCaptureBase) {
+      perfCaptureRef.current = null;
+      return;
+    }
+
+    const nextPerfCapture = {
+      ...perfCaptureBase,
+      portalPreparedAtEpochMs: Date.now(),
+    };
+    perfCaptureRef.current = nextPerfCapture;
+
+    const logKey = `${nextPerfCapture.sceneId}:${nextPerfCapture.portalPreparedAtEpochMs}`;
+    if (perfLogRef.current === logKey) return;
+    perfLogRef.current = logKey;
+
+    const perfWindow = window as PlayPerfWindow;
+    perfWindow.__CIV_PLAY_PERF = {
+      ...(perfWindow.__CIV_PLAY_PERF ?? {}),
+      portal: {
+        ...nextPerfCapture,
+        tiles: snapshot.width * snapshot.height,
+      },
+    };
+
+    console.log("[Perf][portal]", JSON.stringify({
+      ...nextPerfCapture,
+      tiles: snapshot.width * snapshot.height,
+    }));
+  }, [perfCaptureBase, snapshot.height, snapshot.width]);
+
+  // URL-driven worldgen sync on mount
+  useLayoutEffect(() => {
+    const nextWorldgen = urlSearch?.settings ?? null;
+    if (!nextWorldgen) return;
+
+    const shouldReset = WORLDGEN_SEARCH_SYNC_KEYS.some((key) => (
+      nextWorldgen[key] !== undefined && nextWorldgen[key] !== worldgen[key]
+    ));
+
+    if (shouldReset) {
+      resetGame(nextWorldgen);
+    }
+  }, [resetGame, urlSearch, worldgen]);
+
+  // Take over the iframe
+  useEffect(() => {
+    setIframeClass("pointer-events-auto transition-transform duration-300 ease-out scale-100");
+    return () => setIframeClass("pointer-events-none scale-100");
+  }, [setIframeClass]);
+
+  const sendWorldgenPreview = useCallback(() => {
+    sendToEngine(
+      buildWorldgenPreviewEvent(
+        {
+          width: snapshot.width,
+          height: snapshot.height,
+          mapData: scenePreview.mapData,
+          units: [],
+          worldgen: snapshot.worldgen,
+          wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
+          edgeOverlay: selectedHexId
+            ? { focusHexId: selectedHexId, showAllEdges: true }
+            : undefined,
+          overlayColors: overlayColors ?? undefined,
+          perfCapture: perfCaptureRef.current ?? undefined,
+        },
+        {
+          previewKind: stageInspectionEnabled ? "stage" : "worldgen",
+          overlayLayerId: layer,
+          ...(stageInspectionEnabled ? { stage: inspectionStage } : {}),
+        },
+      ),
+    );
+  }, [
+    curvedHorizon,
+    curvatureFactor,
+    inspectionStage,
+    layer,
+    overlayColors,
+    selectedHexId,
+    scenePreview.mapData,
+    stageInspectionEnabled,
+    sendToEngine,
+    snapshot.height,
+    snapshot.width,
+    snapshot.worldgen,
+  ]);
+
+  const sendOverlayUpdate = useCallback(() => {
+    sendToEngine(
+      buildUpdateOverlayEvent(
+        { overlayColors: overlayColors ?? undefined },
+        layer,
+      ),
+    );
+  }, [layer, overlayColors, sendToEngine]);
+
+  useEffect(() => {
+    if (connected) return;
+    lastFullSceneKeyRef.current = null;
+    lastOverlayKeyRef.current = null;
+  }, [connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current === fullSceneDispatchKey) return;
+
+    lastFullSceneKeyRef.current = fullSceneDispatchKey;
+    lastOverlayKeyRef.current = `${fullSceneDispatchKey}|layer:${layer}`;
+    const retryDelays = [0, 250, 750, 1500];
+    const timers = retryDelays.map((delay) => window.setTimeout(() => {
+      sendWorldgenPreview();
+    }, delay));
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [connected, fullSceneDispatchKey, layer, sendWorldgenPreview]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
+
+    const overlayDispatchKey = `${fullSceneDispatchKey}|layer:${layer}`;
+    if (lastOverlayKeyRef.current === overlayDispatchKey) return;
+
+    lastOverlayKeyRef.current = overlayDispatchKey;
+    sendOverlayUpdate();
+  }, [connected, fullSceneDispatchKey, layer, sendOverlayUpdate]);
+
+  useEffect(() => {
+    return onEngineMessage((data) => {
+      if (isHexClickedMessage(data)) {
+        setSelectedHexId(`${data.coord.q},${data.coord.r}`);
+        return;
+      }
+
+      if (isEngineRenderDebugMessage(data)) {
+        setRenderDebugPayloads((current) => ({
+          ...current,
+          [data.scope]: data.payload,
+        }));
+        return;
+      }
+
+      if (!isEnginePerfMetricMessage(data)) return;
+
+      const perfWindow = window as PlayPerfWindow;
+      perfWindow.__CIV_PLAY_PERF = {
+        ...(perfWindow.__CIV_PLAY_PERF ?? {}),
+        engine: {
+          ...(perfWindow.__CIV_PLAY_PERF?.engine ?? {}),
+          [data.phase]: data,
+        },
+      };
+      console.log("[Perf][seed]", JSON.stringify(data));
+    });
+  }, [onEngineMessage]);
+
+  useEffect(() => {
+    const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+    const INTERACTIVE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
+
+    function forward(phase: 'keydown' | 'keyup') {
+      return (e: KeyboardEvent) => {
+        if (!ARROW_KEYS.has(e.key)) return;
+        const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
+        if (INTERACTIVE_TAGS.has(tag)) return;
+        e.preventDefault();
+        sendToEngine({ type: 'INPUT_KEY', key: e.key, phase });
+      };
+    }
+
+    const onDown = forward('keydown');
+    const onUp = forward('keyup');
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [sendToEngine]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-play-ui="true"]')) return;
+      event.preventDefault();
+      sendToEngine({ type: 'INPUT_WHEEL', deltaY: event.deltaY });
+    };
+
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, [sendToEngine]);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+
+    const syncDebugState = () => {
+      setShowDebugInspector(
+        new URLSearchParams(window.location.search).has("debug"),
+      );
+    };
+
+    syncDebugState();
+    window.addEventListener("popstate", syncDebugState);
+    return () => window.removeEventListener("popstate", syncDebugState);
+  }, []);
+
+  const focusedTile = selectedHexId ? snapshot.map[selectedHexId] ?? null : null;
+  const focusedDebug = selectedHexId ? snapshot.debug[selectedHexId] ?? null : null;
+  const focusedSpawnScore = selectedHexId ? snapshot.spawnScores[selectedHexId] ?? null : null;
+  const { summary } = snapshot;
+  const dockSummaryChips = [
+    worldgen.mapType,
+    `${snapshot.width}x${snapshot.height}`,
+    `seed ${worldgen.seed}`,
+    worldgen.isWrapped ? "wrap on" : "wrap off",
+    getPlayRenderProfileLabel(renderProfile),
+    `layer ${layer}`,
+    stageInspectionEnabled ? `stage ${inspectionStage}` : "preview live",
+  ];
+
+  return (
+    <main className="relative min-h-screen overflow-hidden text-slate-50">
+      {/* Back to Play link */}
+      <div
+        className="fixed top-4 left-4 z-50"
+        data-play-ui="true"
+      >
+        <Link
+          href="/play"
+          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-900/80 border border-slate-700 rounded-lg hover:bg-slate-800/80 transition-colors"
+        >
+          ← Play
+        </Link>
+      </div>
+
+      {developerHudEnabled ? (
+        <PlayWorldHud
+          curvedHorizon={curvedHorizon}
+          curvatureFactor={curvatureFactor}
+          layer={layer}
+          snapshot={snapshot}
+          summary={summary}
+          worldgen={worldgen}
+        />
+      ) : null}
+
+      {developerHudEnabled ? (
+        <PlayTileInspector
+          focusedDebug={focusedDebug}
+          focusedSpawnScore={focusedSpawnScore}
+          focusedTile={focusedTile}
+        />
+      ) : null}
+
+      {renderDebugEnabled ? (
+        <div
+          className="fixed bottom-4 left-4 z-50 w-[28rem] rounded-xl border border-white/10 bg-slate-950/90 p-3 font-mono text-[11px] leading-5 text-slate-100 shadow-2xl backdrop-blur"
+          data-play-ui="true"
+          data-testid="seed-render-debug"
+        >
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+            Render Debug
+          </div>
+          <div className="space-y-2">
+            <div>
+              <div className="mb-1 text-slate-400">Scene Features</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.sceneFeatures ?? null, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <div className="mb-1 text-slate-400">Low Poly Scene Props</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.lowPolySceneProps ?? null, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <div className="mb-1 text-slate-400">Asset Fetch</div>
+              <pre className="overflow-auto whitespace-pre-wrap text-slate-100">
+                {JSON.stringify(renderDebugPayloads.assetFetch ?? null, null, 2)}
+              </pre>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="fixed bottom-4 right-4 z-50" data-play-ui="true" data-testid="seed-minimap">
+        <Minimap />
+      </div>
+
+      <PlayStudioDock summaryChips={dockSummaryChips}>
+        <MapgenSidebar
+          snapshot={snapshot}
+          renderProfile={renderProfile}
+          onRenderProfileChange={setRenderProfile}
+          layer={layer}
+          onLayerChange={setLayer}
+          developerHudEnabled={developerHudEnabled}
+          onDeveloperHudEnabledChange={setDeveloperHudEnabled}
+          curvedHorizon={curvedHorizon}
+          onCurvedHorizonChange={setCurvedHorizon}
+          curvatureFactor={curvatureFactor}
+          onCurvatureFactorChange={setCurvatureFactor}
+          stageInspectionEnabled={stageInspectionEnabled}
+          onStageInspectionEnabledChange={setStageInspectionEnabled}
+          inspectionStage={inspectionStage}
+          onInspectionStageChange={setInspectionStage}
+          onResetCamera={sendWorldgenPreview}
+        />
+      </PlayStudioDock>
+
+      {showDebugInspector && DevGameStateInspector ? <DevGameStateInspector /> : null}
+    </main>
+  );
+}

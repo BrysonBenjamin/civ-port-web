@@ -18,7 +18,7 @@
  */
 
 import type { GameState, City } from "../../types";
-import { FOOD_GROWTH_THRESHOLD_MULTIPLIER } from "../../constants";
+import { FOOD_GROWTH_THRESHOLD_MULTIPLIER, LEGACY_GM_PLAGUE } from "../../constants";
 import { computeCityYields } from "../../utils/cityYields";
 
 export function runGrowthSystem(state: GameState): GameState {
@@ -57,7 +57,7 @@ export function runGrowthSystem(state: GameState): GameState {
   });
 
   // Plague modifier: -1 population per city (applied after normal growth)
-  if (state.globalModifiers["Plague"] === true) {
+  if (state.globalModifiers[LEGACY_GM_PLAGUE] === true) {
     updatedCities = updatedCities.map((city: City) => {
       if (city.population > 1) {
         logMessages.push(`🦠 Plague: ${city.name} lost 1 population.`);

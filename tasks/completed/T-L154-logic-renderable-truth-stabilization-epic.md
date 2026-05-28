@@ -2,12 +2,12 @@
 id: T-L154
 domain: logic
 title: EPIC: Stabilize logic as the source of renderable truth
-status: todo
+status: done
 task_type: epic
 priority: high
 depends_on: []
 blocks: []
-claimed_by: null
+claimed_by: claude/plan-epic-architecture-6rKAs
 linked_debt: []
 linked_adr: [ADR-001, ADR-002, ADR-003, ADR-011, ADR-013, ADR-014]
 created: 2026-05-20

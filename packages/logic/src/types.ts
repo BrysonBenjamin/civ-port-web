@@ -241,6 +241,8 @@ export interface City {
   // Optional for backwards-compatibility with pre-city-yields test fixtures.
   // Absent foodAccumulated ≡ 0 (no surplus banked yet).
   // Absent cultureAccumulated ≡ 0 (no culture banked yet).
+  // cultureAccumulated is incremented by productionSystem each END_TURN and
+  // consumed by borderExpansionSystem.
   readonly foodAccumulated?: number;    // net matter surplus banked toward next population growth
   readonly cultureAccumulated?: number; // credits banked toward next border expansion
 }
@@ -345,6 +347,8 @@ export interface GameState {
    * Math.random() is FORBIDDEN. Use helpers/prng.ts instead.
    */
   readonly randomSeed: number;
+  /** Monotonic counter for city ID generation. Stored in state so replays produce identical IDs. */
+  readonly nextCityId: number;
 }
 
 /** Helper to get the active player from state. */

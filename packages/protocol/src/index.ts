@@ -135,6 +135,12 @@ export type FocusUnitEvent = {
   unitId: string;
 };
 
+// Delta lane: pan the engine camera to a specific hex without a full scene rebuild.
+export type FocusHexEvent = {
+  type: "FOCUS_HEX";
+  coord: HexCoordinate;
+};
+
 export type PortalToEngineMessage =
   | InitMapEvent
   | WorldgenPreviewEvent
@@ -142,7 +148,8 @@ export type PortalToEngineMessage =
   | InputClickEvent
   | InputKeyEvent
   | UnitMoveEvent
-  | FocusUnitEvent;
+  | FocusUnitEvent
+  | FocusHexEvent;
 
 export type EngineToPortalMessage =
   | HexClickedEvent

@@ -167,12 +167,36 @@ The portal uses **Next.js 16.2.4** with React 19 and the React Compiler (`reactC
 
 Use these instead of reimplementing hex math or economy operations inline.
 
+## Branch Strategy
+
+Three-tier hierarchy — **never skip a level**:
+
+```
+main          ← production; deployed to Cloudflare (Workers + Pages)
+  └── develop ← integration / staging; Cloudflare Preview
+        └── feature branches (claude/*, T-P*, T-E*, etc.)
+```
+
+| Branch | Purpose | Who merges here |
+|--------|---------|-----------------|
+| `main` | Production. Each merge triggers a Cloudflare deploy. | PRs from `develop` only |
+| `develop` | Shared integration. Accumulates finished features before promotion. | PRs from feature branches |
+| `feature/*` | One task, one branch. Short-lived. | Individual agents / contributors |
+
+**Rules:**
+- All feature branches **must base from `develop`**: `git fetch origin develop && git checkout -b my-branch origin/develop`
+- PRs **target `develop`**, not `main`
+- `develop` → `main` is a deliberate promotion step (weekly or after an epic lands), not automatic
+- Hotfixes: branch from `main`, merge back to **both** `main` and `develop`
+
 ## Parallel Agent Workflows
 
 When running multiple agents simultaneously on this repo, use git worktrees to prevent file-locking collisions:
 
 ```bash
-git worktree add .worktrees/<branch-name> -b <branch-name>
+# Always base worktrees from develop, not main
+git fetch origin develop
+git worktree add .worktrees/<branch-name> -b <branch-name> origin/develop
 ```
 
 Each agent works in its own worktree. Per-domain context files scope agent context automatically:
@@ -189,9 +213,11 @@ Each agent works in its own worktree. Per-domain context files scope agent conte
 Open work uses `T-L*`, `T-P*`, `T-E*`, and `T-X*` IDs. Some completed bootstrap records use `C-*`; treat those as historical completed entries and do not reuse the prefix for new active work.
 
 When starting a task in a worktree:
-1. Set `claimed_by: <your-worktree-branch-name>` in the task file under `tasks/active/`
-2. Set `status: in-progress`
-3. Only modify task files in your domain (`T-L*` for logic, `T-E*` for engine, `T-P*` for portal, or `T-X*` when the work is explicitly cross-domain)
-4. On completion: move the file from `tasks/active/` to `tasks/completed/`, set `status: done`, add `completed_date`
+1. Create your feature branch from `develop` (see Parallel Agent Workflows above)
+2. Set `claimed_by: <your-worktree-branch-name>` in the task file under `tasks/active/`
+3. Set `status: in-progress`
+4. Only modify task files in your domain (`T-L*` for logic, `T-E*` for engine, `T-P*` for portal, or `T-X*` when the work is explicitly cross-domain)
+5. On completion: move the file from `tasks/active/` to `tasks/completed/`, set `status: done`, add `completed_date`
+6. Open a PR targeting `develop`
 
 `docs/management/TASKS.md` is a checked-in summary of task frontmatter. If it drifts, trust `tasks/active/*.md` and `tasks/completed/*.md`.

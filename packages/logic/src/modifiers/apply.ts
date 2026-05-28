@@ -4,9 +4,7 @@
  * GameState using the static modifier registry.
  */
 
-import { BUILDING_BLUEPRINTS } from "../blueprints/data/buildings";
-import { DISTRICT_BLUEPRINTS } from "../blueprints/data/districts";
-import { UNIT_BLUEPRINTS } from "../blueprints/data/units";
+import { BUILDING_BLUEPRINTS, DISTRICT_BLUEPRINTS, UNIT_BLUEPRINTS } from "../blueprints";
 import type {
   City,
   District,

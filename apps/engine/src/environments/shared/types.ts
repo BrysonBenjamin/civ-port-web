@@ -29,7 +29,8 @@ export interface EngineViewportPreset {
 }
 
 export interface UnitFocusRequest {
-  unitId: string;
+  unitId?: string;
+  hexCoord?: { q: number; r: number };
   requestId: number;
 }
 
