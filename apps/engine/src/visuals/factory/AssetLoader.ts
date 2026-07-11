@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AssetManifest } from '@civ/assets';
 
 interface TiledTextureOptions {
-  readonly colorSpace?: string;
+  readonly colorSpace?: THREE.ColorSpace;
 }
 
 interface CartographicTextureAssets {
@@ -18,7 +18,7 @@ function configureRepeatedTexture(texture: THREE.Texture, options?: TiledTexture
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   if (options?.colorSpace) {
-    texture.colorSpace = options.colorSpace as any;
+    texture.colorSpace = options.colorSpace;
   }
   texture.needsUpdate = true;
   return texture;
