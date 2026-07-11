@@ -2,11 +2,11 @@
 id: T-L109
 domain: logic
 title: Add natural wonder registry and tile override architecture
-status: blocked
+status: in-progress
 priority: high
 depends_on: [T-L108]
 blocks: []
-claimed_by: null
+claimed_by: claude/game-setup-next-steps-nrvw55
 linked_debt: []
 linked_adr: [ADR-001, ADR-002, ADR-005, ADR-008]
 created: 2026-05-05
