@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import type { GeneratedWorldSnapshot, MapGenerationType, WorldgenSettings, WorldgenStageName } from "@civ/logic";
 import {
   generateWorldSnapshot,
@@ -25,6 +25,7 @@ import {
   type PlayRenderProfile,
 } from "@/lib/playRenderProfiles";
 import { useGameStore } from "@/store/useGameStore";
+import { useIsClient } from "@/lib/useIsClient";
 import {
   buildWorldgenRecipeTextFromWorldgen,
   createSavedWorldgenGenerator,
@@ -445,6 +446,7 @@ export function MapgenSidebar({
 }: MapgenSidebarProps) {
   const worldgen = useGameStore((store) => store.worldgen);
   const resetGame = useGameStore((store) => store.resetGame);
+  const isClient = useIsClient();
 
   const [draftMapType, setDraftMapType] = useState<MapGenerationType>(worldgen.mapType);
   const [draftSecondaryMapType, setDraftSecondaryMapType] = useState<MapGenerationType>(worldgen.secondaryMapType);
@@ -476,10 +478,16 @@ export function MapgenSidebar({
     kind: "idle",
     message: "",
   });
-  const [generationStatus, setGenerationStatus] = useState<"idle" | "queued" | "applying">("idle");
+  const [isApplyingWorldgen, setIsApplyingWorldgen] = useState(false);
   const [isApplying, startTransition] = useTransition();
 
-  useEffect(() => {
+  // Reset the draft form whenever the source-of-truth worldgen changes
+  // (e.g. a reset/apply/preset elsewhere in the app). This is a render-time
+  // "adjust state when a prop changes" bailout rather than an effect —
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [prevWorldgen, setPrevWorldgen] = useState(worldgen);
+  if (worldgen !== prevWorldgen) {
+    setPrevWorldgen(worldgen);
     setDraftMapType(worldgen.mapType);
     setDraftSecondaryMapType(worldgen.secondaryMapType);
     setDraftSeed(String(worldgen.seed));
@@ -495,12 +503,17 @@ export function MapgenSidebar({
     setDraftMountainUpliftFalloff(worldgen.mountainUpliftFalloff);
     setDraftInlandLakeDensity(worldgen.inlandLakeDensity);
     setDraftInlandLakeVariation(worldgen.inlandLakeVariation);
-  }, [worldgen]);
+  }
 
-  useEffect(() => {
+  // Load the persisted studio mode + saved generators once we know we're on
+  // the client. Render-time bailout (guarded so it only fires once) rather
+  // than a mount effect, matching the pattern above.
+  const [hasLoadedPersistedStudioState, setHasLoadedPersistedStudioState] = useState(false);
+  if (isClient && !hasLoadedPersistedStudioState) {
+    setHasLoadedPersistedStudioState(true);
     setStudioMode(window.localStorage.getItem(WORLDGEN_STUDIO_MODE_STORAGE_KEY) === "expert" ? "expert" : "basic");
     setSavedGenerators(loadSavedWorldgenGenerators());
-  }, []);
+  }
 
   useEffect(() => {
     window.localStorage.setItem(WORLDGEN_STUDIO_MODE_STORAGE_KEY, studioMode);
@@ -553,7 +566,6 @@ export function MapgenSidebar({
     draftInlandLakeDensity,
     draftInlandLakeVariation,
     draftLandmassBlendMode,
-    draftLandmassBlendStrength,
     draftMapSize,
     draftMapType,
     draftMountainUpliftFalloff,
@@ -637,15 +649,15 @@ export function MapgenSidebar({
     });
   }, [nextWorldgen, stageInspectionEnabled]);
 
-  function applyWorldgen(next: Required<WorldgenSettings>, recipeText: string): void {
-    setGenerationStatus("applying");
+  const applyWorldgen = useCallback((next: Required<WorldgenSettings>, recipeText: string): void => {
+    setIsApplyingWorldgen(true);
     startTransition(() => {
       const normalizedNext = normalizeWorldgenViewportSettings(next);
       resetGame(normalizedNext);
       replaceWorldgenSearch(normalizedNext, recipeText, renderProfile);
-      setGenerationStatus("idle");
+      setIsApplyingWorldgen(false);
     });
-  }
+  }, [renderProfile, resetGame, startTransition]);
 
   function applyPreset(presetId: string): void {
     const preset = WORLDGEN_PRESET_DEFINITIONS.find((definition) => definition.id === presetId);
@@ -742,24 +754,24 @@ export function MapgenSidebar({
     setSavedGenerators((entries) => entries.filter((entry) => entry.id !== generator.id));
   }
 
+  // "queued" / "idle" are purely derived from studioMode/nextWorldgen/isDirty,
+  // computed during render below; "applying" is tracked via
+  // isApplyingWorldgen (set inside applyWorldgen, an event-handler-style
+  // function, not inside this effect body).
+  const isExpertEditQueued = studioMode === "expert" && nextWorldgen !== null && isDirty;
+  const generationStatus: "idle" | "queued" | "applying" = isApplyingWorldgen
+    ? "applying"
+    : (isExpertEditQueued ? "queued" : "idle");
+
   useEffect(() => {
-    if (studioMode !== "expert") {
-      setGenerationStatus("idle");
-      return;
-    }
+    if (!isExpertEditQueued || !nextWorldgen) return;
 
-    if (!nextWorldgen || !isDirty) {
-      setGenerationStatus("idle");
-      return;
-    }
-
-    setGenerationStatus("queued");
     const timeout = window.setTimeout(() => {
       applyWorldgen(nextWorldgen, nextRecipeText);
     }, 260);
 
     return () => window.clearTimeout(timeout);
-  }, [isDirty, nextRecipeText, nextWorldgen, studioMode]);
+  }, [applyWorldgen, isExpertEditQueued, nextRecipeText, nextWorldgen]);
 
   const parsedComparisonSeed = Number(comparisonSeed);
   const parsedComparisonRiverDensity = Number(comparisonRiverDensity);
@@ -793,6 +805,7 @@ export function MapgenSidebar({
     isComparisonSeedValid,
     parsedComparisonRiverDensity,
     parsedComparisonSeed,
+    worldgen,
   ]);
   const deferredComparisonWorldgen = useDeferredValue(comparisonWorldgen);
 

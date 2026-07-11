@@ -213,13 +213,20 @@ export default function SeedPage() {
     window.dispatchEvent(new Event(WORLDGEN_SEARCH_UPDATED_EVENT));
   }, []);
 
-  useLayoutEffect(() => {
+  // Apply a shared/captured recipe's stage-inspection settings whenever the
+  // parsed URL search changes. Render-time "adjust state when a prop
+  // changes" bailout rather than an effect, so the stage-inspection UI never
+  // flashes its default state before flipping on:
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  if (urlSearch !== prevUrlSearch) {
+    setPrevUrlSearch(urlSearch);
     const captureStages = urlSearch?.recipe ? getWorldgenRecipeCaptureStages(urlSearch.recipe) : [];
-    if (captureStages?.length) {
+    if (captureStages.length) {
       setStageInspectionEnabled(true);
       setInspectionStage(captureStages[captureStages.length - 1] ?? "assembly");
     }
-  }, [urlSearch]);
+  }
 
   const snapshotMeasurement = useMemo(
     () => measureSync(() => {

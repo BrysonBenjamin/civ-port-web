@@ -1,15 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useIsClient } from "@/lib/useIsClient";
 
 type Support = "checking" | "supported" | "unsupported";
 
 export function WebGPUGate({ children }: { children: React.ReactNode }) {
-  const [support, setSupport] = useState<Support>("checking");
-
-  useEffect(() => {
-    setSupport("gpu" in navigator ? "supported" : "unsupported");
-  }, []);
+  const isClient = useIsClient();
+  const support: Support = !isClient ? "checking" : ("gpu" in navigator ? "supported" : "unsupported");
 
   if (support === "checking") return null;
 
