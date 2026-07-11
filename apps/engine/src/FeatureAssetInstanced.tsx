@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -179,7 +179,7 @@ export default function FeatureAssetInstanced({
     [assetPath, gltf, materialRules, targetHeight],
   );
 
-  const applyInstanceTransforms = (elapsedTime: number) => {
+  const applyInstanceTransforms = useCallback((elapsedTime: number) => {
     if (instances.length === 0) return;
 
     const dummy = dummyRef.current;
@@ -211,7 +211,7 @@ export default function FeatureAssetInstanced({
 
       mesh.instanceMatrix.needsUpdate = true;
     });
-  };
+  }, [instances, renderables, sway]);
 
   useLayoutEffect(() => {
     if (instances.length === 0) return;
@@ -223,7 +223,7 @@ export default function FeatureAssetInstanced({
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
     });
-  }, [instances, renderables, sway]);
+  }, [instances, renderables, applyInstanceTransforms]);
 
   useFrame((state) => {
     if (!sway || instances.length === 0) return;

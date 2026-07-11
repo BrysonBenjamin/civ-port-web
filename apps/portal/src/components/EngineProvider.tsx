@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { resolvePlayRenderProfile } from "@/lib/playRenderProfiles";
+import { useIsClient } from "@/lib/useIsClient";
 import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 
 const DEFAULT_ENGINE_URL = "http://localhost:5173";
@@ -89,9 +90,10 @@ export function useEngine(): EngineContextValue {
 export function EngineProvider({ children }: { children: React.ReactNode }) {
   const engineUrl = normalizeEngineUrl(process.env.NEXT_PUBLIC_ENGINE_URL);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const isClient = useIsClient();
+  const hasMounted = isClient;
+  const webGpuSupported: boolean | null = isClient ? "gpu" in navigator : null;
   const [connectionState, setConnectionState] = useState<EngineConnectionState>("checking");
-  const [hasMounted, setHasMounted] = useState(false);
-  const [webGpuSupported, setWebGpuSupported] = useState<boolean | null>(null);
   const [iframeClass, setIframeClass] = useState("pointer-events-none");
   const [lastSentSeed, setLastSentSeed] = useState<number | null>(null);
   const [frameAttempt, setFrameAttempt] = useState(0);
@@ -108,16 +110,21 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   );
   const frameSrc = buildUrl(engineUrl, frameAttempt, renderProfile, renderDebugEnabled);
   const frameIdentity = `${engineUrl}|${renderProfile}|${renderDebugEnabled ? "renderdebug" : "normal"}`;
+  const [prevFrameIdentity, setPrevFrameIdentity] = useState(frameIdentity);
   const connected = connectionState === "connected";
   const engineUnavailable = connectionState === "unreachable";
 
-  useEffect(() => {
-    setHasMounted(true);
-  }, []);
-
-  useEffect(() => {
-    setWebGpuSupported("gpu" in navigator);
-  }, []);
+  // Reset the connection state whenever the iframe is about to reload under
+  // a new src (engine URL, render profile, or renderdebug flag changed).
+  // This is a render-time "adjust state when a prop changes" bailout
+  // (https://react.dev/reference/react/useState#storing-information-from-previous-renders)
+  // rather than an effect, since the update must land before the iframe
+  // with the new frameSrc paints so the stale "connected" state never
+  // flashes.
+  if (frameIdentity !== prevFrameIdentity) {
+    setPrevFrameIdentity(frameIdentity);
+    setConnectionState("checking");
+  }
 
   useEffect(() => {
     const syncLocationSearch = () => setLocationSearch(window.location.search);
@@ -130,11 +137,13 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
-    setConnectionState("checking");
-  }, [frameIdentity]);
-
-  const sendToEngine = useCallback((msg: object) => {
+  // Plain function, not useCallback: the manual dependency array here
+  // couldn't be kept in sync with what React Compiler infers (it flagged
+  // `react-hooks/preserve-manual-memoization`), and per the compiler docs
+  // (https://react.dev/learn/react-compiler/introduction#what-should-i-do-about-usememo-usecallback-and-reactmemo)
+  // the compiler will memoize this automatically and more precisely than
+  // the hand-written dependency array did.
+  const sendToEngine = (msg: object) => {
     const m = msg as Record<string, unknown>;
     if (m["type"] === "INIT_MAP" || m["type"] === "WORLDGEN_PREVIEW") {
       const seed = (m["worldgen"] as Record<string, unknown> | undefined)?.["seed"];
@@ -148,7 +157,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     } else {
       pendingRef.current.push(msg);
     }
-  }, [connected]);
+  };
 
   useEffect(() => {
     if (!connected || !iframeRef.current?.contentWindow) return;
@@ -197,9 +206,10 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const retryNow = useCallback(() => {
+  // Plain function, not useCallback — see the note above `sendToEngine`.
+  const retryNow = () => {
     setFrameAttempt((value) => value + 1);
-  }, []);
+  };
 
   const effectiveIframeClass = connected ? iframeClass : "pointer-events-none";
 

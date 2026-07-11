@@ -53,7 +53,8 @@ export function register<E extends GameEvent>(
 export function dispatch(event: GameEvent, state: GameState): GameState {
   if (!_initialized) {
     // Fail-safe: warn but do not throw — missing setup should not crash the engine.
-    console.warn(
+    // `console` isn't in this package's lib (ES2022, no dom/node) — reach it via globalThis.
+    (globalThis as { console?: { warn: (msg: string) => void } }).console?.warn(
       `[EventBus] dispatch("${event.type}") called before setupEventBus(). No listeners registered.`,
     );
   }

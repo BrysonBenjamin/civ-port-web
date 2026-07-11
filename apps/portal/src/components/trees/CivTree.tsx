@@ -65,14 +65,6 @@ function ChipDistrict({ size = 12, color = "currentColor" }: { size?: number; co
   );
 }
 
-function ChipResource({ size = 12, color = "currentColor" }: { size?: number; color?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill={color}>
-      <polygon points="8,1 15,8 8,15 1,8" />
-    </svg>
-  );
-}
-
 function ChipImprovement({ size = 12, color = "currentColor" }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.5">
@@ -269,21 +261,6 @@ const TechIconCastles = makeSimpleIcon(
     <rect x="12" y="8" width="4" height="6" />
     <rect x="20" y="8" width="4" height="6" />
     <rect x="12" y="4" width="8" height="4" />
-  </>,
-);
-
-const TechIconDivinityRight = makeSimpleIcon(
-  <>
-    <path d="M16 4 L16 28" stroke="currentColor" strokeWidth="2" />
-    <path d="M8 12 L24 12" stroke="currentColor" strokeWidth="2" />
-    <circle cx="16" cy="6" r="3" />
-  </>,
-);
-
-const TechIconMillitary = makeSimpleIcon(
-  <>
-    <path d="M16 4 L20 20 L16 16 L12 20Z" />
-    <path d="M16 4 L28 24 L4 24Z" fill="none" stroke="currentColor" strokeWidth="1.5" />
   </>,
 );
 

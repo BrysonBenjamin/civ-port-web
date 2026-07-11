@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AssetManifest } from '@civ/assets';
 
 interface TiledTextureOptions {
-  readonly colorSpace?: string;
+  readonly colorSpace?: THREE.ColorSpace;
 }
 
 interface CartographicTextureAssets {
@@ -18,7 +18,7 @@ function configureRepeatedTexture(texture: THREE.Texture, options?: TiledTexture
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   if (options?.colorSpace) {
-    texture.colorSpace = options.colorSpace as any;
+    texture.colorSpace = options.colorSpace;
   }
   texture.needsUpdate = true;
   return texture;
@@ -49,18 +49,12 @@ export function useTiledTextureAsset(
   options?: TiledTextureOptions,
 ): THREE.Texture | null {
   const [texture, setTexture] = useState<THREE.Texture | null>(() => textureCache.get(path) ?? null);
+  const colorSpace = options?.colorSpace;
 
   useEffect(() => {
     let cancelled = false;
-    const cached = textureCache.get(path);
-    if (cached) {
-      setTexture(cached);
-      return () => {
-        cancelled = true;
-      };
-    }
 
-    loadTexture(path, options)
+    loadTexture(path, colorSpace ? { colorSpace } : undefined)
       .then((loadedTexture) => {
         if (!cancelled) {
           setTexture(loadedTexture);
@@ -73,7 +67,7 @@ export function useTiledTextureAsset(
     return () => {
       cancelled = true;
     };
-  }, [options?.colorSpace, path]);
+  }, [colorSpace, path]);
 
   return texture;
 }

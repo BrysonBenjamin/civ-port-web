@@ -102,8 +102,8 @@ export function ProductionRoot() {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
-  const renderProfile = useMemo(resolveProductionRenderProfile, []);
-  const parchmentVariant = useMemo(resolveProductionParchmentVariant, []);
+  const renderProfile = useMemo(() => resolveProductionRenderProfile(), []);
+  const parchmentVariant = useMemo(() => resolveProductionParchmentVariant(), []);
 
   useEffect(() => {
     let readyPing: number | null = null;

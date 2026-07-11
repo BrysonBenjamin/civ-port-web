@@ -130,8 +130,10 @@ export function SandboxRoot() {
   const [viewportPreset, setViewportPreset] = useState<EngineViewportPreset | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
-  const logCounterRef = useRef(0);
   const focusRequestIdRef = useRef(0);
+  const handleClearEventLog = useCallback(() => {
+    setEventLog([]);
+  }, []);
   type ScenarioKey = SandboxScenarioDefinition['id'];
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const initialScenario = isSandboxScenarioId(initialParams.get('scenario'))
@@ -164,22 +166,21 @@ export function SandboxRoot() {
       value: true,
       label: 'event log',
     },
-    clearEventLog: button(() => {
-      logCounterRef.current = 0;
-      setEventLog([]);
-    }),
+    clearEventLog: button(handleClearEventLog),
   });
 
   const appendLog = useCallback((
     direction: 'portal->engine' | 'engine->portal',
     message: PortalToEngineMessage | EngineToPortalMessage,
   ) => {
-    logCounterRef.current += 1;
-    const nextCounter = logCounterRef.current;
-    setEventLog((current) => [
-      buildLogEntry(nextCounter, direction, message),
-      ...current,
-    ].slice(0, 40));
+    setEventLog((current) => {
+      // Newest entry is prepended, so current[0] holds the highest id.
+      const nextCounter = (current[0]?.id ?? 0) + 1;
+      return [
+        buildLogEntry(nextCounter, direction, message),
+        ...current,
+      ].slice(0, 40);
+    });
   }, []);
 
   const dispatchPortalMessage = useCallback((
@@ -255,11 +256,31 @@ export function SandboxRoot() {
     );
   }, [activeScenario, renderProfile]);
 
-  useEffect(() => {
+  // Reset the viewport preset whenever the selected scenario changes. Done as a
+  // render-phase guard (React's "adjust state while rendering" pattern) rather
+  // than a synchronous setState inside the scene-loading effect below.
+  const [prevScenarioDefinition, setPrevScenarioDefinition] = useState(activeScenarioDefinition);
+  if (prevScenarioDefinition !== activeScenarioDefinition) {
+    setPrevScenarioDefinition(activeScenarioDefinition);
     setViewportPreset(null);
-    if (activeScenarioDefinition.build) {
-      loadScene(activeScenarioDefinition.build(), { log: false });
-    }
+  }
+
+  useEffect(() => {
+    const build = activeScenarioDefinition.build;
+    if (!build) return;
+
+    // Defer the scene load off the synchronous effect body so the setState
+    // cascade (already a startTransition inside loadScene) doesn't run inline.
+    // The cancellation guard drops a stale load if the scenario changes again.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      loadScene(build(), { log: false });
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeScenarioDefinition, loadScene]);
 
   const contextValue = useMemo(
@@ -270,7 +291,6 @@ export function SandboxRoot() {
       loadScene,
       setViewportPreset,
       clearEventLog: () => {
-        logCounterRef.current = 0;
         setEventLog([]);
       },
     }),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { useIsClient } from "@/lib/useIsClient";
 
 const PLAY_DOCK_STATE_STORAGE_KEY = "civ.play.dock-state.v1";
 
@@ -10,14 +11,18 @@ interface PlayStudioDockProps {
 }
 
 export function PlayStudioDock({ children, summaryChips }: PlayStudioDockProps) {
+  const isClient = useIsClient();
   const [isOpen, setIsOpen] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
 
-  useEffect(() => {
-    const persisted = window.localStorage.getItem(PLAY_DOCK_STATE_STORAGE_KEY);
-    setIsOpen(persisted === "open");
+  // Read the persisted dock state once we know we're on the client. This
+  // runs as a render-time bailout (guarded so it only fires once) rather
+  // than an effect, since `isClient` flips synchronously right after
+  // hydration and this is a one-time sync from localStorage into state.
+  if (isClient && !isHydrated) {
     setIsHydrated(true);
-  }, []);
+    setIsOpen(window.localStorage.getItem(PLAY_DOCK_STATE_STORAGE_KEY) === "open");
+  }
 
   useEffect(() => {
     if (!isHydrated) return;

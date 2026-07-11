@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useGameStore } from "@/store/useGameStore";
 import type { MapGenerationType, WorldgenSettings } from "@civ/logic";
 import {
@@ -46,12 +46,19 @@ function WorldSeedCard({
   const [draftRiverDensity, setDraftRiverDensity] = useState(String(worldgen.riverDensity));
   const [draftWrapped, setDraftWrapped] = useState(worldgen.isWrapped);
 
-  useEffect(() => {
+  // Reset the draft form whenever the source-of-truth worldgen changes
+  // (e.g. a reset/apply elsewhere in the app). This is a render-time
+  // "adjust state when a prop changes" bailout rather than an effect —
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const worldgenSignature = `${worldgen.mapType}|${worldgen.seed}|${worldgen.riverDensity}|${worldgen.isWrapped}`;
+  const [prevWorldgenSignature, setPrevWorldgenSignature] = useState(worldgenSignature);
+  if (worldgenSignature !== prevWorldgenSignature) {
+    setPrevWorldgenSignature(worldgenSignature);
     setDraftMapType(worldgen.mapType);
     setDraftSeed(String(worldgen.seed));
     setDraftRiverDensity(String(worldgen.riverDensity));
     setDraftWrapped(worldgen.isWrapped);
-  }, [worldgen.isWrapped, worldgen.mapType, worldgen.riverDensity, worldgen.seed]);
+  }
 
   const parsedSeed = Number(draftSeed);
   const parsedRiverDensity = Number(draftRiverDensity);
@@ -68,7 +75,7 @@ function WorldSeedCard({
       isWrapped: draftWrapped,
       mapSize: worldgen.mapSize,
     };
-  }, [draftMapType, draftRiverDensity, draftSeed, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed, worldgen]);
+  }, [draftMapType, draftWrapped, isRiverDensityValid, isSeedValid, parsedRiverDensity, parsedSeed, worldgen]);
   const isDirty = nextWorldgen !== null && (
     nextWorldgen.mapType !== worldgen.mapType
     || nextWorldgen.seed !== worldgen.seed

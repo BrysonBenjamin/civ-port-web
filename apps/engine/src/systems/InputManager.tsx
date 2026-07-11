@@ -143,7 +143,7 @@ export function InputManager({
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [camera, emitHexClick, emitHoverChange, emitYieldToggle, gl, scene, size]);
+  }, [camera, gl, scene, size]);
 
   return null;
 }
