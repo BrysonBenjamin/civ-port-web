@@ -233,7 +233,7 @@ export default function YieldBillboardInstanced({
     }
 
     return result;
-  }, [batches, lowPolyYields]);
+  }, [batches, lowPolyYields, visible]);
 
   useEffect(() => {
     return () => {

@@ -16,10 +16,11 @@ import CityBorderOverlay from '../../CityBorderOverlay';
 import { CityManager } from '../../entities/CityManager';
 import HexEdgeOverlay from '../../HexEdgeOverlay';
 import ClutterInstanced from '../../ClutterInstanced';
-import LowPolySceneProps, {
+import LowPolySceneProps from '../../LowPolySceneProps';
+import {
   buildLowPolySceneDebugSnapshot,
   type LowPolySceneDebugSnapshot,
-} from '../../LowPolySceneProps';
+} from '../../lowPolySceneBatches';
 import ReliefPrimitiveInstanced from '../../ReliefPrimitiveInstanced';
 import YieldBillboardInstanced from '../../YieldBillboardInstanced';
 import { SplineManager } from '../../terrain/SplineManager';
@@ -880,8 +881,11 @@ function StandardizedCameraController({
         actualScalars.horizontal += adjustment;
         controls.target.x += frame.horizontalUnitX * adjustment;
         controls.target.z += frame.horizontalUnitZ * adjustment;
-        camera.position.x += frame.horizontalUnitX * adjustment;
-        camera.position.z += frame.horizontalUnitZ * adjustment;
+        camera.position.set(
+          camera.position.x + frame.horizontalUnitX * adjustment,
+          camera.position.y,
+          camera.position.z + frame.horizontalUnitZ * adjustment,
+        );
       } else {
         nextDesired.horizontal = normalizedHorizontal.value;
       }
@@ -1249,9 +1253,12 @@ export default function EngineViewport({
     splatUniformsRef.current.edge1.value = splatThresholds.edge1;
   }, [splatThresholds]);
 
-  const cameraTarget = worldBounds
-    ? ([worldBounds.centerX, 0, worldBounds.centerZ] as [number, number, number])
-    : fallbackCameraTarget;
+  const cameraTarget = useMemo<[number, number, number]>(
+    () => (worldBounds
+      ? [worldBounds.centerX, 0, worldBounds.centerZ]
+      : fallbackCameraTarget),
+    [worldBounds, fallbackCameraTarget],
+  );
   const wrappedWorldBands = useMemo(
     () => (
       sceneData
@@ -1329,17 +1336,17 @@ export default function EngineViewport({
       curvature,
     );
   }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneData, terrainSurfaceSampler, wrappedWorldBands]);
+  // When the render profile switches away from the low-poly theme, drop any
+  // captured debug snapshot. Done during render (guarded so it runs at most
+  // once per transition) instead of in an effect to avoid a cascading render.
+  if (!lowPolySceneTheme && lowPolySceneDebug !== null) {
+    setLowPolySceneDebug(null);
+  }
   const effectiveLowPolySceneDebug = lowPolySceneDebug ?? lowPolySceneDebugPreview;
   const debugAssetPaths = useMemo(
     () => Array.from(new Set((effectiveLowPolySceneDebug?.assetBatches ?? []).map((batch) => batch.assetPath))),
     [effectiveLowPolySceneDebug],
   );
-
-  useEffect(() => {
-    if (!lowPolySceneTheme) {
-      setLowPolySceneDebug(null);
-    }
-  }, [lowPolySceneTheme, renderProfile]);
 
   useEffect(() => {
     if (!renderDebugEnabled) {

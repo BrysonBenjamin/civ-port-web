@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useState } from 'react';
 import { useControls } from 'leva';
 import { validateTileSnapshot } from '@civ/logic';
 import {
@@ -606,15 +606,14 @@ export function BiomeInspectorScenario() {
     relief,
   ]);
 
-  const lastValidSceneRef = useRef(candidateSceneData);
-  const sceneData = useMemo(() => {
-    if (validation.isValid) {
-      lastValidSceneRef.current = candidateSceneData;
-      return candidateSceneData;
-    }
-
-    return lastValidSceneRef.current;
-  }, [candidateSceneData, validation.isValid]);
+  // Remember the most recent valid scene so an invalid edit keeps the last good
+  // render. Tracked in state (updated during render, React's "adjust state while
+  // rendering" pattern) rather than a ref read/written during render.
+  const [lastValidScene, setLastValidScene] = useState(candidateSceneData);
+  if (validation.isValid && lastValidScene !== candidateSceneData) {
+    setLastValidScene(candidateSceneData);
+  }
+  const sceneData = validation.isValid ? candidateSceneData : lastValidScene;
 
   const renderedTile = sceneData.mapData['1,1'];
   const renderedTerrainId = TERRAIN_TYPE_IDS[renderedTile.baseTerrain];

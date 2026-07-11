@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useControls } from 'leva';
 import type { EngineTileSnapshot } from '@civ/protocol';
 import {
@@ -254,9 +254,14 @@ export function HousingCapScenario() {
   );
   const [logicState, setLogicState] = useState<GameState>(initialState);
 
-  useEffect(() => {
+  // Reset the simulated logic state whenever the control inputs produce a new
+  // initial state. Render-phase reset (React's "adjust state while rendering")
+  // instead of a synchronous setState inside an effect.
+  const [prevInitialState, setPrevInitialState] = useState(initialState);
+  if (prevInitialState !== initialState) {
+    setPrevInitialState(initialState);
     setLogicState(initialState);
-  }, [initialState]);
+  }
 
   const sceneData = useMemo(
     () => projectLogicStateToScene(logicState),

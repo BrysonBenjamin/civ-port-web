@@ -262,11 +262,17 @@ export function WorldgenStageReplayScenario() {
     [layer, sceneTiles, snapshot.debug],
   );
 
-  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(
+    () => snapshot.spawnRecommendations[0]?.hexId ?? null,
+  );
 
-  useEffect(() => {
+  // Re-select the recommended spawn whenever a new snapshot is generated.
+  // Render-phase reset instead of a synchronous setState inside an effect.
+  const [prevSnapshot, setPrevSnapshot] = useState(snapshot);
+  if (prevSnapshot !== snapshot) {
+    setPrevSnapshot(snapshot);
     setSelectedHexId(snapshot.spawnRecommendations[0]?.hexId ?? null);
-  }, [snapshot]);
+  }
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<unknown>) => {

@@ -91,8 +91,11 @@ export default function TileGrid({
   onSplatReady,
 }: TileGridProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
-  const hillElevationThreshold = float(HILL_ELEVATION_MIN);
-  const mountainElevationThreshold = float(MOUNTAIN_ELEVATION_MIN);
+  // Memoized to stable node references so they can be listed in the material
+  // useMemo deps without rebuilding the material graph every render (the
+  // underlying constants never change at runtime).
+  const hillElevationThreshold = useMemo(() => float(HILL_ELEVATION_MIN), []);
+  const mountainElevationThreshold = useMemo(() => float(MOUNTAIN_ELEVATION_MIN), []);
   const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
   const isGameDemoProfile = renderProfileConfig.materialStrategy === 'gameDemo';
   const isBakedAtlasProfile = renderProfileConfig.materialStrategy === 'reliefBakedAtlas';
@@ -109,13 +112,11 @@ export default function TileGrid({
     return new THREE.StorageInstancedBufferAttribute(mapBuffer, 4);
   }, [mapBuffer]);
 
-  const overlayArray = useMemo(() => {
-    const next = new Float32Array(count * 4);
-    if (overlayBuffer instanceof Float32Array && overlayBuffer.length === next.length) {
-      next.set(overlayBuffer);
-    }
-    return next;
-  }, [count]);
+  // Allocate a zeroed array sized to `count`; the useLayoutEffect below is the
+  // single source of truth that syncs `overlayBuffer` into it before paint.
+  // Reading overlayBuffer here too would force a realloc of the array + GPU
+  // attribute on every overlay update, so it is intentionally left out.
+  const overlayArray = useMemo(() => new Float32Array(count * 4), [count]);
   const overlayAttr = useMemo(
     () => new THREE.StorageInstancedBufferAttribute(overlayArray, 4),
     [overlayArray],
@@ -1333,6 +1334,8 @@ export default function TileGrid({
     curvature?.focusZ,
     terrainPalette,
     terrainTextures,
+    hillElevationThreshold,
+    mountainElevationThreshold,
   ]);
 
   return (

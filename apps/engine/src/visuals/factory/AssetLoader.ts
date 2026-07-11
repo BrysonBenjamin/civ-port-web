@@ -49,18 +49,12 @@ export function useTiledTextureAsset(
   options?: TiledTextureOptions,
 ): THREE.Texture | null {
   const [texture, setTexture] = useState<THREE.Texture | null>(() => textureCache.get(path) ?? null);
+  const colorSpace = options?.colorSpace;
 
   useEffect(() => {
     let cancelled = false;
-    const cached = textureCache.get(path);
-    if (cached) {
-      setTexture(cached);
-      return () => {
-        cancelled = true;
-      };
-    }
 
-    loadTexture(path, options)
+    loadTexture(path, colorSpace ? { colorSpace } : undefined)
       .then((loadedTexture) => {
         if (!cancelled) {
           setTexture(loadedTexture);
@@ -73,7 +67,7 @@ export function useTiledTextureAsset(
     return () => {
       cancelled = true;
     };
-  }, [options?.colorSpace, path]);
+  }, [colorSpace, path]);
 
   return texture;
 }
