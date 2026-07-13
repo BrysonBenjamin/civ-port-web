@@ -127,15 +127,37 @@ On `END_TURN`, `runSystems(state)` runs each system in order, feeding the
 output of one system as input to the next:
 
 ```
-state → runProductionSystem → runGrowthSystem → runHealingSystem → newState
+state
+  → runProductionSystem       (1)
+  → runBorderExpansionSystem  (2)
+  → runGrowthSystem           (3)
+  → runHealingSystem          (4)
+  → runVisibilitySystem       (5)
+  → runProgressionSystem      (6)
+  → runResourceSystem         (7)
+  → runLoyaltySystem          (8)
+  → runGrievanceDecaySystem   (9)
+  → newState
 ```
 
 **Current pipeline order:**
 1. **`runProductionSystem`** — accumulates city territory yields into the active
-   player's treasury; applies `Nuclear_Winter` and `Golden_Age` global modifiers.
-2. **`runGrowthSystem`** — grows cities with sufficient matter; applies `Plague`
-   modifier.
-3. **`runHealingSystem`** — restores 5 HP per turn to the active player's units.
+   player's treasury via `computeCityYields()`; banks `cultureAccumulated` on
+   each city for border expansion next step; applies `Nuclear_Winter` and
+   `Golden_Age` global modifiers.
+2. **`runBorderExpansionSystem`** — when a city's `cultureAccumulated` crosses
+   `CULTURE_BORDER_THRESHOLD_BASE × (territory.length + 1)`, claims the
+   highest-yield unclaimed adjacent tile and resets `cultureAccumulated` to 0.
+3. **`runGrowthSystem`** — banks net food (`yields.food − population`) on
+   `City.foodAccumulated`; fires a population increment when
+   `foodAccumulated >= population × FOOD_GROWTH_THRESHOLD_MULTIPLIER`; applies
+   `Plague` modifier.
+4. **`runHealingSystem`** — restores `HEAL_PER_TURN` HP to the active player's units.
+5. **`runVisibilitySystem`** — updates fog-of-war reveal state from unit positions.
+6. **`runProgressionSystem`** — advances Science / Culture research trees (ADR-014).
+7. **`runResourceSystem`** — strategic resource accumulation and deficit tracking (ADR-016).
+8. **`runLoyaltySystem`** — loyalty gradient and rebellion pressure (ADR-017).
+9. **`runGrievanceDecaySystem`** — per-player grievance decay and era advancement (ADR-018).
 
 **Adding a new system — checklist:**
 1. Create `packages/logic/src/systems/mySystem.ts` exporting
