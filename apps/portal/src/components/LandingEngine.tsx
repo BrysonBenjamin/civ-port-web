@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { buildInitMapEvent } from "@civ/protocol";
 import type { GeneratedWorldSnapshot } from "@civ/logic";
+import { buildEngineBootstrapMessage } from "@/lib/engineSceneAdapter";
 import { useEngine } from "./EngineProvider";
 
 interface LandingEngineProps {
@@ -36,11 +36,10 @@ export default function LandingEngine({
   useEffect(() => {
     if (!connected || !snapshot) return;
     sendToEngine(
-      buildInitMapEvent({
+      buildEngineBootstrapMessage({
         width: snapshot.width,
         height: snapshot.height,
         mapData: snapshot.map,
-        units: [],
         worldgen: snapshot.worldgen,
         wrappedWorld: { curvatureEnabled: false },
       }),

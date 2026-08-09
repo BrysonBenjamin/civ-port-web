@@ -7,8 +7,6 @@ import {
   generateWorldSnapshot,
 } from "@civ/logic";
 import {
-  buildUpdateOverlayEvent,
-  buildWorldgenPreviewEvent,
   type EnginePerfMetricEvent,
   type WorldgenPerfCaptureMetadata,
 } from "@civ/protocol";
@@ -24,6 +22,12 @@ import {
   resolvePlayRenderProfile,
   type PlayRenderProfile,
 } from "@/lib/playRenderProfiles";
+import {
+  buildEngineOverlayMessage,
+  buildEnginePreviewMessage,
+  buildEngineSceneFingerprint,
+  type EngineSceneGameState,
+} from "@/lib/engineSceneAdapter";
 import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
 import {
   parseWorldgenSearch,
@@ -258,6 +262,21 @@ export default function PlayPage() {
     [layer, scenePreview.tiles, snapshot.debug],
   );
   const overlayColors = overlayMeasurement.value;
+  const engineSceneGameState = useMemo<EngineSceneGameState>(() => ({
+    units: gameStateUnits,
+    cities: gameStateCities,
+    players: gameStatePlayers,
+    activePlayerIndex: gameStateActivePlayerIndex,
+  }), [
+    gameStateActivePlayerIndex,
+    gameStateCities,
+    gameStatePlayers,
+    gameStateUnits,
+  ]);
+  const engineSceneFingerprint = useMemo(
+    () => buildEngineSceneFingerprint(engineSceneGameState),
+    [engineSceneGameState],
+  );
   const fullSceneDispatchKey = useMemo(
     () => JSON.stringify({
       worldgen,
@@ -266,10 +285,12 @@ export default function PlayPage() {
       curvedHorizon,
       curvatureFactor,
       selectedHexId,
+      engineSceneFingerprint,
     }),
     [
       curvedHorizon,
       curvatureFactor,
+      engineSceneFingerprint,
       inspectionStage,
       selectedHexId,
       stageInspectionEnabled,
@@ -362,53 +383,19 @@ export default function PlayPage() {
     return () => setIframeClass("pointer-events-none scale-100");
   }, [setIframeClass]);
 
-  // ── Engine payload: live game-state entities ───────────────────────────────
-  // The engine renders units, city podiums, and a per-player border overlay.
-  // Border overlay is scoped to the active player in v1 — multi-player
-  // overlay stacking is a follow-up.
-  const engineCitiesPayload = useMemo(
-    () =>
-      gameStateCities.map((city) => ({
-        city_id:    city.city_id,
-        owner_id:   city.owner_id,
-        name:       city.name,
-        position:   city.position,
-        population: city.population,
-      })),
-    [gameStateCities],
-  );
-
-  const activePlayerCityBorderOverlay = useMemo(() => {
-    const activePlayer = gameStatePlayers[gameStateActivePlayerIndex];
-    if (!activePlayer) return undefined;
-    const ownedCities = gameStateCities.filter(
-      (c) => c.owner_id === activePlayer.player_id,
-    );
-    if (ownedCities.length === 0) return undefined;
-    const territoryHexIds = Array.from(
-      new Set(ownedCities.flatMap((c) => c.territory)),
-    );
-    return {
-      territoryHexIds,
-      playerColor: activePlayer.color,
-    };
-  }, [gameStateCities, gameStatePlayers, gameStateActivePlayerIndex]);
-
   const sendWorldgenPreview = useCallback(() => {
     sendToEngine(
-      buildWorldgenPreviewEvent(
+      buildEnginePreviewMessage(
         {
           width: snapshot.width,
           height: snapshot.height,
           mapData: scenePreview.mapData,
-          units: gameStateUnits,
-          cities: engineCitiesPayload,
+          gameState: engineSceneGameState,
           worldgen: snapshot.worldgen,
           wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
           edgeOverlay: selectedHexId
             ? { focusHexId: selectedHexId, showAllEdges: true }
             : undefined,
-          cityBorderOverlay: activePlayerCityBorderOverlay,
           overlayColors: overlayColors ?? undefined,
           perfCapture: perfCaptureRef.current ?? undefined,
         },
@@ -420,11 +407,9 @@ export default function PlayPage() {
       ),
     );
   }, [
-    activePlayerCityBorderOverlay,
     curvedHorizon,
     curvatureFactor,
-    engineCitiesPayload,
-    gameStateUnits,
+    engineSceneGameState,
     inspectionStage,
     layer,
     overlayColors,
@@ -439,8 +424,8 @@ export default function PlayPage() {
 
   const sendOverlayUpdate = useCallback(() => {
     sendToEngine(
-      buildUpdateOverlayEvent(
-        { overlayColors: overlayColors ?? undefined },
+      buildEngineOverlayMessage(
+        overlayColors ?? undefined,
         layer,
       ),
     );
