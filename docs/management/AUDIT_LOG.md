@@ -331,3 +331,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Added a `gameDemo` render profile for `/play` reliefs, a dense `Relief Stress Test` sandbox scenario, and relief-heavy benchmark rows for portal prep and buffer generation.
 **Reasoning:** PR 36's fastest production profile protected frame budget but flattened hill and mountain identity; a bounded middle profile keeps ADR-005's tile-buffer contract and ADR-006's TSL path intact while giving the demo map readable relief without falling back to the expensive rich shader baseline.
 **Debt introduced (if any):** None.
+
+### [2026-08-08] T-X020 — Portal-Side Scene Adapter Extraction
+**Decision:** Routed landing `INIT_MAP`, `/play` `WORLDGEN_PREVIEW`, and overlay updates through one pure portal adapter, including renderer-safe city projection, active-player border derivation, and a gameplay-scene resend fingerprint.
+**Reasoning:** Centralizing translation preserves ADR-003's portal/engine ownership boundary while continuing to emit ADR-005-compatible payloads for the ADR-006 renderer and ADR-007 axial map model; the fingerprint prevents gameplay-only state changes from being silently hidden behind world-view resend keys.
+**Debt introduced (if any):** None in the adapter; reconnect queue compaction and rejected-overlay diagnostics were recorded in the portal and engine backlogs.
