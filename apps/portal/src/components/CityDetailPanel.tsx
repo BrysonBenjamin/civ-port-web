@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useGameStore } from "@/store/useGameStore";
 import {
   computeCityYieldBreakdown,
@@ -7,12 +8,14 @@ import {
   getSelectedCity,
   getSelectedUnit,
 } from "@/components/playHelpers";
+import { ProductionChoicePanel } from "@/components/play/ProductionChoicePanel";
 
 export function CityDetailPanel() {
   const state = useGameStore((store) => store.state);
   const selectedHexId = useGameStore((store) => store.selectedHexId);
   const selectedUnitId = useGameStore((store) => store.selectedUnitId);
   const selectHex = useGameStore((store) => store.selectHex);
+  const [isChoosingProduction, setIsChoosingProduction] = useState(false);
 
   const selectedCity = getSelectedCity(state, selectedHexId);
   const selectedUnit = getSelectedUnit(state.units, selectedUnitId);
@@ -23,6 +26,10 @@ export function CityDetailPanel() {
     ? computeProductionTurnsRemaining(state, selectedCity)
     : null;
   const currentProject = selectedCity?.production_queue[0] ?? null;
+  const activePlayer = state.players[state.activePlayerIndex];
+  const canManageProduction = Boolean(
+    selectedCity && activePlayer && selectedCity.owner_id === activePlayer.player_id,
+  );
 
   return (
     <aside
@@ -32,7 +39,7 @@ export function CityDetailPanel() {
           : "translate-x-[calc(100%+2rem)] opacity-0"
       }`}
     >
-      <div className="pointer-events-auto rounded-[28px] border border-white/10 bg-slate-950/85 p-5 text-slate-50 shadow-2xl shadow-slate-950/70 backdrop-blur-xl">
+      <div className="pointer-events-auto max-h-[calc(100vh-7rem)] overflow-y-auto rounded-[28px] border border-white/10 bg-slate-950/85 p-5 text-slate-50 shadow-2xl shadow-slate-950/70 backdrop-blur-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.32em] text-amber-200/80">
@@ -50,7 +57,10 @@ export function CityDetailPanel() {
 
           <button
             type="button"
-            onClick={() => selectHex(selectedUnit?.position ?? null)}
+            onClick={() => {
+              setIsChoosingProduction(false);
+              selectHex(selectedUnit?.position ?? null);
+            }}
             className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 text-xs uppercase tracking-[0.24em] text-slate-300 transition hover:border-white/20 hover:text-white"
           >
             Close
@@ -119,7 +129,42 @@ export function CityDetailPanel() {
                   ? `${currentProject.progress_points}/${currentProject.cost} production invested in the current ${currentProject.kind}.`
                   : "No item is currently in the city's production queue."}
               </p>
+
+              {selectedCity.production_queue.length > 1 ? (
+                <ol className="mt-3 space-y-1.5 border-t border-white/8 pt-3">
+                  {selectedCity.production_queue.slice(1).map((item, index) => (
+                    <li
+                      key={`${item.kind}:${item.type_id}`}
+                      className="flex items-center justify-between gap-3 text-xs text-slate-400"
+                    >
+                      <span className="truncate">{index + 2}. {item.type_id}</span>
+                      <span>{item.cost} production</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+
+              {canManageProduction ? (
+                <button
+                  type="button"
+                  onClick={() => setIsChoosingProduction((isOpen) => !isOpen)}
+                  className="mt-4 w-full rounded-xl border border-amber-200/20 bg-amber-200/8 px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-100 transition hover:bg-amber-200/15"
+                >
+                  {isChoosingProduction ? "Hide Production Choices" : "Choose Production"}
+                </button>
+              ) : (
+                <p className="mt-4 text-xs text-slate-500">
+                  Production can only be managed for the active player&apos;s cities.
+                </p>
+              )}
             </section>
+
+            {isChoosingProduction && canManageProduction ? (
+              <ProductionChoicePanel
+                city={selectedCity}
+                onClose={() => setIsChoosingProduction(false)}
+              />
+            ) : null}
           </>
         ) : null}
       </div>

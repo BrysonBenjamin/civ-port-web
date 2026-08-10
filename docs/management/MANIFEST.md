@@ -23,13 +23,17 @@ dimensions, gameplay entities, selection, and active-player visibility through
 `INIT_MAP`; `WORLDGEN_PREVIEW` is reserved for explicit developer stage
 inspection. Structural map changes invalidate the full scene while unit
 occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
-production/research decisions, and browser save/restore remain the next Wave 2
-slices. Canvas hex picks now resolve in the logic bridge with stable layered
+production choices, and technology/civic targeting now subscribe to the same
+authoritative store; browser save/restore remains a later Wave 2 slice. Canvas
+hex picks now resolve in the logic bridge with stable layered
 unit selection, friendly-stack cycling, active-unit targeting, enemy
 inspection, and isolated developer-preview inspection. The production route
 now mounts a compact live command HUD, selected-unit action toolbar, live city
 details, and a `GameState.map` minimap; the former decorative HUD is no longer
-part of `/play`.
+part of `/play`. The technology and civic routes render the logic-owned DAGs,
+live prerequisites, progress, yields, and typed `SET_RESEARCH` commands. Owned
+city details expose the catalog-backed unit/building queue through typed
+`QUEUE_PRODUCTION` commands, including validator-backed duplicate rejection.
 
 ---
 

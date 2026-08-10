@@ -27,6 +27,7 @@ export { EUREKA_BLUEPRINTS } from "./systems/progression/eurekaListener";
 // Progression DAG (ADR-014)
 export { TECH_NODES } from "./systems/progression/techTree";
 export { CIVIC_NODES } from "./systems/progression/civicTree";
+export { UNIT_BLUEPRINTS, BUILDING_BLUEPRINTS } from "./blueprints";
 export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from "./systems/progression/progressionSystem";
 export type { SetResearchCommand } from "./actions/handlers/setResearch";
 export { SetResearchAction } from "./actions/handlers/setResearch";
