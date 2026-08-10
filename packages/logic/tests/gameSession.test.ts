@@ -8,6 +8,7 @@ import { compileRulesPacks } from "@civ/rules";
 import type { Command } from "../src/types";
 import {
   RulesRuntimeBindingError,
+  generateWorldSnapshot,
   setupEventBus,
 } from "../src";
 import {
@@ -180,6 +181,53 @@ describe("pack-backed game sessions", () => {
     expect(serializeGameSave(createGameSave(restored))).toBe(serialized);
   });
 
+  it("replays an exact non-square generated world", () => {
+    const rules = compileOfficialMinimalRuleset("GATHERING_STORM");
+    const worldSnapshot = generateWorldSnapshot(18, 12, {
+      mapType: "continents",
+      mapSize: 12,
+      seed: 8_080,
+    });
+    let session = createGameSession({ rules, worldSnapshot });
+    session = dispatchGameSession(session, { type: "END_TURN" });
+
+    expect(session.initial.mapDimensions).toEqual({ width: 18, height: 12 });
+    expect(session.state.mapSize).toEqual({ width: 18, height: 12 });
+
+    const serialized = serializeGameSave(createGameSave(session));
+    expect(serialized).not.toContain('"state":');
+    const restored = restoreGameSession(serialized, rules);
+
+    expect(restored.initial.mapDimensions).toEqual({ width: 18, height: 12 });
+    expect(restored.state.mapSize).toEqual({ width: 18, height: 12 });
+    expect(restored.stateHash).toBe(session.stateHash);
+    expect(restored.state).toEqual(session.state);
+  });
+
+  it("migrates version-1 square saves without changing their replay hash", () => {
+    const rules = compileOfficialMinimalRuleset("GATHERING_STORM");
+    const session = dispatchGameSession(createSmallSession(), {
+      type: "END_TURN",
+    });
+    const legacy = JSON.parse(
+      serializeGameSave(createGameSave(session)),
+    ) as {
+      version: number;
+      initial: { mapDimensions?: unknown };
+    };
+    legacy.version = 1;
+    delete legacy.initial.mapDimensions;
+
+    const serialized = JSON.stringify(legacy);
+    const migrated = deserializeGameSave(serialized);
+    const restored = restoreGameSession(serialized, rules);
+
+    expect(migrated.version).toBe(2);
+    expect(migrated.initial.mapDimensions).toEqual({ width: 12, height: 12 });
+    expect(restored.stateHash).toBe(session.stateHash);
+    expect(restored.state).toEqual(session.state);
+  });
+
   it("keeps the complete replay log beyond the capped state history", () => {
     let session = createSmallSession();
     for (let index = 0; index < 55; index += 1) {
@@ -312,6 +360,42 @@ describe("pack-backed game sessions", () => {
     expect(validationCodes(() => deserializeGameSave("not json"))).toContain(
       "invalid_json",
     );
+
+    const invalidDimensions = JSON.parse(serialized) as {
+      initial: { mapDimensions: { width: number; height: number } };
+    };
+    invalidDimensions.initial.mapDimensions.width = 0;
+    expect(
+      validationCodes(() =>
+        deserializeGameSave(JSON.stringify(invalidDimensions)),
+      ),
+    ).toContain("invalid_map_dimensions");
+
+    const oversizedLegacy = JSON.parse(serialized) as {
+      version: number;
+      initial: {
+        mapDimensions?: unknown;
+        worldgenRecipe: {
+          worldgen: { mapSize: number };
+          passes: Array<{
+            id: string;
+            options: { mapSize?: number };
+          }>;
+        };
+      };
+    };
+    oversizedLegacy.version = 1;
+    delete oversizedLegacy.initial.mapDimensions;
+    oversizedLegacy.initial.worldgenRecipe.worldgen.mapSize = 513;
+    const settingsPass = oversizedLegacy.initial.worldgenRecipe.passes.find(
+      (pass) => pass.id === "settings",
+    );
+    if (settingsPass) settingsPass.options.mapSize = 513;
+    expect(
+      validationCodes(() =>
+        deserializeGameSave(JSON.stringify(oversizedLegacy)),
+      ),
+    ).toContain("invalid_map_dimensions");
   });
 
   it("fails before start when compiled content lacks runtime bootstrap data", () => {

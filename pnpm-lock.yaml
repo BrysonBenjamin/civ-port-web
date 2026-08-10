@@ -96,6 +96,9 @@ importers:
       '@civ/assets':
         specifier: workspace:*
         version: link:../../packages/assets
+      '@civ/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@civ/logic':
         specifier: workspace:*
         version: link:../../packages/logic

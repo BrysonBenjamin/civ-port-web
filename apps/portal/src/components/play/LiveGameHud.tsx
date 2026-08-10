@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CityDetailPanel } from "@/components/CityDetailPanel";
 import { UnitActionToolbar } from "@/components/UnitActionToolbar";
 import { Minimap } from "@/components/play/Minimap";
+import { GameSessionPanel } from "@/components/play/GameSessionPanel";
 import {
   computeCultureYield,
   computeScienceYield,
@@ -102,6 +103,7 @@ export function LiveGameHud({ engineConnected }: LiveGameHudProps) {
             >
               Civics
             </Link>
+            <GameSessionPanel />
             <button
               type="button"
               onClick={() => dispatch({ type: "END_TURN" })}

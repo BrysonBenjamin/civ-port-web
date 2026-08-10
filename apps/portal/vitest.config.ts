@@ -9,6 +9,7 @@ export default defineConfig({
     alias: {
       "@": path.resolve(rootDir, "src"),
       "@civ/assets": path.resolve(rootDir, "../../packages/assets/src/index.ts"),
+      "@civ/content": path.resolve(rootDir, "../../packages/content/src/index.ts"),
       "@civ/logic": path.resolve(rootDir, "../../packages/logic/src/index.ts"),
       "@civ/math": path.resolve(rootDir, "../../packages/math/src/index.ts"),
       "@civ/protocol": path.resolve(rootDir, "../../packages/protocol/src/index.ts"),

@@ -5,6 +5,7 @@ export { computeCityYields } from "./utils/cityYields";
 export type { CityYields } from "./utils/cityYields";
 export * from "./state/store";
 export * from "./state/gameLoop";
+export * from "./session";
 export * from "./worldgen";
 export * from "./state/bootstrap";
 export * from "./rules/runtimeBinding";

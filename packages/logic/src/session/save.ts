@@ -18,6 +18,9 @@ import { replayGameSave } from "./session";
 import {
   GAME_SAVE_FORMAT,
   GAME_SAVE_VERSION,
+  MAX_GAME_MAP_DIMENSION,
+  MAX_GAME_MAP_TILES,
+  type GameMapDimensions,
   type GameSave,
   type GameSaveValidationIssue,
   type GameSession,
@@ -28,6 +31,7 @@ const MAX_SAVE_COMMANDS = 100_000;
 const HASH_PATTERN = /^fnv1a64-utf16:[0-9a-f]{16}$/;
 const HEX_ID_PATTERN = /^-?[0-9]+,-?[0-9]+$/;
 const PACK_ID_PATTERN = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+const LEGACY_GAME_SAVE_VERSION = 1;
 
 const IMPROVEMENT_TYPES: readonly ImprovementType[] = [
   "farm",
@@ -625,6 +629,39 @@ function parseRulesMetadata(
   };
 }
 
+function parseMapDimensions(
+  value: unknown,
+  path: Path,
+  issues: GameSaveValidationIssue[],
+): GameMapDimensions | undefined {
+  if (!isPlainObject(value)) {
+    pushIssue(issues, path, "invalid_object", "Map dimensions must be an object.");
+    return undefined;
+  }
+  checkKeys(value, ["width", "height"], path, issues);
+  const width = readInteger(value.width, [...path, "width"], issues, "Map width");
+  const height = readInteger(value.height, [...path, "height"], issues, "Map height");
+  if (width === undefined || height === undefined) {
+    return undefined;
+  }
+  if (
+    width < 1
+    || height < 1
+    || width > MAX_GAME_MAP_DIMENSION
+    || height > MAX_GAME_MAP_DIMENSION
+    || width * height > MAX_GAME_MAP_TILES
+  ) {
+    pushIssue(
+      issues,
+      path,
+      "invalid_map_dimensions",
+      `Map dimensions must be positive integers no larger than ${MAX_GAME_MAP_DIMENSION} per axis and ${MAX_GAME_MAP_TILES} total tiles.`,
+    );
+    return undefined;
+  }
+  return { width, height };
+}
+
 export function serializeGameSave(save: GameSave): string {
   return stableRulesStringify(save);
 }
@@ -689,21 +726,33 @@ export function deserializeGameSave(serialized: string): GameSave {
     );
   }
   const version = readInteger(input.version, ["version"], issues, "Save version");
-  if (version !== undefined && version !== GAME_SAVE_VERSION) {
+  if (
+    version !== undefined
+    && version !== LEGACY_GAME_SAVE_VERSION
+    && version !== GAME_SAVE_VERSION
+  ) {
     pushIssue(
       issues,
       ["version"],
       "unsupported_save_version",
-      `Save version must be ${GAME_SAVE_VERSION}.`,
+      `Save version must be ${LEGACY_GAME_SAVE_VERSION} or ${GAME_SAVE_VERSION}.`,
     );
   }
   const rules = parseRulesMetadata(input.rules, ["rules"], issues);
 
   let worldgenRecipe: GameSave["initial"]["worldgenRecipe"] | undefined;
+  let mapDimensions: GameMapDimensions | undefined;
   if (!isPlainObject(input.initial)) {
     pushIssue(issues, ["initial"], "invalid_object", "Save initial config must be an object.");
   } else {
-    checkKeys(input.initial, ["worldgenRecipe"], ["initial"], issues);
+    checkKeys(
+      input.initial,
+      version === LEGACY_GAME_SAVE_VERSION
+        ? ["worldgenRecipe"]
+        : ["worldgenRecipe", "mapDimensions"],
+      ["initial"],
+      issues,
+    );
     const result = normalizeWorldgenRecipe(input.initial.worldgenRecipe);
     if (!result.ok || result.recipe === undefined) {
       for (const issue of result.issues ?? []) {
@@ -716,6 +765,16 @@ export function deserializeGameSave(serialized: string): GameSave {
       }
     } else {
       worldgenRecipe = result.recipe;
+      mapDimensions = parseMapDimensions(
+        version === LEGACY_GAME_SAVE_VERSION
+          ? {
+              width: result.recipe.worldgen.mapSize,
+              height: result.recipe.worldgen.mapSize,
+            }
+          : input.initial.mapDimensions,
+        ["initial", "mapDimensions"],
+        issues,
+      );
     }
   }
 
@@ -749,9 +808,10 @@ export function deserializeGameSave(serialized: string): GameSave {
   if (
     issues.length > 0 ||
     format !== GAME_SAVE_FORMAT ||
-    version !== GAME_SAVE_VERSION ||
+    (version !== LEGACY_GAME_SAVE_VERSION && version !== GAME_SAVE_VERSION) ||
     rules === undefined ||
     worldgenRecipe === undefined ||
+    mapDimensions === undefined ||
     stateHash === undefined
   ) {
     throw new GameSaveValidationError(issues);
@@ -759,9 +819,12 @@ export function deserializeGameSave(serialized: string): GameSave {
 
   return Object.freeze({
     format,
-    version,
+    version: GAME_SAVE_VERSION,
     rules: Object.freeze({ ...rules, packIds: Object.freeze([...rules.packIds]) }),
-    initial: Object.freeze({ worldgenRecipe: deepFreeze(worldgenRecipe) }),
+    initial: Object.freeze({
+      worldgenRecipe: deepFreeze(worldgenRecipe),
+      mapDimensions: Object.freeze({ ...mapDimensions }),
+    }),
     commands: Object.freeze(commands.map((command) => deepFreeze(command))),
     stateHash,
   });

@@ -3,6 +3,7 @@ import {
   buildAuthoritativeGameSnapshot,
   createPlayGameSetup,
   resolveGameHexPick,
+  useGameStore,
 } from "./useGameStore";
 
 describe("authoritative play game setup", () => {
@@ -187,5 +188,66 @@ describe("gameplay hex picking", () => {
       enemySelection,
       "999,999",
     )).toBe(enemySelection);
+  });
+});
+
+describe("deterministic portal game sessions", () => {
+  it("records live commands and restores the exact non-square game", () => {
+    useGameStore.getState().resetGame({ mapSize: 16, seed: 8_080 });
+    const settler = useGameStore.getState().state.units.find(
+      (unit) => unit.owner_id === "p1" && unit.type_id === "SETTLER",
+    );
+    expect(settler).toBeDefined();
+    if (!settler) return;
+
+    useGameStore.getState().dispatch({
+      type: "SET_RESEARCH",
+      tree: "science",
+      nodeId: "MINING",
+    });
+    useGameStore.getState().dispatch({
+      type: "FOUND_CITY",
+      unit_id: settler.unit_id,
+      city_name: "Replay Capital",
+    });
+    const savedState = useGameStore.getState().state;
+    const savedHash = useGameStore.getState().session.stateHash;
+    const serialized = useGameStore.getState().saveGame();
+
+    expect(useGameStore.getState().session.commands).toHaveLength(2);
+    expect(useGameStore.getState().session.initial.mapDimensions).toEqual({
+      width: 26,
+      height: 16,
+    });
+    expect(serialized).not.toContain('"state":');
+
+    useGameStore.getState().selectUnit(
+      useGameStore.getState().state.units[0]?.unit_id ?? null,
+    );
+    useGameStore.getState().dispatch({ type: "END_TURN" });
+    expect(useGameStore.getState().session.stateHash).not.toBe(savedHash);
+
+    expect(useGameStore.getState().restoreGame(serialized)).toEqual({ ok: true });
+    const restored = useGameStore.getState();
+    expect(restored.session.stateHash).toBe(savedHash);
+    expect(restored.state).toEqual(savedState);
+    expect(restored.state.mapSize).toEqual({ width: 26, height: 16 });
+    expect(restored.worldSnapshot.width).toBe(26);
+    expect(restored.worldSnapshot.height).toBe(16);
+    expect(restored.selectedUnitId).toBeNull();
+    expect(restored.selectedHexId).toBeNull();
+  });
+
+  it("leaves the live game unchanged when restore validation fails", () => {
+    useGameStore.getState().resetGame({ mapSize: 16, seed: 9_090 });
+    useGameStore.getState().dispatch({ type: "END_TURN" });
+    const stateBefore = useGameStore.getState().state;
+    const sessionBefore = useGameStore.getState().session;
+
+    const result = useGameStore.getState().restoreGame("not-json");
+
+    expect(result.ok).toBe(false);
+    expect(useGameStore.getState().state).toBe(stateBefore);
+    expect(useGameStore.getState().session).toBe(sessionBefore);
   });
 });

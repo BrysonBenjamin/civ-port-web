@@ -1,10 +1,12 @@
 import { create } from "zustand";
+import { compileOfficialMinimalRuleset } from "@civ/content";
 import type {
   BaseTerrainType,
   Command,
   GeneratedWorldSnapshot,
   Tile,
   TerrainFeature,
+  GameSession,
   GameState,
   ReliefType,
   ValidationResult,
@@ -14,12 +16,16 @@ import type {
 import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
 import {
   buildWorldgenOverlayColorsFromTiles,
-  createInitialStateFromSnapshot,
+  createGameSave,
+  createGameSession,
   DEFAULT_WORLDGEN_SETTINGS,
   generateWorldSnapshot,
+  generateWorldSnapshotFromRecipe,
   getAction,
-  produceNextState,
+  dispatchGameSession,
+  restoreGameSession,
   resolveTileRelief,
+  serializeGameSave,
   setupEventBus,
 } from "@civ/logic";
 import {
@@ -29,6 +35,8 @@ import {
 
 // Register all built-in logic event listeners before the store processes any commands.
 setupEventBus();
+
+const PLAY_RULES = compileOfficialMinimalRuleset("GATHERING_STORM");
 
 // ─── Terrain colour palettes (for canvas) ────────────────────────────────────
 
@@ -72,6 +80,7 @@ export function tileColor(tile: Tile): string {
 
 interface GameStore {
   state: GameState;
+  session: GameSession;
   worldgen: Required<WorldgenSettings>;
   worldSnapshot: GeneratedWorldSnapshot;
   selectedUnitId: string | null;
@@ -82,7 +91,13 @@ interface GameStore {
   selectUnit: (unitId: string | null) => void;
   pickHex: (hexId: string) => void;
   resetGame: (settings?: WorldgenSettings) => void;
+  saveGame: () => string;
+  restoreGame: (serialized: string) => GameRestoreResult;
 }
+
+export type GameRestoreResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string };
 
 export interface GameSelection {
   readonly selectedUnitId: string | null;
@@ -156,6 +171,7 @@ export function resolveGameHexPick(
 
 export interface PlayGameSetup {
   readonly state: GameState;
+  readonly session: GameSession;
   readonly worldgen: Required<WorldgenSettings>;
   readonly worldSnapshot: GeneratedWorldSnapshot;
 }
@@ -183,13 +199,14 @@ export function createPlayGameSetup(
   settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
 ): PlayGameSetup {
   const worldSnapshot = generatePlayWorldSnapshot(settings);
-  const state = createInitialStateFromSnapshot(
+  const session = createGameSession({
+    rules: PLAY_RULES,
     worldSnapshot,
-    worldSnapshot.worldgen,
-  );
+  });
 
   return {
-    state,
+    state: session.state,
+    session,
     worldgen: worldSnapshot.worldgen,
     worldSnapshot,
   };
@@ -256,10 +273,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   dispatch: (command: Command) => {
     set((store) => {
-      const nextState = produceNextState(store.state, command);
+      const nextSession = dispatchGameSession(store.session, command);
+      const nextState = nextSession.state;
 
       return {
         state: nextState,
+        session: nextSession,
         ...syncSelection(
           nextState,
           store.selectedUnitId,
@@ -316,5 +335,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedUnitId: null,
       selectedHexId: null,
     });
+  },
+
+  saveGame: () => serializeGameSave(createGameSave(get().session)),
+
+  restoreGame: (serialized) => {
+    try {
+      const session = restoreGameSession(serialized, PLAY_RULES);
+      const { width, height } = session.initial.mapDimensions;
+      const worldSnapshot = generateWorldSnapshotFromRecipe(
+        width,
+        height,
+        session.initial.worldgenRecipe,
+      );
+
+      set({
+        session,
+        state: session.state,
+        worldgen: worldSnapshot.worldgen,
+        worldSnapshot,
+        selectedUnitId: null,
+        selectedHexId: null,
+      });
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error
+          ? error.message
+          : "The save could not be restored.",
+      };
+    }
   },
 }));

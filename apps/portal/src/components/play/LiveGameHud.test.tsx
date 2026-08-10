@@ -20,6 +20,7 @@ const canvasContext = {
 describe("LiveGameHud", () => {
   beforeEach(() => {
     engineMocks.sendToEngine.mockReset();
+    window.localStorage.clear();
     Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
       configurable: true,
       value: vi.fn(() => canvasContext),
@@ -83,5 +84,41 @@ describe("LiveGameHud", () => {
 
     expect(screen.getByText("Test Capital")).toBeInTheDocument();
     expect(screen.getByText("City Overview")).toBeInTheDocument();
+  });
+
+  it("saves and restores the authoritative game through the browser slot", () => {
+    render(<LiveGameHud engineConnected />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Game" }));
+    expect(screen.getByText("Saved turn 1.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "End Turn" }));
+    expect(screen.getByTestId("active-player-name")).toHaveTextContent("AI Opponent");
+
+    fireEvent.click(screen.getByRole("button", { name: "Load Game" }));
+    expect(screen.getByTestId("active-player-name")).toHaveTextContent("Player 1");
+    expect(
+      screen.getByText("Game loaded and verified."),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a corrupt browser save without replacing the live game", () => {
+    window.localStorage.setItem(
+      "civ.play.save-slot.v1",
+      JSON.stringify({
+        version: 1,
+        savedAt: new Date(0).toISOString(),
+        serialized: "not-json",
+      }),
+    );
+    render(<LiveGameHud engineConnected />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load Game" }));
+
+    expect(screen.getByText(/This save could not be loaded/)).toBeInTheDocument();
+    expect(screen.getByTestId("active-player-name")).toHaveTextContent("Player 1");
+    expect(screen.getByTestId("current-turn")).toHaveTextContent("1");
   });
 });

@@ -10,11 +10,12 @@
 JSON-safe rules-pack schema and deterministic fail-closed compiler;
 `packages/content` owns file-backed content packs. The current official
 `minimal-core` pack now drives pack-backed session identity, the standard start
-profile, and starting-unit runtime templates. Version-1 saves persist canonical
-worldgen input plus a full command log and restore only when replay reproduces
-the expected state hash. Existing `packages/logic` registries and the general
-rules DSL remain runtime-authoritative/inert until their later vertical
-migrations.
+profile, and starting-unit runtime templates. Version-2 saves persist canonical
+worldgen input, exact bounded map dimensions, and a full command log, then
+restore only when replay reproduces the expected state hash. Valid version-1
+square saves migrate by inferring their original dimensions. Existing
+`packages/logic` registries and the general rules DSL remain
+runtime-authoritative/inert until their later vertical migrations.
 
 **Wave 2 authoritative play world**: the portal now generates one retained
 world snapshot and bootstraps `GameState` from that exact snapshot. Live
@@ -24,8 +25,10 @@ dimensions, gameplay entities, selection, and active-player visibility through
 inspection. Structural map changes invalidate the full scene while unit
 occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
 production choices, and technology/civic targeting now subscribe to the same
-authoritative store; browser save/restore remains a later Wave 2 slice. Canvas
-hex picks now resolve in the logic bridge with stable layered
+authoritative store. Every live command now enters an uncapped pack-bound
+session log, and the HUD exposes a local browser slot that reloads the exact
+rectangular world by verified deterministic replay. Canvas hex picks now
+resolve in the logic bridge with stable layered
 unit selection, friendly-stack cycling, active-unit targeting, enemy
 inspection, and isolated developer-preview inspection. The production route
 now mounts a compact live command HUD, selected-unit action toolbar, live city

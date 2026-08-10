@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@civ/assets": "workspace:*",
+    "@civ/content": "workspace:*",
     "@civ/logic": "workspace:*",
     "@civ/protocol": "workspace:*",
     "lucide-react": "^1.8.0",
