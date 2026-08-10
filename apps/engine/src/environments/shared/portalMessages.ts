@@ -13,6 +13,10 @@ import type {
   UnitMoveEvent,
   WorldgenScenePayload,
 } from '@civ/protocol';
+import {
+  getIpcMessageDirection,
+  isIpcMessageType,
+} from '@civ/protocol';
 import { generateMapBuffer } from '@civ/math';
 import {
   WORLDGEN_OVERLAY_LAYER_IDS,
@@ -153,28 +157,20 @@ export function isFocusHexEvent(value: unknown): value is FocusHexEvent {
 export function isPortalToEngineMessage(
   value: unknown,
 ): value is PortalToEngineMessage {
-  if (!isRecord(value) || typeof value.type !== 'string') return false;
   return (
-    value.type === 'INIT_MAP' ||
-    value.type === 'WORLDGEN_PREVIEW' ||
-    value.type === 'UPDATE_OVERLAY' ||
-    value.type === 'INPUT_CLICK' ||
-    value.type === 'INPUT_KEY' ||
-    value.type === 'UNIT_MOVE' ||
-    value.type === 'FOCUS_UNIT' ||
-    value.type === 'FOCUS_HEX'
+    isRecord(value)
+    && isIpcMessageType(value.type)
+    && getIpcMessageDirection(value.type) === 'portal-to-engine'
   );
 }
 
 export function isEngineToPortalMessage(
   value: unknown,
 ): value is EngineToPortalMessage {
-  if (!isRecord(value) || typeof value.type !== 'string') return false;
   return (
-    value.type === 'HEX_CLICKED' ||
-    value.type === 'HEX_HOVERED' ||
-    value.type === 'HEX_UNHOVERED' ||
-    value.type === 'ENGINE_PERF_METRIC'
+    isRecord(value)
+    && isIpcMessageType(value.type)
+    && getIpcMessageDirection(value.type) === 'engine-to-portal'
   );
 }
 
@@ -351,6 +347,8 @@ export function summarizeEngineMessage(message: EngineToPortalMessage): string {
       return 'HEX_UNHOVERED';
     case 'ENGINE_PERF_METRIC':
       return `ENGINE_PERF_METRIC ${message.phase} ${message.sceneId}`;
+    case 'ENGINE_RENDER_DEBUG':
+      return `ENGINE_RENDER_DEBUG ${message.scope}`;
   }
 
   return 'UNKNOWN_ENGINE_MESSAGE';
@@ -368,10 +366,14 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'INPUT_KEY':
       return `INPUT_KEY ${message.key} ${message.phase}`;
+    case 'INPUT_WHEEL':
+      return `INPUT_WHEEL ${message.deltaY}`;
     case 'UNIT_MOVE':
       return `UNIT_MOVE ${message.unitId} -> ${message.targetHexId}`;
     case 'FOCUS_UNIT':
       return `FOCUS_UNIT ${message.unitId}`;
+    case 'FOCUS_HEX':
+      return `FOCUS_HEX ${message.coord.q},${message.coord.r}`;
   }
 
   return 'UNKNOWN_PORTAL_MESSAGE';

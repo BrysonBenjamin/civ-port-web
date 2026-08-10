@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { PortalToEngineMessage } from "@civ/protocol";
 import { resolvePlayRenderProfile } from "@/lib/playRenderProfiles";
+import { enqueuePendingEngineMessage } from "@/lib/engineMessageQueue";
 import { useIsClient } from "@/lib/useIsClient";
 import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 
@@ -69,7 +71,7 @@ export function getEngineOrigin(url: string): string {
 interface EngineContextValue {
   connected: boolean;
   lastSentSeed: number | null;
-  sendToEngine: (msg: object) => void;
+  sendToEngine: (msg: PortalToEngineMessage) => void;
   onEngineMessage: (handler: (data: unknown) => void) => () => void;
   setIframeClass: (className: string) => void;
 }
@@ -100,7 +102,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const [locationSearch, setLocationSearch] = useState(
     typeof window === "undefined" ? "" : window.location.search,
   );
-  const pendingRef = useRef<object[]>([]);
+  const pendingRef = useRef<PortalToEngineMessage[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
   const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
   const renderProfile = resolvePlayRenderProfile(new URLSearchParams(locationSearch).get("renderProfile"));
@@ -143,7 +145,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   // (https://react.dev/learn/react-compiler/introduction#what-should-i-do-about-usememo-usecallback-and-reactmemo)
   // the compiler will memoize this automatically and more precisely than
   // the hand-written dependency array did.
-  const sendToEngine = (msg: object) => {
+  const sendToEngine = (msg: PortalToEngineMessage) => {
     const m = msg as Record<string, unknown>;
     if (m["type"] === "INIT_MAP" || m["type"] === "WORLDGEN_PREVIEW") {
       const seed = (m["worldgen"] as Record<string, unknown> | undefined)?.["seed"];
@@ -155,7 +157,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     if (connected && iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage(msg, getEngineTargetOrigin());
     } else {
-      pendingRef.current.push(msg);
+      pendingRef.current = enqueuePendingEngineMessage(pendingRef.current, msg);
     }
   };
 

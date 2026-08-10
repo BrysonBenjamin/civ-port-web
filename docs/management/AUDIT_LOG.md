@@ -336,3 +336,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Routed landing `INIT_MAP`, `/play` `WORLDGEN_PREVIEW`, and overlay updates through one pure portal adapter, including renderer-safe city projection, active-player border derivation, and a gameplay-scene resend fingerprint.
 **Reasoning:** Centralizing translation preserves ADR-003's portal/engine ownership boundary while continuing to emit ADR-005-compatible payloads for the ADR-006 renderer and ADR-007 axial map model; the fingerprint prevents gameplay-only state changes from being silently hidden behind world-view resend keys.
 **Debt introduced (if any):** None in the adapter; reconnect queue compaction and rejected-overlay diagnostics were recorded in the portal and engine backlogs.
+
+### [2026-08-10] T-X021 — Protocol Lane Classification and Doc Sync
+**Decision:** Classified every active portal/engine message into an exhaustive lane and direction map, canonicalized previously ad hoc wheel/debug messages and clicked-hex validation, typed the portal outbound bridge, and made reconnect queuing retain only the latest reconstructive bootstrap.
+**Reasoning:** ADR-003 requires the display-only engine boundary to remain explicit, while ADR-014 requires TypeScript to own contract shape; compile-time-exhaustive metadata and source-derived runtime direction checks keep code and documentation synchronized and prevent stale input from replaying after reconnect.
+**Debt introduced (if any):** None. Deep payload/origin hardening and telemetry normalization remain in the existing T-X023 and T-X024 tasks.

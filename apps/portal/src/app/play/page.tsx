@@ -7,7 +7,10 @@ import {
   generateWorldSnapshot,
 } from "@civ/logic";
 import {
+  isHexClickedEvent,
   type EnginePerfMetricEvent,
+  type EngineRenderDebugEvent,
+  type InputKeyEvent,
   type WorldgenPerfCaptureMetadata,
 } from "@civ/protocol";
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
@@ -44,12 +47,6 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
     )
   : null;
 
-type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
-type EngineRenderDebugMessage = {
-  type: "ENGINE_RENDER_DEBUG";
-  scope: "sceneFeatures" | "lowPolySceneProps" | "assetFetch";
-  payload: Record<string, unknown>;
-};
 type PlayPerfWindow = Window & typeof globalThis & {
   __CIV_PLAY_PERF?: {
     portal?: Record<string, number | string>;
@@ -76,16 +73,6 @@ const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "zones",
 ];
 
-function isHexClickedMessage(message: unknown): message is HexClickedMessage {
-  if (!message || typeof message !== "object") return false;
-  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
-  return (
-    candidate.type === "HEX_CLICKED"
-    && typeof candidate.coord?.q === "number"
-    && typeof candidate.coord?.r === "number"
-  );
-}
-
 function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetricEvent {
   if (!message || typeof message !== "object") return false;
   const candidate = message as {
@@ -106,7 +93,7 @@ function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetri
   );
 }
 
-function isEngineRenderDebugMessage(message: unknown): message is EngineRenderDebugMessage {
+function isEngineRenderDebugMessage(message: unknown): message is EngineRenderDebugEvent {
   if (!message || typeof message !== "object") return false;
   const candidate = message as {
     type?: unknown;
@@ -158,7 +145,7 @@ export default function PlayPage() {
   const [locationSearch, setLocationSearch] = useState(
     typeof window === "undefined" ? "" : window.location.search,
   );
-  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugMessage["scope"], Record<string, unknown>>>>({});
+  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugEvent["scope"], Record<string, unknown>>>>({});
 
   useEffect(() => {
     const syncLocationSearch = () => setLocationSearch(window.location.search);
@@ -470,7 +457,7 @@ export default function PlayPage() {
   // Listen for HEX_CLICKED from engine
   useEffect(() => {
     return onEngineMessage((data) => {
-      if (isHexClickedMessage(data)) {
+      if (isHexClickedEvent(data)) {
         setSelectedHexId(`${data.coord.q},${data.coord.r}`);
         return;
       }
@@ -499,16 +486,17 @@ export default function PlayPage() {
 
   // Forward arrow key events to the engine
   useEffect(() => {
-    const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+    const ARROW_KEYS = new Set<InputKeyEvent["key"]>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
     const INTERACTIVE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
 
     function forward(phase: 'keydown' | 'keyup') {
       return (e: KeyboardEvent) => {
-        if (!ARROW_KEYS.has(e.key)) return;
+        const key = e.key as InputKeyEvent["key"];
+        if (!ARROW_KEYS.has(key)) return;
         const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        sendToEngine({ type: 'INPUT_KEY', key: e.key, phase });
+        sendToEngine({ type: 'INPUT_KEY', key, phase });
       };
     }
 

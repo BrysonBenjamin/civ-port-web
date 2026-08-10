@@ -94,6 +94,17 @@ export type EnginePerfMetricEvent = {
   metrics: Record<string, number>;
 };
 
+export type EngineRenderDebugScope =
+  | "sceneFeatures"
+  | "lowPolySceneProps"
+  | "assetFetch";
+
+export type EngineRenderDebugEvent = {
+  type: "ENGINE_RENDER_DEBUG";
+  scope: EngineRenderDebugScope;
+  payload: Record<string, unknown>;
+};
+
 // Portal → Engine boundary
 export type InitMapEvent = WorldgenScenePayload & {
   type: "INIT_MAP";
@@ -124,6 +135,11 @@ export type InputKeyEvent = {
   phase: "keydown" | "keyup";
 };
 
+export type InputWheelEvent = {
+  type: "INPUT_WHEEL";
+  deltaY: number;
+};
+
 export type UnitMoveEvent = {
   type: "UNIT_MOVE";
   unitId: string;
@@ -147,6 +163,7 @@ export type PortalToEngineMessage =
   | UpdateOverlayEvent
   | InputClickEvent
   | InputKeyEvent
+  | InputWheelEvent
   | UnitMoveEvent
   | FocusUnitEvent
   | FocusHexEvent;
@@ -156,11 +173,114 @@ export type EngineToPortalMessage =
   | HexHoveredEvent
   | HexUnhoveredEvent
   | EngineReadyEvent
-  | EnginePerfMetricEvent;
+  | EnginePerfMetricEvent
+  | EngineRenderDebugEvent;
 
 export type IpcMessage =
   | PortalToEngineMessage
   | EngineToPortalMessage;
+
+/**
+ * Stable transport lanes for the portal/engine boundary.
+ *
+ * The per-message map is intentionally exhaustive over IpcMessage["type"] so
+ * adding a protocol variant without classifying it is a TypeScript error.
+ */
+export type IpcMessageLane =
+  | "bootstrap"
+  | "visual-delta"
+  | "input-relay"
+  | "telemetry";
+
+export type IpcMessageType = IpcMessage["type"];
+export type IpcMessageDirection = "portal-to-engine" | "engine-to-portal";
+
+export const IPC_MESSAGE_LANE_BY_TYPE = {
+  INIT_MAP: "bootstrap",
+  WORLDGEN_PREVIEW: "bootstrap",
+  UPDATE_OVERLAY: "visual-delta",
+  UNIT_MOVE: "visual-delta",
+  FOCUS_UNIT: "visual-delta",
+  FOCUS_HEX: "visual-delta",
+  INPUT_CLICK: "input-relay",
+  INPUT_KEY: "input-relay",
+  INPUT_WHEEL: "input-relay",
+  HEX_CLICKED: "input-relay",
+  HEX_HOVERED: "input-relay",
+  HEX_UNHOVERED: "input-relay",
+  ENGINE_READY: "telemetry",
+  ENGINE_PERF_METRIC: "telemetry",
+  ENGINE_RENDER_DEBUG: "telemetry",
+} as const satisfies Record<IpcMessageType, IpcMessageLane>;
+
+export const IPC_MESSAGE_DIRECTION_BY_TYPE = {
+  INIT_MAP: "portal-to-engine",
+  WORLDGEN_PREVIEW: "portal-to-engine",
+  UPDATE_OVERLAY: "portal-to-engine",
+  UNIT_MOVE: "portal-to-engine",
+  FOCUS_UNIT: "portal-to-engine",
+  FOCUS_HEX: "portal-to-engine",
+  INPUT_CLICK: "portal-to-engine",
+  INPUT_KEY: "portal-to-engine",
+  INPUT_WHEEL: "portal-to-engine",
+  HEX_CLICKED: "engine-to-portal",
+  HEX_HOVERED: "engine-to-portal",
+  HEX_UNHOVERED: "engine-to-portal",
+  ENGINE_READY: "engine-to-portal",
+  ENGINE_PERF_METRIC: "engine-to-portal",
+  ENGINE_RENDER_DEBUG: "engine-to-portal",
+} as const satisfies Record<IpcMessageType, IpcMessageDirection>;
+
+export function isIpcMessageType(value: unknown): value is IpcMessageType {
+  return (
+    typeof value === "string"
+    && Object.prototype.hasOwnProperty.call(IPC_MESSAGE_LANE_BY_TYPE, value)
+  );
+}
+
+export function getIpcMessageLane(
+  messageOrType: IpcMessage | IpcMessageType,
+): IpcMessageLane {
+  const type = typeof messageOrType === "string"
+    ? messageOrType
+    : messageOrType.type;
+  return IPC_MESSAGE_LANE_BY_TYPE[type];
+}
+
+export function getIpcMessageDirection(
+  messageOrType: IpcMessage | IpcMessageType,
+): IpcMessageDirection {
+  const type = typeof messageOrType === "string"
+    ? messageOrType
+    : messageOrType.type;
+  return IPC_MESSAGE_DIRECTION_BY_TYPE[type];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function hasNumericCoordinates(
+  value: unknown,
+  keys: readonly string[],
+): value is Record<string, number> {
+  return (
+    isRecord(value)
+    && keys.every((key) => (
+      typeof value[key] === "number"
+      && Number.isFinite(value[key])
+    ))
+  );
+}
+
+export function isHexClickedEvent(value: unknown): value is HexClickedEvent {
+  return (
+    isRecord(value)
+    && value.type === "HEX_CLICKED"
+    && hasNumericCoordinates(value.coord, ["q", "r"])
+    && hasNumericCoordinates(value.intersectPoint, ["x", "y", "z"])
+  );
+}
 
 export function buildInitMapEvent(sceneData: WorldgenScenePayload): InitMapEvent {
   return {

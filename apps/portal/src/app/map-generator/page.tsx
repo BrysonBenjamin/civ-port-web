@@ -9,6 +9,8 @@ import {
 import {
   buildUpdateOverlayEvent,
   buildWorldgenPreviewEvent,
+  isHexClickedEvent,
+  type InputKeyEvent,
 } from "@civ/protocol";
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
 import { MapgenSidebar, type PlaygroundLayer } from "@/components/MapgenSidebar";
@@ -29,18 +31,6 @@ import {
 import { getWorldgenRecipeCaptureStages } from "@/lib/worldgenStudio";
 import { deriveWorldgenViewportDimensions, normalizeWorldgenViewportSettings } from "@/lib/worldgenViewport";
 import { useGameStore } from "@/store/useGameStore";
-
-type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
-
-function isHexClickedMessage(message: unknown): message is HexClickedMessage {
-  if (!message || typeof message !== "object") return false;
-  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
-  return (
-    candidate.type === "HEX_CLICKED"
-    && typeof candidate.coord?.q === "number"
-    && typeof candidate.coord?.r === "number"
-  );
-}
 
 function measureSync<T>(fn: () => T): { value: T; durationMs: number } {
   const start = performance.now();
@@ -249,23 +239,24 @@ export default function MapGeneratorPage() {
 
   useEffect(() => {
     return onEngineMessage((data) => {
-      if (isHexClickedMessage(data)) {
+      if (isHexClickedEvent(data)) {
         setSelectedHexId(`${data.coord.q},${data.coord.r}`);
       }
     });
   }, [onEngineMessage]);
 
   useEffect(() => {
-    const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+    const ARROW_KEYS = new Set<InputKeyEvent["key"]>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
     const INTERACTIVE_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
 
     function forward(phase: "keydown" | "keyup") {
       return (e: KeyboardEvent) => {
-        if (!ARROW_KEYS.has(e.key)) return;
+        const key = e.key as InputKeyEvent["key"];
+        if (!ARROW_KEYS.has(key)) return;
         const tag = (document.activeElement as HTMLElement | null)?.tagName ?? "";
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        sendToEngine({ type: "INPUT_KEY", key: e.key, phase });
+        sendToEngine({ type: "INPUT_KEY", key, phase });
       };
     }
 

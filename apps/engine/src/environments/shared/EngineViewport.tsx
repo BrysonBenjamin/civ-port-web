@@ -5,6 +5,11 @@ import { OrbitControls } from '@react-three/drei';
 import { WebGPURenderer } from 'three/webgpu';
 import * as THREE from 'three';
 import { axialToWorld, generateMapBuffer, parseHexKey } from '@civ/math';
+import type {
+  EnginePerfMetricEvent,
+  EngineRenderDebugEvent,
+  EngineRenderDebugScope,
+} from '@civ/protocol';
 import {
   DEFAULT_TERRAIN_PALETTE_ID,
   TERRAIN_PALETTE_PRESETS,
@@ -218,24 +223,26 @@ function postEnginePerfMetric(
   tileCount: number,
   metrics: Record<string, number>,
 ) {
-  window.parent.postMessage({
+  const message: EnginePerfMetricEvent = {
     type: 'ENGINE_PERF_METRIC',
     phase,
     sceneId,
     tileCount,
     metrics,
-  }, '*');
+  };
+  window.parent.postMessage(message, '*');
 }
 
 function postEngineRenderDebug(
-  scope: 'sceneFeatures' | 'lowPolySceneProps' | 'assetFetch',
+  scope: EngineRenderDebugScope,
   payload: Record<string, unknown>,
 ) {
-  window.parent.postMessage({
+  const message: EngineRenderDebugEvent = {
     type: 'ENGINE_RENDER_DEBUG',
     scope,
     payload,
-  }, '*');
+  };
+  window.parent.postMessage(message, '*');
 }
 
 function sphericalToCartesian(

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import type { GeneratedWorldSnapshot } from "@civ/logic";
+import type { InputKeyEvent } from "@civ/protocol";
 import { buildEngineBootstrapMessage } from "@/lib/engineSceneAdapter";
 import { useEngine } from "./EngineProvider";
 
@@ -48,16 +49,17 @@ export default function LandingEngine({
 
   // Forward arrow keys to the engine
   useEffect(() => {
-    const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+    const ARROW_KEYS = new Set<InputKeyEvent["key"]>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
     const INTERACTIVE_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
 
     function forward(phase: "keydown" | "keyup") {
       return (e: KeyboardEvent) => {
-        if (!ARROW_KEYS.has(e.key)) return;
+        const key = e.key as InputKeyEvent["key"];
+        if (!ARROW_KEYS.has(key)) return;
         const tag = (document.activeElement as HTMLElement | null)?.tagName ?? "";
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        sendToEngine({ type: "INPUT_KEY", key: e.key, phase });
+        sendToEngine({ type: "INPUT_KEY", key, phase });
       };
     }
 
