@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAuthoritativeGameSnapshot,
   createPlayGameSetup,
+  resolveGameHexPick,
 } from "./useGameStore";
 
 describe("authoritative play game setup", () => {
@@ -75,5 +76,116 @@ describe("authoritative play game setup", () => {
       },
       setup.worldSnapshot,
     )).toThrow(/does not match the authoritative GameState map topology/);
+  });
+});
+
+describe("gameplay hex picking", () => {
+  it("selects an active-player unit from its rendered hex", () => {
+    const { state } = createPlayGameSetup({ mapSize: 16, seed: 301 });
+    const friendlyUnit = state.units.find((unit) => unit.owner_id === "p1");
+    expect(friendlyUnit).toBeDefined();
+    if (!friendlyUnit) return;
+
+    expect(resolveGameHexPick(
+      state,
+      { selectedUnitId: null, selectedHexId: null },
+      friendlyUnit.position,
+    )).toEqual({
+      selectedUnitId: friendlyUnit.unit_id,
+      selectedHexId: friendlyUnit.position,
+    });
+  });
+
+  it("cycles a friendly stack in stable layer order", () => {
+    const { state } = createPlayGameSetup({ mapSize: 16, seed: 302 });
+    const military = state.units.find(
+      (unit) => unit.owner_id === "p1" && unit.unit_layer === "MILITARY",
+    );
+    const civilian = state.units.find(
+      (unit) => unit.owner_id === "p1" && unit.unit_layer === "CIVILIAN",
+    );
+    expect(military).toBeDefined();
+    expect(civilian).toBeDefined();
+    if (!military || !civilian) return;
+
+    const stackedState = {
+      ...state,
+      units: state.units.map((unit) => (
+        unit.unit_id === civilian.unit_id
+          ? { ...unit, position: military.position }
+          : unit
+      )),
+    };
+
+    expect(resolveGameHexPick(
+      stackedState,
+      {
+        selectedUnitId: military.unit_id,
+        selectedHexId: military.position,
+      },
+      military.position,
+    )).toEqual({
+      selectedUnitId: civilian.unit_id,
+      selectedHexId: military.position,
+    });
+  });
+
+  it("keeps an active unit selected when an enemy target hex is picked", () => {
+    const { state } = createPlayGameSetup({ mapSize: 16, seed: 303 });
+    const friendlyUnit = state.units.find((unit) => unit.owner_id === "p1");
+    const enemyUnit = state.units.find((unit) => unit.owner_id === "p2");
+    expect(friendlyUnit).toBeDefined();
+    expect(enemyUnit).toBeDefined();
+    if (!friendlyUnit || !enemyUnit) return;
+
+    expect(resolveGameHexPick(
+      state,
+      {
+        selectedUnitId: friendlyUnit.unit_id,
+        selectedHexId: friendlyUnit.position,
+      },
+      enemyUnit.position,
+    )).toEqual({
+      selectedUnitId: friendlyUnit.unit_id,
+      selectedHexId: enemyUnit.position,
+    });
+  });
+
+  it("inspects enemies, clears on empty or city tiles, and ignores invalid hexes", () => {
+    const { state } = createPlayGameSetup({ mapSize: 16, seed: 304 });
+    const enemyUnit = state.units.find((unit) => unit.owner_id === "p2");
+    const emptyHexId = Object.keys(state.map).find(
+      (hexId) => !state.units.some((unit) => unit.position === hexId),
+    );
+    expect(enemyUnit).toBeDefined();
+    expect(emptyHexId).toBeDefined();
+    if (!enemyUnit || !emptyHexId) return;
+
+    const enemySelection = resolveGameHexPick(
+      state,
+      { selectedUnitId: null, selectedHexId: null },
+      enemyUnit.position,
+    );
+    expect(enemySelection).toEqual({
+      selectedUnitId: enemyUnit.unit_id,
+      selectedHexId: enemyUnit.position,
+    });
+
+    const cityState = {
+      ...state,
+      map: {
+        ...state.map,
+        [emptyHexId]: { ...state.map[emptyHexId]!, cityId: "city-test" },
+      },
+    };
+    expect(resolveGameHexPick(cityState, enemySelection, emptyHexId)).toEqual({
+      selectedUnitId: null,
+      selectedHexId: emptyHexId,
+    });
+    expect(resolveGameHexPick(
+      state,
+      enemySelection,
+      "999,999",
+    )).toBe(enemySelection);
   });
 });

@@ -80,7 +80,78 @@ interface GameStore {
   canDispatch: (command: Command) => ValidationResult;
   selectHex: (hexId: string | null) => void;
   selectUnit: (unitId: string | null) => void;
+  pickHex: (hexId: string) => void;
   resetGame: (settings?: WorldgenSettings) => void;
+}
+
+export interface GameSelection {
+  readonly selectedUnitId: string | null;
+  readonly selectedHexId: string | null;
+}
+
+const UNIT_PICK_LAYER_PRIORITY: Readonly<
+  Record<GameState["units"][number]["unit_layer"], number>
+> = {
+  MILITARY: 0,
+  CIVILIAN: 1,
+  SUPPORT: 2,
+  TRADE: 3,
+};
+
+function compareUnitsForPicking(
+  left: GameState["units"][number],
+  right: GameState["units"][number],
+): number {
+  const layerDelta = UNIT_PICK_LAYER_PRIORITY[left.unit_layer]
+    - UNIT_PICK_LAYER_PRIORITY[right.unit_layer];
+  if (layerDelta !== 0) return layerDelta;
+  return left.unit_id < right.unit_id ? -1 : left.unit_id > right.unit_id ? 1 : 0;
+}
+
+export function resolveGameHexPick(
+  state: GameState,
+  current: GameSelection,
+  hexId: string,
+): GameSelection {
+  if (!state.map[hexId]) return current;
+
+  const activePlayerId = state.players[state.activePlayerIndex]?.player_id;
+  const selectedUnit = current.selectedUnitId
+    ? state.units.find((unit) => unit.unit_id === current.selectedUnitId) ?? null
+    : null;
+  const unitsAtHex = state.units
+    .filter((unit) => unit.position === hexId)
+    .sort(compareUnitsForPicking);
+  const activeUnitsAtHex = activePlayerId
+    ? unitsAtHex.filter((unit) => unit.owner_id === activePlayerId)
+    : [];
+
+  if (activeUnitsAtHex.length > 0) {
+    const selectedIndex = activeUnitsAtHex.findIndex(
+      (unit) => unit.unit_id === selectedUnit?.unit_id,
+    );
+    const nextIndex = selectedIndex < 0
+      ? 0
+      : (selectedIndex + 1) % activeUnitsAtHex.length;
+    const nextUnit = activeUnitsAtHex[nextIndex];
+
+    return {
+      selectedUnitId: nextUnit?.unit_id ?? null,
+      selectedHexId: hexId,
+    };
+  }
+
+  if (selectedUnit?.owner_id === activePlayerId) {
+    return {
+      selectedUnitId: selectedUnit.unit_id,
+      selectedHexId: hexId,
+    };
+  }
+
+  return {
+    selectedUnitId: unitsAtHex[0]?.unit_id ?? null,
+    selectedHexId: hexId,
+  };
 }
 
 export interface PlayGameSetup {
@@ -224,6 +295,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedHexId: selectedUnit?.position ?? store.selectedHexId,
       };
     });
+  },
+
+  pickHex: (hexId: string) => {
+    set((store) => resolveGameHexPick(
+      store.state,
+      {
+        selectedUnitId: store.selectedUnitId,
+        selectedHexId: store.selectedHexId,
+      },
+      hexId,
+    ));
   },
 
   resetGame: (settings) => {

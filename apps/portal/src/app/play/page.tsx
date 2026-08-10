@@ -34,6 +34,7 @@ import {
   type EngineSceneGameState,
 } from "@/lib/engineSceneAdapter";
 import { recordPortalPerfCapture } from "@/lib/engineTelemetry";
+import { routePlayCanvasHexPick } from "@/lib/playCanvasPicking";
 import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
 import {
   parseWorldgenSearch,
@@ -98,7 +99,7 @@ export default function PlayPage() {
   const gameStateActivePlayerIndex = useGameStore((store) => store.state.activePlayerIndex);
   const selectedUnitId = useGameStore((store) => store.selectedUnitId);
   const selectedHexId = useGameStore((store) => store.selectedHexId);
-  const selectHex = useGameStore((store) => store.selectHex);
+  const pickHex = useGameStore((store) => store.pickHex);
   const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
   const perfLogRef = useRef<string | null>(null);
   const perfCaptureRef = useRef<WorldgenPerfCaptureMetadata | null>(null);
@@ -114,6 +115,7 @@ export default function PlayPage() {
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
   const [stageInspectionEnabled, setStageInspectionEnabled] = useState(false);
   const [inspectionStage, setInspectionStage] = useState<WorldgenStageName>("assembly");
+  const [previewSelectedHexId, setPreviewSelectedHexId] = useState<string | null>(null);
   const [locationSearch, setLocationSearch] = useState(
     typeof window === "undefined" ? "" : window.location.search,
   );
@@ -543,7 +545,14 @@ export default function PlayPage() {
   useEffect(() => {
     return onEngineMessage((data) => {
       if (data.type === "HEX_CLICKED") {
-        selectHex(`${data.coord.q},${data.coord.r}`);
+        routePlayCanvasHexPick(
+          stageInspectionEnabled,
+          `${data.coord.q},${data.coord.r}`,
+          {
+            pickGameplayHex: pickHex,
+            inspectPreviewHex: setPreviewSelectedHexId,
+          },
+        );
         return;
       }
 
@@ -558,7 +567,7 @@ export default function PlayPage() {
       if (data.type !== "ENGINE_PERF_METRIC") return;
       console.log("[Perf][play]", JSON.stringify(data));
     });
-  }, [onEngineMessage, selectHex]);
+  }, [onEngineMessage, pickHex, stageInspectionEnabled]);
 
   // Forward arrow key events to the engine
   useEffect(() => {
@@ -613,9 +622,10 @@ export default function PlayPage() {
     return () => window.removeEventListener("popstate", syncDebugState);
   }, []);
 
-  const focusedTile = selectedHexId ? snapshot.map[selectedHexId] ?? null : null;
-  const focusedDebug = selectedHexId ? snapshot.debug[selectedHexId] ?? null : null;
-  const focusedSpawnScore = selectedHexId ? snapshot.spawnScores[selectedHexId] ?? null : null;
+  const focusedHexId = stageInspectionEnabled ? previewSelectedHexId : selectedHexId;
+  const focusedTile = focusedHexId ? snapshot.map[focusedHexId] ?? null : null;
+  const focusedDebug = focusedHexId ? snapshot.debug[focusedHexId] ?? null : null;
+  const focusedSpawnScore = focusedHexId ? snapshot.spawnScores[focusedHexId] ?? null : null;
   const { summary } = snapshot;
   const dockSummaryChips = [
     worldgen.mapType,

@@ -371,3 +371,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Generate the portal world once, bootstrap `GameState` from that exact snapshot, project every live `/play` scene from the current state map via `INIT_MAP`, and reserve `WORLDGEN_PREVIEW` for explicit stage inspection.
 **Reasoning:** ADR-001 requires commands and replay to operate on the same world the player sees; ADR-003 makes the portal-owned state the only gameplay authority across the renderer boundary; ADR-014 requires retained worldgen data to remain inert analysis rather than a second runtime source. Map fingerprinting excludes unit occupancy and visibility because their bounded protocol deltas already own those changes, but forces replacement for renderer-relevant structural mutations.
 **Debt introduced (if any):** None. Incremental tile deltas remain intentionally out of scope until map replacement cost warrants a new protocol lane.
+
+### [2026-08-10] T-P034 — Play Canvas Selection
+**Decision:** Route validated `HEX_CLICKED` coordinates into a pure `useGameStore` resolver that deterministically selects or cycles active-player units, preserves an active unit for target picks, and otherwise selects inspectable units or tiles; stage-preview clicks use a separate local inspector selection.
+**Reasoning:** ADR-003 keeps the renderer display-only, ADR-004 assigns game-facing selection to the logic bridge rather than the camera store, and ADR-010 provides the stable functional layers used to order stacked units. Separating preview inspection prevents tooling interactions from leaking into live gameplay selection.
+**Debt introduced (if any):** None. Right-click command dispatch and path previews remain later Wave 2 interaction work.

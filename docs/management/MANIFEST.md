@@ -23,8 +23,10 @@ dimensions, gameplay entities, selection, and active-player visibility through
 `INIT_MAP`; `WORLDGEN_PREVIEW` is reserved for explicit developer stage
 inspection. Structural map changes invalidate the full scene while unit
 occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
-command picking, production/research decisions, and browser save/restore remain
-the next Wave 2 slices.
+production/research decisions, and browser save/restore remain the next Wave 2
+slices. Canvas hex picks now resolve in the logic bridge with stable layered
+unit selection, friendly-stack cycling, active-unit targeting, enemy
+inspection, and isolated developer-preview inspection.
 
 ---
 
