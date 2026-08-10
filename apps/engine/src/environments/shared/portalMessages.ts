@@ -7,30 +7,15 @@ import type {
   WorldgenScenePayload,
 } from '@civ/protocol';
 import {
-  getIpcMessageDirection,
   getIpcMessageLane,
-  isIpcMessageType,
 } from '@civ/protocol';
+export { isEngineToPortalMessage } from '@civ/protocol';
 import {
   generateMapBuffer,
   resolveTileElevation,
   TILE_VISIBILITY_VISIBLE,
 } from '@civ/math';
 import type { EngineSceneData } from './types';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function isEngineToPortalMessage(
-  value: unknown,
-): value is EngineToPortalMessage {
-  return (
-    isRecord(value)
-    && isIpcMessageType(value.type)
-    && getIpcMessageDirection(value.type) === 'engine-to-portal'
-  );
-}
 
 function sceneDataFromWorldgenScenePayload(message: WorldgenScenePayload): EngineSceneData {
   const mapData = Object.fromEntries(
@@ -313,7 +298,7 @@ export function applyPortalMessageToSceneData(
 export function summarizeEngineMessage(message: EngineToPortalMessage): string {
   switch (message.type) {
     case 'ENGINE_READY':
-      return 'ENGINE_READY';
+      return `ENGINE_READY ${message.context.environment}/${message.context.renderProfile}`;
     case 'HEX_CLICKED':
       return `HEX_CLICKED @ ${message.coord.q},${message.coord.r}`;
     case 'HEX_HOVERED':
@@ -321,7 +306,7 @@ export function summarizeEngineMessage(message: EngineToPortalMessage): string {
     case 'HEX_UNHOVERED':
       return 'HEX_UNHOVERED';
     case 'ENGINE_PERF_METRIC':
-      return `ENGINE_PERF_METRIC ${message.phase} ${message.sceneId}`;
+      return `ENGINE_PERF_METRIC ${message.phase} ${message.sceneId} ${message.context.environment}/${message.context.renderProfile}`;
     case 'ENGINE_RENDER_DEBUG':
       return `ENGINE_RENDER_DEBUG ${message.scope}`;
   }

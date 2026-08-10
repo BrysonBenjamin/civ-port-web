@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildEngineReadyEvent, type EngineRuntimeEnvironment } from "@civ/protocol";
 import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 import { EngineProvider, getEngineOrigin, normalizeEngineUrl } from "./EngineProvider";
 
@@ -23,9 +24,13 @@ function attachEngineWindow(iframe: HTMLIFrameElement, engineWindow: Window) {
 function dispatchEngineReady(
   engineWindow: Window,
   origin = "http://localhost:5173",
+  environment: EngineRuntimeEnvironment = "production",
 ) {
   const readyEvent = new MessageEvent("message", {
-    data: { type: "ENGINE_READY" },
+    data: buildEngineReadyEvent({
+      environment,
+      renderProfile: "lowPolyFacets",
+    }, 1_000),
     origin,
   });
   Object.defineProperty(readyEvent, "source", {
@@ -38,6 +43,8 @@ function dispatchEngineReady(
 afterEach(() => {
   vi.useRealTimers();
   window.history.replaceState({}, "", "/");
+  delete window.__CIV_ENGINE_TELEMETRY;
+  delete window.__CIV_PLAY_PERF;
 });
 
 describe("EngineProvider", () => {
@@ -168,6 +175,10 @@ describe("EngineProvider", () => {
 
     expect(screen.queryByTestId("engine-unavailable-overlay")).not.toBeInTheDocument();
     expect(getEngineIframe()).toHaveClass("opacity-100");
+    expect(window.__CIV_ENGINE_TELEMETRY?.readiness?.context).toEqual({
+      environment: "production",
+      renderProfile: "lowPolyFacets",
+    });
   });
 
   it("stays out of the unreachable state when the engine connects normally", () => {
@@ -234,5 +245,27 @@ describe("EngineProvider", () => {
 
     expect(screen.getByTestId("engine-unavailable-overlay")).toBeInTheDocument();
     expect(getEngineIframe()).toHaveClass("opacity-0");
+  });
+
+  it("does not connect to a trusted iframe that reports non-production telemetry", () => {
+    vi.useFakeTimers();
+
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    const engineWindow = createEngineWindow();
+    attachEngineWindow(getEngineIframe(), engineWindow);
+
+    act(() => {
+      dispatchEngineReady(engineWindow, "http://localhost:5173", "sandbox");
+      vi.advanceTimersByTime(1601);
+    });
+
+    expect(screen.getByTestId("engine-unavailable-overlay")).toBeInTheDocument();
+    expect(getEngineIframe()).toHaveClass("opacity-0");
+    expect(window.__CIV_ENGINE_TELEMETRY).toBeUndefined();
   });
 });

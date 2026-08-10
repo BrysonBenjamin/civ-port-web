@@ -106,17 +106,69 @@ export type HexUnhoveredEvent = {
   type: "HEX_UNHOVERED";
 };
 
+export const ENGINE_TELEMETRY_VERSION = 1 as const;
+
+export type EngineRuntimeEnvironment = "production" | "sandbox" | "studio";
+
+export interface EngineTelemetryContext {
+  readonly environment: EngineRuntimeEnvironment;
+  readonly renderProfile: string;
+  readonly scenarioId?: string;
+}
+
 export type EngineReadyEvent = {
   type: "ENGINE_READY";
+  telemetryVersion: typeof ENGINE_TELEMETRY_VERSION;
+  phase: "runtime";
+  readyAtEpochMs: number;
+  context: EngineTelemetryContext;
+};
+
+export type EnginePerfMetricPhase = "scene" | "first-frame" | "steady";
+
+export interface EngineScenePerfMetrics {
+  readonly portalPrepMs: number;
+  readonly snapshotMs?: number;
+  readonly scenePreviewMs?: number;
+  readonly overlayMs?: number;
+}
+
+export interface EngineFirstFramePerfMetrics {
+  readonly portalPrepMs: number;
+  readonly portalPreparedToFirstFrameMs: number;
+  readonly loadToPlayMs: number;
+}
+
+export interface EngineSteadyPerfMetrics {
+  readonly sampleFrames: number;
+  readonly meanFrameMs: number;
+  readonly p95FrameMs: number;
+  readonly maxFrameMs: number;
+  readonly meanFps: number;
+  readonly longFrameThresholdMs: number;
+  readonly longFramePct: number;
+}
+
+export interface EnginePerfMetricsByPhase {
+  readonly scene: EngineScenePerfMetrics;
+  readonly "first-frame": EngineFirstFramePerfMetrics;
+  readonly steady: EngineSteadyPerfMetrics;
+}
+
+export type EnginePerfMetricEventForPhase<Phase extends EnginePerfMetricPhase> = {
+  type: "ENGINE_PERF_METRIC";
+  telemetryVersion: typeof ENGINE_TELEMETRY_VERSION;
+  phase: Phase;
+  sceneId: string;
+  tileCount: number;
+  capturedAtEpochMs: number;
+  context: EngineTelemetryContext;
+  metrics: EnginePerfMetricsByPhase[Phase];
 };
 
 export type EnginePerfMetricEvent = {
-  type: "ENGINE_PERF_METRIC";
-  phase: "scene" | "first-frame" | "steady";
-  sceneId: string;
-  tileCount: number;
-  metrics: Record<string, number>;
-};
+  [Phase in EnginePerfMetricPhase]: EnginePerfMetricEventForPhase<Phase>;
+}[EnginePerfMetricPhase];
 
 export type EngineRenderDebugScope =
   | "sceneFeatures"
@@ -329,12 +381,8 @@ function hasNumericCoordinates(
 }
 
 export function isHexClickedEvent(value: unknown): value is HexClickedEvent {
-  return (
-    isRecord(value)
-    && value.type === "HEX_CLICKED"
-    && hasNumericCoordinates(value.coord, ["q", "r"])
-    && hasNumericCoordinates(value.intersectPoint, ["x", "y", "z"])
-  );
+  const result = parseEngineToPortalMessage(value);
+  return result.ok && result.message.type === "HEX_CLICKED";
 }
 
 const BASE_TERRAIN_TYPES = {
@@ -983,12 +1031,151 @@ function validatePortalMessagePayload(value: Record<string, unknown>): string | 
   }
 }
 
-export type PortalMessageParseFailureCode =
+const ENGINE_RUNTIME_ENVIRONMENTS = {
+  production: true,
+  sandbox: true,
+  studio: true,
+} as const satisfies Record<EngineRuntimeEnvironment, true>;
+
+const ENGINE_RENDER_DEBUG_SCOPES = {
+  sceneFeatures: true,
+  lowPolySceneProps: true,
+  assetFetch: true,
+} as const satisfies Record<EngineRenderDebugScope, true>;
+
+function validateEngineTelemetryContext(value: unknown, path: string): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  if (
+    typeof value.environment !== "string"
+    || !Object.prototype.hasOwnProperty.call(ENGINE_RUNTIME_ENVIRONMENTS, value.environment)
+  ) {
+    return `${path}.environment must be production, sandbox, or studio.`;
+  }
+  if (!isNonEmptyString(value.renderProfile)) {
+    return `${path}.renderProfile must be a non-empty string.`;
+  }
+  if (value.scenarioId !== undefined && !isNonEmptyString(value.scenarioId)) {
+    return `${path}.scenarioId must be a non-empty string when present.`;
+  }
+  return null;
+}
+
+function validateTelemetryEnvelope(value: Record<string, unknown>, type: string): string | null {
+  if (value.telemetryVersion !== ENGINE_TELEMETRY_VERSION) {
+    return `${type}.telemetryVersion must be ${ENGINE_TELEMETRY_VERSION}.`;
+  }
+  return validateEngineTelemetryContext(value.context, `${type}.context`);
+}
+
+function validatePerfMetrics(
+  value: unknown,
+  phase: EnginePerfMetricPhase,
+): string | null {
+  if (!isPlainRecord(value)) return "ENGINE_PERF_METRIC.metrics must be an object.";
+  if (Object.keys(value).length > 24) {
+    return "ENGINE_PERF_METRIC.metrics exceeds the 24-metric telemetry budget.";
+  }
+  for (const [key, metric] of Object.entries(value)) {
+    if (!isFiniteNumber(metric) || metric < 0) {
+      return `ENGINE_PERF_METRIC.metrics.${key} must be a non-negative finite number.`;
+    }
+  }
+
+  const requiredByPhase: Record<EnginePerfMetricPhase, readonly string[]> = {
+    scene: ["portalPrepMs"],
+    "first-frame": ["portalPrepMs", "portalPreparedToFirstFrameMs", "loadToPlayMs"],
+    steady: [
+      "sampleFrames",
+      "meanFrameMs",
+      "p95FrameMs",
+      "maxFrameMs",
+      "meanFps",
+      "longFrameThresholdMs",
+      "longFramePct",
+    ],
+  };
+  for (const key of requiredByPhase[phase]) {
+    if (!isFiniteNumber(value[key])) {
+      return `ENGINE_PERF_METRIC.metrics.${key} is required and must be finite for ${phase}.`;
+    }
+  }
+  if (
+    phase === "steady"
+    && (
+      !isPositiveInteger(value.sampleFrames)
+      || !isFiniteNumber(value.longFramePct)
+      || value.longFramePct < 0
+      || value.longFramePct > 100
+    )
+  ) {
+    return "ENGINE_PERF_METRIC steady metrics require positive sampleFrames and longFramePct from 0 to 100.";
+  }
+  return null;
+}
+
+function validateEngineMessagePayload(value: Record<string, unknown>): string | null {
+  switch (value.type) {
+    case "HEX_CLICKED": {
+      const coordError = validateCoordinate(value.coord, "HEX_CLICKED.coord");
+      if (coordError) return coordError;
+      if (!hasNumericCoordinates(value.intersectPoint, ["x", "y", "z"])) {
+        return "HEX_CLICKED.intersectPoint must contain finite x, y, and z coordinates.";
+      }
+      return null;
+    }
+    case "HEX_HOVERED":
+      return validateCoordinate(value.coord, "HEX_HOVERED.coord");
+    case "HEX_UNHOVERED":
+      return null;
+    case "ENGINE_READY": {
+      const envelopeError = validateTelemetryEnvelope(value, "ENGINE_READY");
+      if (envelopeError) return envelopeError;
+      if (value.phase !== "runtime") return "ENGINE_READY.phase must be runtime.";
+      if (!isFiniteNumber(value.readyAtEpochMs) || value.readyAtEpochMs < 0) {
+        return "ENGINE_READY.readyAtEpochMs must be a non-negative finite number.";
+      }
+      return null;
+    }
+    case "ENGINE_PERF_METRIC": {
+      const envelopeError = validateTelemetryEnvelope(value, "ENGINE_PERF_METRIC");
+      if (envelopeError) return envelopeError;
+      if (value.phase !== "scene" && value.phase !== "first-frame" && value.phase !== "steady") {
+        return "ENGINE_PERF_METRIC.phase must be scene, first-frame, or steady.";
+      }
+      if (!isNonEmptyString(value.sceneId)) {
+        return "ENGINE_PERF_METRIC.sceneId must be a non-empty string.";
+      }
+      if (!isFiniteInteger(value.tileCount) || value.tileCount < 0) {
+        return "ENGINE_PERF_METRIC.tileCount must be a non-negative finite integer.";
+      }
+      if (!isFiniteNumber(value.capturedAtEpochMs) || value.capturedAtEpochMs < 0) {
+        return "ENGINE_PERF_METRIC.capturedAtEpochMs must be a non-negative finite number.";
+      }
+      return validatePerfMetrics(value.metrics, value.phase);
+    }
+    case "ENGINE_RENDER_DEBUG":
+      if (
+        typeof value.scope !== "string"
+        || !Object.prototype.hasOwnProperty.call(ENGINE_RENDER_DEBUG_SCOPES, value.scope)
+      ) {
+        return "ENGINE_RENDER_DEBUG.scope is not recognized.";
+      }
+      return isPlainRecord(value.payload)
+        ? null
+        : "ENGINE_RENDER_DEBUG.payload must be an object.";
+    default:
+      return "Message type is not valid for the engine-to-portal direction.";
+  }
+}
+
+export type IpcMessageParseFailureCode =
   | "not-an-object"
   | "missing-type"
   | "unknown-type"
   | "wrong-direction"
   | "invalid-payload";
+
+export type PortalMessageParseFailureCode = IpcMessageParseFailureCode;
 
 export type PortalMessageParseResult =
   | {
@@ -1053,6 +1240,65 @@ export function isPortalToEngineMessage(value: unknown): value is PortalToEngine
   return parsePortalToEngineMessage(value).ok;
 }
 
+export type EngineMessageParseResult =
+  | {
+    ok: true;
+    message: EngineToPortalMessage;
+    lane: IpcMessageLane;
+  }
+  | {
+    ok: false;
+    code: IpcMessageParseFailureCode;
+    reason: string;
+    receivedType?: string;
+  };
+
+/** Canonical runtime boundary for all engine-to-portal messages. */
+export function parseEngineToPortalMessage(value: unknown): EngineMessageParseResult {
+  if (!isPlainRecord(value)) {
+    return { ok: false, code: "not-an-object", reason: "IPC payload must be an object." };
+  }
+  if (typeof value.type !== "string") {
+    return { ok: false, code: "missing-type", reason: "IPC payload must include a string type." };
+  }
+  if (!isIpcMessageType(value.type)) {
+    return {
+      ok: false,
+      code: "unknown-type",
+      reason: `Unknown IPC message type ${JSON.stringify(value.type)}.`,
+      receivedType: value.type,
+    };
+  }
+  if (getIpcMessageDirection(value.type) !== "engine-to-portal") {
+    return {
+      ok: false,
+      code: "wrong-direction",
+      reason: `${value.type} is not an engine-to-portal message.`,
+      receivedType: value.type,
+    };
+  }
+
+  const payloadError = validateEngineMessagePayload(value);
+  if (payloadError) {
+    return {
+      ok: false,
+      code: "invalid-payload",
+      reason: payloadError,
+      receivedType: value.type,
+    };
+  }
+
+  return {
+    ok: true,
+    message: value as EngineToPortalMessage,
+    lane: getIpcMessageLane(value.type),
+  };
+}
+
+export function isEngineToPortalMessage(value: unknown): value is EngineToPortalMessage {
+  return parseEngineToPortalMessage(value).ok;
+}
+
 export function buildInitMapEvent(sceneData: WorldgenScenePayload): InitMapEvent {
   return {
     type: "INIT_MAP",
@@ -1115,4 +1361,30 @@ export function buildUpdateVisibilityEvent(
     type: "UPDATE_VISIBILITY",
     updates,
   };
+}
+
+export function buildEngineReadyEvent(
+  context: EngineTelemetryContext,
+  readyAtEpochMs: number,
+): EngineReadyEvent {
+  return {
+    type: "ENGINE_READY",
+    telemetryVersion: ENGINE_TELEMETRY_VERSION,
+    phase: "runtime",
+    readyAtEpochMs,
+    context,
+  };
+}
+
+export function buildEnginePerfMetricEvent<Phase extends EnginePerfMetricPhase>(
+  event: Omit<
+    EnginePerfMetricEventForPhase<Phase>,
+    "type" | "telemetryVersion"
+  >,
+): EnginePerfMetricEvent {
+  return {
+    type: "ENGINE_PERF_METRIC",
+    telemetryVersion: ENGINE_TELEMETRY_VERSION,
+    ...event,
+  } as EnginePerfMetricEvent;
 }

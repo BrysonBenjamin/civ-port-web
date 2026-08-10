@@ -1,11 +1,15 @@
 import type {
+  EngineToPortalMessage,
   InitMapEvent,
   PortalToEngineMessage,
 } from '@civ/protocol';
 import {
+  buildEnginePerfMetricEvent,
+  buildEngineReadyEvent,
   MAX_ENGINE_SCENE_TILES,
   MAX_ENGINE_UNIT_DELTA_UNITS,
   MAX_ENGINE_VISIBILITY_DELTA_TILES,
+  parseEngineToPortalMessage,
   parsePortalToEngineMessage,
 } from '@civ/protocol';
 import { DEFAULT_WORLDGEN_SETTINGS } from '@civ/logic';
@@ -283,6 +287,126 @@ describe('portal-to-engine protocol parsing', () => {
       ok: true,
       lane: 'bootstrap',
     });
+  });
+});
+
+describe('engine-to-portal protocol parsing', () => {
+  const context = {
+    environment: 'production',
+    renderProfile: 'lowPolyFacets',
+  } as const;
+
+  const validMessages: EngineToPortalMessage[] = [
+    {
+      type: 'HEX_CLICKED',
+      coord: { q: 1, r: -1 },
+      intersectPoint: { x: 1, y: 0, z: 2 },
+    },
+    { type: 'HEX_HOVERED', coord: { q: 1, r: -1 } },
+    { type: 'HEX_UNHOVERED' },
+    buildEngineReadyEvent(context, 1_000),
+    buildEnginePerfMetricEvent({
+      phase: 'scene',
+      sceneId: 'seed:42',
+      tileCount: 2,
+      capturedAtEpochMs: 1_100,
+      context,
+      metrics: { portalPrepMs: 12, snapshotMs: 8 },
+    }),
+    buildEnginePerfMetricEvent({
+      phase: 'first-frame',
+      sceneId: 'seed:42',
+      tileCount: 2,
+      capturedAtEpochMs: 1_200,
+      context,
+      metrics: {
+        portalPrepMs: 12,
+        portalPreparedToFirstFrameMs: 20,
+        loadToPlayMs: 32,
+      },
+    }),
+    buildEnginePerfMetricEvent({
+      phase: 'steady',
+      sceneId: 'seed:42',
+      tileCount: 2,
+      capturedAtEpochMs: 1_300,
+      context,
+      metrics: {
+        sampleFrames: 120,
+        meanFrameMs: 16,
+        p95FrameMs: 20,
+        maxFrameMs: 30,
+        meanFps: 60,
+        longFrameThresholdMs: 20,
+        longFramePct: 5,
+      },
+    }),
+    { type: 'ENGINE_RENDER_DEBUG', scope: 'assetFetch', payload: { misses: 0 } },
+  ];
+
+  it.each(validMessages)('accepts a valid $type message', (message) => {
+    expect(parseEngineToPortalMessage(message)).toMatchObject({
+      ok: true,
+      lane: expect.any(String),
+    });
+  });
+
+  it.each([
+    [{ type: 'INIT_MAP' }, 'wrong-direction'],
+    [{ type: 'ENGINE_READY' }, 'invalid-payload'],
+    [{ ...buildEngineReadyEvent(context, 1_000), telemetryVersion: 2 }, 'invalid-payload'],
+    [{ ...buildEngineReadyEvent(context, 1_000), context: { ...context, renderProfile: '' } }, 'invalid-payload'],
+    [{
+      ...buildEnginePerfMetricEvent({
+        phase: 'scene',
+        sceneId: 'seed:42',
+        tileCount: 2,
+        capturedAtEpochMs: 1_100,
+        context,
+        metrics: { portalPrepMs: 12 },
+      }),
+      metrics: {},
+    }, 'invalid-payload'],
+    [{
+      ...buildEnginePerfMetricEvent({
+        phase: 'scene',
+        sceneId: 'seed:42',
+        tileCount: 2,
+        capturedAtEpochMs: 1_100,
+        context,
+        metrics: { portalPrepMs: 12 },
+      }),
+      metrics: { portalPrepMs: -1 },
+    }, 'invalid-payload'],
+    [{
+      ...buildEnginePerfMetricEvent({
+        phase: 'steady',
+        sceneId: 'seed:42',
+        tileCount: 2,
+        capturedAtEpochMs: 1_300,
+        context,
+        metrics: {
+          sampleFrames: 120,
+          meanFrameMs: 16,
+          p95FrameMs: 20,
+          maxFrameMs: 30,
+          meanFps: 60,
+          longFrameThresholdMs: 20,
+          longFramePct: 5,
+        },
+      }),
+      metrics: {
+        sampleFrames: 120,
+        meanFrameMs: 16,
+        p95FrameMs: 20,
+        maxFrameMs: 30,
+        meanFps: 60,
+        longFrameThresholdMs: 20,
+        longFramePct: 101,
+      },
+    }, 'invalid-payload'],
+  ])('rejects invalid engine envelopes and telemetry', (message, code) => {
+    expect(parseEngineToPortalMessage(message)).toMatchObject({ ok: false, code });
   });
 });
 

@@ -222,8 +222,15 @@ Engine to portal:
 
 - `ENGINE_READY`
 - `ENGINE_PERF_METRIC`
+- `ENGINE_RENDER_DEBUG`
 
 These should be treated as first-class operational messages, not debug hacks.
+The active contract now versions readiness and performance telemetry, attaches a
+shared environment/render-profile/scenario context, requires named metrics per
+phase, and parses engine output through `packages/protocol`. The sandbox event
+log and production `/play` probe therefore consume the same events; the portal
+also preserves the historical `window.__CIV_PLAY_PERF` surface for current QA
+harnesses.
 
 ### Required layering work
 
@@ -389,7 +396,8 @@ Use overlapping waves, not hard handoffs.
 - Formalize scene adapters
 - Expand lightweight delta messages
 - Tighten validation on both ends
-- Add perf and readiness lifecycle handling
+- Keep perf and readiness lifecycle handling on the shared versioned telemetry
+  contract
 
 ### Wave C: Logic stabilization
 

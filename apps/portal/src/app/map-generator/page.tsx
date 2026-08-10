@@ -9,7 +9,6 @@ import {
 import {
   buildUpdateOverlayEvent,
   buildWorldgenPreviewEvent,
-  isHexClickedEvent,
   type InputKeyEvent,
 } from "@civ/protocol";
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
@@ -239,7 +238,7 @@ export default function MapGeneratorPage() {
 
   useEffect(() => {
     return onEngineMessage((data) => {
-      if (isHexClickedEvent(data)) {
+      if (data.type === "HEX_CLICKED") {
         setSelectedHexId(`${data.coord.q},${data.coord.r}`);
       }
     });

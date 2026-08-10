@@ -41,7 +41,7 @@ without constant integration churn.
   visibility updates (`wave-3`, stabilization)
 - [x] `T-X023` — harden engine-side message validation and fallback behavior
   (`wave-3`, stabilization)
-- [ ] `T-X024` — normalize readiness and perf telemetry across sandbox and `/play`
+- [x] `T-X024` — normalize readiness and perf telemetry across sandbox and `/play`
   (`wave-3`, stabilization)
 
 ## Acceptance Criteria

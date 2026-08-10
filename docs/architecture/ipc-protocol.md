@@ -18,7 +18,7 @@ Every active message belongs to exactly one stable transport lane:
 | `bootstrap` | Install or replace a complete renderable scene. | Authoritative for scene replacement. A valid bootstrap must precede scene-dependent deltas. |
 | `visual-delta` | Apply a bounded presentation change without replacing the full scene. | May be ignored until a bootstrap exists. Full bootstrap remains the fallback. Coalescing is message-specific; focus requests are imperative and must not be merged as state snapshots. |
 | `input-relay` | Carry pointer, keyboard, or wheel intent across the iframe boundary and report resolved picking back. | Does not mutate authoritative game state inside the engine. |
-| `telemetry` | Report readiness, performance, or opt-in renderer diagnostics. | Operational only; never changes gameplay state. |
+| `telemetry` | Report versioned readiness, performance, or opt-in renderer diagnostics. | Operational only; never changes gameplay state. Readiness starts a new runtime epoch and clears prior performance phases. |
 
 The source enforces classification at compile time:
 
@@ -61,8 +61,8 @@ map instead of maintaining another message-name list.
 | Engine → Portal | `HEX_CLICKED` | `input-relay` | Report the resolved clicked hex and world-space intersection. |
 | Engine → Portal | `HEX_HOVERED` | `input-relay` | Report the currently hovered hex. |
 | Engine → Portal | `HEX_UNHOVERED` | `input-relay` | Clear portal hover state. |
-| Engine → Portal | `ENGINE_READY` | `telemetry` | Complete the connection handshake. |
-| Engine → Portal | `ENGINE_PERF_METRIC` | `telemetry` | Report scene, first-frame, or steady-state performance metrics. |
+| Engine → Portal | `ENGINE_READY` | `telemetry` | Complete the connection handshake with an explicit runtime context. |
+| Engine → Portal | `ENGINE_PERF_METRIC` | `telemetry` | Report a versioned scene, first-frame, or steady-state metric schema. |
 | Engine → Portal | `ENGINE_RENDER_DEBUG` | `telemetry` | Report opt-in renderer diagnostic snapshots. |
 
 ## Canonical unions
@@ -286,28 +286,63 @@ engine itself never makes that decision.
 
 ### `ENGINE_READY`
 
-Signals that the production engine is listening and the portal may flush queued
-messages.
+Signals that an engine runtime is listening. Production uses it to complete the
+iframe handshake and flush the reconstructive bootstrap; sandbox emits the same
+shape into its review log. The environment and render-profile context prevents
+QA from mixing samples from different runtime surfaces.
 
 ```typescript
 type EngineReadyEvent = {
   type: "ENGINE_READY";
+  telemetryVersion: 1;
+  phase: "runtime";
+  readyAtEpochMs: number;
+  context: {
+    environment: "production" | "sandbox" | "studio";
+    renderProfile: string;
+    scenarioId?: string;
+  };
 };
 ```
 
+The production portal accepts operational telemetry only from a trusted iframe
+that reports the `production` environment. A new accepted readiness event starts
+a new telemetry epoch, so performance phases from a prior iframe attempt are
+not silently reused.
+
 ### `ENGINE_PERF_METRIC`
 
-Reports bounded numeric measurements for a named scene.
+Reports bounded numeric measurements for a named scene. Every phase shares the
+same version, timestamp, tile count, and runtime context. Phase metrics are not
+an app-defined bag: each phase has required canonical fields.
 
 ```typescript
 type EnginePerfMetricEvent = {
   type: "ENGINE_PERF_METRIC";
+  telemetryVersion: 1;
   phase: "scene" | "first-frame" | "steady";
   sceneId: string;
   tileCount: number;
-  metrics: Record<string, number>;
+  capturedAtEpochMs: number;
+  context: EngineTelemetryContext;
+  metrics:
+    | EngineScenePerfMetrics
+    | EngineFirstFramePerfMetrics
+    | EngineSteadyPerfMetrics;
 };
 ```
+
+| Phase | Required metrics | Meaning |
+| :--- | :--- | :--- |
+| `scene` | `portalPrepMs` | Portal preparation cost. Optional `snapshotMs`, `scenePreviewMs`, and `overlayMs` preserve the existing breakdown. |
+| `first-frame` | `portalPrepMs`, `portalPreparedToFirstFrameMs`, `loadToPlayMs` | Separates portal work from elapsed time after preparation while retaining the established startup KPI. |
+| `steady` | `sampleFrames`, `meanFrameMs`, `p95FrameMs`, `maxFrameMs`, `meanFps`, `longFrameThresholdMs`, `longFramePct` | Makes the sample size and long-frame threshold explicit so sandbox and `/play` results are comparable. |
+
+The engine probe emits this contract from the shared viewport in both production
+and sandbox. Sandbox adds `scenarioId`; production carries the active render
+profile. The portal records accepted events in
+`window.__CIV_ENGINE_TELEMETRY` and mirrors them into the existing
+`window.__CIV_PLAY_PERF` probe so current QA scripts remain compatible.
 
 ### `ENGINE_RENDER_DEBUG`
 
@@ -349,9 +384,10 @@ Portal                                           Engine
 - While the renderer is disconnected, the portal retains only the latest
   bootstrap. It drops input and visual deltas so stale key, wheel, focus, or
   animation messages cannot replay after the readiness handshake.
-- Runtime data begins as `unknown` at the `postMessage` boundary. The canonical
-  `parsePortalToEngineMessage()` parser validates the direction, lane, and full
-  nested payload before any engine consumer can observe it.
+- Runtime data begins as `unknown` at both `postMessage` boundaries. The
+  canonical `parsePortalToEngineMessage()` and
+  `parseEngineToPortalMessage()` parsers validate direction, lane, and full
+  nested payloads before consumers can observe them.
 - The engine installs one shared portal listener. Scene ingestion, click relay,
   and camera input subscribe to that parsed stream instead of maintaining
   separate raw `message` listeners or local payload guards.
@@ -361,7 +397,9 @@ Portal                                           Engine
   trustworthy origin remains unready. Engine output uses that same exact target
   origin rather than `*`.
 - The portal likewise requires both the configured engine origin and the current
-  iframe `WindowProxy` before accepting readiness or engine events.
+  iframe `WindowProxy` before accepting readiness or engine events, then applies
+  the protocol-owned engine parser before updating connection or telemetry
+  state.
 - `packages/protocol/src/index.ts` is imported directly by portal and engine;
   local copies of active message shapes are contract drift.
 

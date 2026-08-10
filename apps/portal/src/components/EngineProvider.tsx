@@ -1,9 +1,17 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { PortalToEngineMessage } from "@civ/protocol";
+import {
+  parseEngineToPortalMessage,
+  type EngineToPortalMessage,
+  type PortalToEngineMessage,
+} from "@civ/protocol";
 import { resolvePlayRenderProfile } from "@/lib/playRenderProfiles";
 import { enqueuePendingEngineMessage } from "@/lib/engineMessageQueue";
+import {
+  isEngineOperationalTelemetryEvent,
+  recordEngineTelemetry,
+} from "@/lib/engineTelemetry";
 import { useIsClient } from "@/lib/useIsClient";
 import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
 
@@ -77,7 +85,7 @@ interface EngineContextValue {
   connected: boolean;
   lastSentSeed: number | null;
   sendToEngine: (msg: PortalToEngineMessage) => void;
-  onEngineMessage: (handler: (data: unknown) => void) => () => void;
+  onEngineMessage: (handler: (data: EngineToPortalMessage) => void) => () => void;
   setIframeClass: (className: string) => void;
 }
 
@@ -108,7 +116,8 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     typeof window === "undefined" ? "" : window.location.search,
   );
   const pendingRef = useRef<PortalToEngineMessage[]>([]);
-  const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
+  const handlersRef = useRef<Set<(data: EngineToPortalMessage) => void>>(new Set());
+  const rejectedEngineMessagesRef = useRef(new Set<string>());
   const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
   const portalOrigin = typeof window === "undefined" ? undefined : window.location.origin;
   const renderProfile = resolvePlayRenderProfile(new URLSearchParams(locationSearch).get("renderProfile"));
@@ -178,7 +187,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     pendingRef.current = [];
   }, [connected]);
 
-  const onEngineMessage = useCallback((handler: (data: unknown) => void) => {
+  const onEngineMessage = useCallback((handler: (data: EngineToPortalMessage) => void) => {
     handlersRef.current.add(handler);
     return () => { handlersRef.current.delete(handler); };
   }, []);
@@ -201,15 +210,36 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     function handleMessage(event: MessageEvent) {
       if (event.source !== iframeRef.current?.contentWindow) return;
       if (!engineEndpoint.origin || event.origin !== engineEndpoint.origin) return;
-      if (event.data && typeof event.data === "object" && (event.data as { type?: unknown }).type === "ENGINE_READY") {
+      const result = parseEngineToPortalMessage(event.data);
+      if (!result.ok) {
+        const key = `${result.code}:${result.receivedType ?? "unknown"}:${result.reason}`;
+        if (
+          rejectedEngineMessagesRef.current.size < 64
+          && !rejectedEngineMessagesRef.current.has(key)
+        ) {
+          rejectedEngineMessagesRef.current.add(key);
+          console.warn(`[EngineProvider] Rejected engine message: ${result.reason}`);
+        }
+        return;
+      }
+
+      const message = result.message;
+      if (isEngineOperationalTelemetryEvent(message)) {
+        if (message.context.environment !== "production") {
+          console.warn(`[EngineProvider] Ignored telemetry from ${message.context.environment} runtime.`);
+          return;
+        }
+        recordEngineTelemetry(window, message);
+      }
+
+      if (message.type === "ENGINE_READY") {
         if (process.env.NODE_ENV !== "production") {
-          console.log("[EngineProvider] ENGINE_READY");
+          console.log("[EngineProvider] ENGINE_READY", message.context);
         }
         setConnectionState("connected");
         setLastSentSeed(null);
-        return;
       }
-      for (const handler of handlersRef.current) handler(event.data);
+      for (const handler of handlersRef.current) handler(message);
     }
     window.addEventListener("message", handleMessage);
     return () => {

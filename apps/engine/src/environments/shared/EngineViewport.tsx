@@ -5,10 +5,13 @@ import { OrbitControls } from '@react-three/drei';
 import { WebGPURenderer } from 'three/webgpu';
 import * as THREE from 'three';
 import { axialToWorld, generateMapBuffer, parseHexKey } from '@civ/math';
-import type {
-  EnginePerfMetricEvent,
-  EngineRenderDebugEvent,
-  EngineRenderDebugScope,
+import {
+  buildEnginePerfMetricEvent,
+  type EnginePerfMetricPhase,
+  type EnginePerfMetricsByPhase,
+  type EngineRenderDebugEvent,
+  type EngineRenderDebugScope,
+  type EngineTelemetryContext,
 } from '@civ/protocol';
 import {
   postMessageToPortal,
@@ -221,19 +224,21 @@ function summarizeFrameSamples(samples: readonly number[]) {
   };
 }
 
-function postEnginePerfMetric(
-  phase: 'scene' | 'first-frame' | 'steady',
+function postEnginePerfMetric<Phase extends EnginePerfMetricPhase>(
+  phase: Phase,
   sceneId: string,
   tileCount: number,
-  metrics: Record<string, number>,
+  context: EngineTelemetryContext,
+  metrics: EnginePerfMetricsByPhase[Phase],
 ) {
-  const message: EnginePerfMetricEvent = {
-    type: 'ENGINE_PERF_METRIC',
+  const message = buildEnginePerfMetricEvent({
     phase,
     sceneId,
     tileCount,
+    capturedAtEpochMs: Date.now(),
+    context,
     metrics,
-  };
+  });
   postMessageToPortal(message);
 }
 
@@ -926,11 +931,11 @@ function StandardizedCameraController({
 function EnginePerformanceProbe({
   perfCapture,
   tileCount,
-  renderProfile,
+  telemetryContext,
 }: {
   perfCapture?: EngineSceneData['perfCapture'];
   tileCount: number;
-  renderProfile: EngineRenderProfile;
+  telemetryContext: EngineTelemetryContext;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const sampleFrameTarget = useMemo(
@@ -948,7 +953,6 @@ function EnginePerformanceProbe({
     portalPrepMs: number;
     portalPreparedAtEpochMs: number;
     tileCount: number;
-    renderProfile: EngineRenderProfile;
     firstFrameLogged: boolean;
     frameSamples: number[];
     completed: boolean;
@@ -958,7 +962,6 @@ function EnginePerformanceProbe({
     portalPrepMs: 0,
     portalPreparedAtEpochMs: 0,
     tileCount: 0,
-    renderProfile: 'default',
     firstFrameLogged: false,
     frameSamples: [],
     completed: true,
@@ -970,7 +973,7 @@ function EnginePerformanceProbe({
       return;
     }
 
-    const runKey = `${perfCapture.sceneId}:${renderProfile}:${perfCapture.portalPreparedAtEpochMs}`;
+    const runKey = `${perfCapture.sceneId}:${telemetryContext.renderProfile}:${telemetryContext.environment}:${telemetryContext.scenarioId ?? ''}:${perfCapture.portalPreparedAtEpochMs}`;
     if (runRef.current.key === runKey) {
       return;
     }
@@ -981,7 +984,6 @@ function EnginePerformanceProbe({
       portalPrepMs: perfCapture.portalPrepMs,
       portalPreparedAtEpochMs: perfCapture.portalPreparedAtEpochMs,
       tileCount,
-      renderProfile,
       firstFrameLogged: false,
       frameSamples: [],
       completed: false,
@@ -989,17 +991,26 @@ function EnginePerformanceProbe({
 
     const sceneMetrics = {
       portalPrepMs: roundPerformanceMetric(perfCapture.portalPrepMs),
+      ...(perfCapture.snapshotMs === undefined
+        ? {}
+        : { snapshotMs: roundPerformanceMetric(perfCapture.snapshotMs) }),
+      ...(perfCapture.scenePreviewMs === undefined
+        ? {}
+        : { scenePreviewMs: roundPerformanceMetric(perfCapture.scenePreviewMs) }),
+      ...(perfCapture.overlayMs === undefined
+        ? {}
+        : { overlayMs: roundPerformanceMetric(perfCapture.overlayMs) }),
     };
-    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, sceneMetrics);
+    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, telemetryContext, sceneMetrics);
     console.log('[Perf][engine][scene]', JSON.stringify({
       sceneId: perfCapture.sceneId,
-      renderProfile,
+      context: telemetryContext,
       tiles: tileCount,
       ...sceneMetrics,
     }));
   }, [
     perfCapture,
-    renderProfile,
+    telemetryContext,
     tileCount,
   ]);
 
@@ -1030,16 +1041,16 @@ function EnginePerformanceProbe({
 
     if (!currentRun.firstFrameLogged) {
       currentRun.firstFrameLogged = true;
-      const engineReadyMs = Date.now() - currentRun.portalPreparedAtEpochMs;
+      const portalPreparedToFirstFrameMs = Date.now() - currentRun.portalPreparedAtEpochMs;
       const firstFrameMetrics = {
         portalPrepMs: roundPerformanceMetric(currentRun.portalPrepMs),
-        engineReadyMs: roundPerformanceMetric(engineReadyMs),
-        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + engineReadyMs),
+        portalPreparedToFirstFrameMs: roundPerformanceMetric(portalPreparedToFirstFrameMs),
+        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + portalPreparedToFirstFrameMs),
       };
-      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, firstFrameMetrics);
+      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, telemetryContext, firstFrameMetrics);
       console.log('[Perf][engine][first-frame]', JSON.stringify({
         sceneId: currentRun.sceneId,
-        renderProfile: currentRun.renderProfile,
+        context: telemetryContext,
         tiles: currentRun.tileCount,
         ...firstFrameMetrics,
       }));
@@ -1059,12 +1070,13 @@ function EnginePerformanceProbe({
       p95FrameMs: roundPerformanceMetric(summary.p95Ms),
       maxFrameMs: roundPerformanceMetric(summary.maxMs),
       meanFps: roundPerformanceMetric(1000 / summary.meanMs),
+      longFrameThresholdMs: PERF_LONG_FRAME_MS,
       longFramePct: roundPerformanceMetric((longFrames / currentRun.frameSamples.length) * 100),
     };
-    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, steadyMetrics);
+    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, telemetryContext, steadyMetrics);
     console.log('[Perf][engine][steady]', JSON.stringify({
       sceneId: currentRun.sceneId,
-      renderProfile: currentRun.renderProfile,
+      context: telemetryContext,
       tiles: currentRun.tileCount,
       ...steadyMetrics,
     }));
@@ -1117,6 +1129,7 @@ function OrbitCameraResetController({
 
 interface EngineViewportProps {
   sceneData: EngineSceneData | null;
+  telemetryContext: EngineTelemetryContext;
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
   cameraPolicy?: EngineCameraPolicy;
@@ -1139,6 +1152,7 @@ interface EngineViewportProps {
 
 export default function EngineViewport({
   sceneData,
+  telemetryContext,
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
   cameraPolicy,
@@ -1496,7 +1510,7 @@ export default function EngineViewport({
           <EnginePerformanceProbe
             perfCapture={sceneData.perfCapture}
             tileCount={sceneData.width * sceneData.height}
-            renderProfile={renderProfile}
+            telemetryContext={telemetryContext}
           />
         )}
 

@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildEngineReadyEvent,
+  type EngineTelemetryContext,
+} from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import type { ParchmentVariant } from '../ParchmentBackground';
 import type {
@@ -106,9 +110,14 @@ export function ProductionRoot() {
   const focusRequestIdRef = useRef(0);
   const renderProfile = useMemo(() => resolveProductionRenderProfile(), []);
   const parchmentVariant = useMemo(() => resolveProductionParchmentVariant(), []);
+  const telemetryContext = useMemo<EngineTelemetryContext>(() => ({
+    environment: 'production',
+    renderProfile,
+  }), [renderProfile]);
 
   useEffect(() => {
     let readyPing: number | null = null;
+    const readyEvent = buildEngineReadyEvent(telemetryContext, Date.now());
 
     const unsubscribe = subscribeToPortalMessages((message) => {
       const application = applyPortalMessageToSceneData(sceneDataRef.current, message);
@@ -166,10 +175,10 @@ export function ProductionRoot() {
       }
     });
 
-    const readySent = postMessageToPortal({ type: 'ENGINE_READY' });
+    const readySent = postMessageToPortal(readyEvent);
     if (readySent && !sceneDataRef.current) {
       readyPing = window.setInterval(() => {
-        postMessageToPortal({ type: 'ENGINE_READY' });
+        postMessageToPortal(readyEvent);
       }, 100);
     }
     return () => {
@@ -178,7 +187,7 @@ export function ProductionRoot() {
         window.clearInterval(readyPing);
       }
     };
-  }, []);
+  }, [telemetryContext]);
 
   if (!sceneData) {
     return <ProductionLoadingState />;
@@ -187,6 +196,7 @@ export function ProductionRoot() {
   return (
     <EngineViewport
       sceneData={sceneData}
+      telemetryContext={telemetryContext}
       renderProfile={renderProfile}
       parchmentVariant={parchmentVariant}
       selectedUnitId={selectedUnitId}

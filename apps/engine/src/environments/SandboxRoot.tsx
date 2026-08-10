@@ -5,7 +5,11 @@ import type {
   EngineToPortalMessage,
   PortalToEngineMessage,
 } from '@civ/protocol';
-import { buildInitMapEvent } from '@civ/protocol';
+import {
+  buildEngineReadyEvent,
+  buildInitMapEvent,
+  type EngineTelemetryContext,
+} from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import {
   DEFAULT_SANDBOX_SCENARIO_ID,
@@ -33,7 +37,10 @@ import {
   PRIMARY_ENGINE_RENDER_PROFILE_ORDER,
   isEngineRenderProfile,
 } from './shared/renderProfiles';
-import { isTrustedSelfMessageEvent } from './shared/portalTransport';
+import {
+  isTrustedSelfMessageEvent,
+  postMessageToPortal,
+} from './shared/portalTransport';
 
 function isSandboxScenarioId(value: string | null): value is SandboxScenarioDefinition['id'] {
   return SANDBOX_SCENARIOS.some((scenario) => scenario.id === value);
@@ -278,8 +285,17 @@ export function SandboxRoot() {
 
   const activeScenario = controls.activeScenario as ScenarioKey;
   const renderProfile = controls.renderProfile as EngineRenderProfile;
+  const telemetryContext = useMemo<EngineTelemetryContext>(() => ({
+    environment: 'sandbox',
+    renderProfile,
+    scenarioId: activeScenario,
+  }), [activeScenario, renderProfile]);
   const activeScenarioDefinition = getSandboxScenario(activeScenario);
   const ActiveScenarioComponent = activeScenarioDefinition.component;
+
+  useEffect(() => {
+    postMessageToPortal(buildEngineReadyEvent(telemetryContext, Date.now()));
+  }, [telemetryContext]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -339,6 +355,7 @@ export function SandboxRoot() {
       <Leva collapsed={false} oneLineLabels />
       <EngineViewport
         sceneData={sceneData}
+        telemetryContext={telemetryContext}
         cameraPosition={viewportPreset?.cameraPosition}
         fallbackCameraTarget={viewportPreset?.cameraTarget}
         cameraPolicy={viewportPreset?.cameraPolicy}
