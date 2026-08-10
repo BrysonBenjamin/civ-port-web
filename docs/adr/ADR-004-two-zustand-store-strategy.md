@@ -44,6 +44,10 @@ interface GameStore {
   selection only. It resolves friendly stacks, targets, and inspectable units
   deterministically but never mutates `GameState` or dispatches a command by
   itself.
+- Production `/play` HUD components subscribe directly to narrow
+  `useGameStore` selectors for turn, player, yields, map, selection, cities,
+  and units. Buttons dispatch typed commands through the store; decorative
+  placeholder state must not be maintained beside the logic bridge.
 
 ### `gameStore.ts` — The Camera/Entity Store (rendering only)
 

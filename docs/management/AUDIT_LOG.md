@@ -376,3 +376,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Route validated `HEX_CLICKED` coordinates into a pure `useGameStore` resolver that deterministically selects or cycles active-player units, preserves an active unit for target picks, and otherwise selects inspectable units or tiles; stage-preview clicks use a separate local inspector selection.
 **Reasoning:** ADR-003 keeps the renderer display-only, ADR-004 assigns game-facing selection to the logic bridge rather than the camera store, and ADR-010 provides the stable functional layers used to order stacked units. Separating preview inspection prevents tooling interactions from leaking into live gameplay selection.
 **Debt introduced (if any):** None. Right-click command dispatch and path previews remain later Wave 2 interaction work.
+
+### [2026-08-10] T-P035 — Live Play HUD
+**Decision:** Removed the placeholder `CivHUD` from production `/play` and mounted one compact `useGameStore`-backed command layer together with the existing functional unit toolbar, city detail panel, and authoritative minimap.
+**Reasoning:** ADR-003 requires visible renderer state and portal controls to describe the same authoritative game, while ADR-004 requires UI state to subscribe to the logic bridge rather than a parallel decorative model. Keeping the header compact preserves the map-first shell while exposing live turn, player, economy, selection, navigation, and typed End Turn dispatch.
+**Debt introduced (if any):** None. Technology/civic selection and production-choice binding remain explicitly assigned to the next Wave 2 decision-surface slice.

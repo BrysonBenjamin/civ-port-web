@@ -26,7 +26,10 @@ occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
 production/research decisions, and browser save/restore remain the next Wave 2
 slices. Canvas hex picks now resolve in the logic bridge with stable layered
 unit selection, friendly-stack cycling, active-unit targeting, enemy
-inspection, and isolated developer-preview inspection.
+inspection, and isolated developer-preview inspection. The production route
+now mounts a compact live command HUD, selected-unit action toolbar, live city
+details, and a `GameState.map` minimap; the former decorative HUD is no longer
+part of `/play`.
 
 ---
 
