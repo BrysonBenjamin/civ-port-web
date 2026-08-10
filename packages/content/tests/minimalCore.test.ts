@@ -22,7 +22,7 @@ describe("official minimal core content", () => {
       const compiled = compileOfficialMinimalRuleset(ruleset);
       expect(compiled.ruleset).toBe(ruleset);
       expect(compiled.packOrder).toEqual(["official.civ6.minimal-core"]);
-      expect(compiled.definitions).toHaveLength(15);
+      expect(compiled.definitions).toHaveLength(16);
       expect(compiled.definitionIdsByKind.YIELD).toEqual(CANONICAL_YIELDS);
       expect(compiled.packHash).toMatch(/^fnv1a64-utf16:[0-9a-f]{16}$/);
     }
@@ -44,5 +44,6 @@ describe("official minimal core content", () => {
     expect(first.definitionsById.MECHANIC_CITY_GROWTH.formulas?.[0].id).toBe(
       "FOOD_TO_GROW",
     );
+    expect(first.definitionsById.SCENARIO_STANDARD_START.references).toHaveLength(2);
   });
 });

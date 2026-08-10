@@ -27,9 +27,9 @@ import {
 } from "./validation";
 
 const MAX_PACKS_PER_COMPILATION = 512;
-const HASH_MASK_64 = 0xffff_ffff_ffff_ffffn;
-const FNV1A_OFFSET_64 = 0xcbf_29ce_4842_2325n;
-const FNV1A_PRIME_64 = 0x0000_0100_0000_01b3n;
+const HASH_MASK_64 = BigInt("0xffffffffffffffff");
+const FNV1A_OFFSET_64 = BigInt("0xcbf29ce484222325");
+const FNV1A_PRIME_64 = BigInt("0x100000001b3");
 
 type Path = readonly (string | number)[];
 

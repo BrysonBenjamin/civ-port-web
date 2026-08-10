@@ -88,6 +88,7 @@ import type {
 import type { ActiveModifier } from "./modifiers/types";
 import type { ActiveGovernment, SlottedCard } from "./types/government";
 import type { ResearchProgress } from "./systems/progression/progressionTypes";
+import type { RulesetId } from "@civ/rules/types";
 
 // ─── Re-exports: Modifier Engine (ADR-011) ────────────────────────────────────
 export type {
@@ -173,7 +174,7 @@ export interface UnitTemplate {
   readonly max_health: number;
   readonly base_strength: number;
   readonly max_movement: number;
-  readonly tags: string[];
+  readonly tags: readonly string[];
   /** Initial charge count for builder-type units. Absent = not a builder. */
   readonly max_charges?: number;
 }
@@ -320,6 +321,18 @@ export interface ActionRecord {
 
 export type GamePhase = "playing" | "victory" | "defeat";
 
+export const GAME_RULES_BINDING_FORMAT = "civ-game-rules" as const;
+/** Bump when deterministic runtime semantics can no longer replay v1 saves. */
+export const GAME_RULES_BINDING_VERSION = 1 as const;
+
+export interface GameRulesMetadata {
+  readonly format: typeof GAME_RULES_BINDING_FORMAT;
+  readonly version: typeof GAME_RULES_BINDING_VERSION;
+  readonly ruleset: RulesetId;
+  readonly packHash: string;
+  readonly packIds: readonly string[];
+}
+
 export interface GameState {
   readonly turn: number;
   readonly activePlayerIndex: number;
@@ -342,6 +355,8 @@ export interface GameState {
   readonly activeModifiers: readonly ActiveModifier[];
   readonly log: string[];
   readonly worldgen?: Required<WorldgenSettings>;
+  /** Present when this state was bootstrapped from a compiled rules pack. */
+  readonly rules?: GameRulesMetadata;
   /**
    * Deterministic PRNG seed. The ONLY source of randomness in the engine.
    * Math.random() is FORBIDDEN. Use helpers/prng.ts instead.

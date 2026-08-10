@@ -7,6 +7,7 @@ export * from "./state/store";
 export * from "./state/gameLoop";
 export * from "./worldgen";
 export * from "./state/bootstrap";
+export * from "./rules/runtimeBinding";
 export * from "./actions/registry";
 export * from "./systems/pipeline";
 export { runVisibilitySystem } from "./systems/visibilitySystem";

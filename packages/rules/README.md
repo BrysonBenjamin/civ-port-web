@@ -23,5 +23,6 @@ mismatches, or executable identifiers absent from the supplied runtime
 registry. Successful output includes sorted definition indexes, source-pack
 ownership, and a deterministic identity hash.
 
-The package only compiles contracts. Executing effects, evaluating formulas,
-and integrating compiled content with `@civ/logic` are separate runtime tasks.
+The package only compiles contracts. `@civ/logic` can bind compiled identity and
+bootstrap data to a game session, but executing effects and evaluating formulas
+remain separate runtime tasks.

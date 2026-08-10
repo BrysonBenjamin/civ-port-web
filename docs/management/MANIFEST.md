@@ -9,9 +9,12 @@
 **Wave 1 content foundation**: `packages/rules` now owns the versioned,
 JSON-safe rules-pack schema and deterministic fail-closed compiler;
 `packages/content` owns file-backed content packs. The current official
-`minimal-core` pack is a compiler fixture only. Existing `packages/logic`
-registries remain runtime-authoritative until the pack-driven runtime migration
-and save/replay gate are completed.
+`minimal-core` pack now drives pack-backed session identity, the standard start
+profile, and starting-unit runtime templates. Version-1 saves persist canonical
+worldgen input plus a full command log and restore only when replay reproduces
+the expected state hash. Existing `packages/logic` registries and the general
+rules DSL remain runtime-authoritative/inert until their later vertical
+migrations.
 
 ---
 

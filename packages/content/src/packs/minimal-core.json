@@ -121,7 +121,12 @@
         "tags": ["ANCIENT", "CIVILIAN", "FOUND_CITY"],
         "data": {
           "cost": 80,
+          "runtimeTypeId": "SETTLER",
+          "unitLayer": "CIVILIAN",
+          "maxHealth": 50,
           "movement": 2,
+          "combat": 0,
+          "runtimeTags": [],
           "populationCost": 1
         }
       }
@@ -135,8 +140,39 @@
         "tags": ["ANCIENT", "LAND_COMBAT", "MELEE"],
         "data": {
           "cost": 40,
+          "runtimeTypeId": "WARRIOR",
+          "unitLayer": "MILITARY",
+          "maxHealth": 100,
           "movement": 2,
-          "combat": 20
+          "combat": 20,
+          "runtimeTags": []
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "SCENARIO_STANDARD_START",
+        "kind": "SCENARIO",
+        "name": "Standard Start",
+        "tags": ["BOOTSTRAP_PROFILE"],
+        "references": [
+          {
+            "id": "UNIT_SETTLER",
+            "kind": "UNIT",
+            "relation": "starts_with"
+          },
+          {
+            "id": "UNIT_WARRIOR",
+            "kind": "UNIT",
+            "relation": "starts_with"
+          }
+        ],
+        "data": {
+          "startingUnits": [
+            { "definitionId": "UNIT_SETTLER", "spawnRole": "PRIMARY" },
+            { "definitionId": "UNIT_WARRIOR", "spawnRole": "ESCORT" }
+          ]
         }
       }
     },

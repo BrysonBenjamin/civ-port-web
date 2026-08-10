@@ -50,8 +50,9 @@ export const OFFICIAL_MINIMAL_HANDLER_CATALOG = Object.freeze({
 } as const satisfies RulesRuntimeRegistry);
 
 /**
- * Compiler fixture only. Existing `@civ/logic` registries remain authoritative
- * until a later Wave 1 runtime migration explicitly consumes compiled content.
+ * Minimal official graph. Pack-backed logic sessions consume its standard
+ * start profile and unit runtime fields; the general DSL remains inert until a
+ * later Wave 1 execution migration.
  */
 export const OFFICIAL_MINIMAL_CORE_PACK = parseRulesPack(minimalCorePackJson);
 

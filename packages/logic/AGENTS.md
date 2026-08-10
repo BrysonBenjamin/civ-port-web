@@ -37,6 +37,8 @@ pnpm typecheck                        # from repo root
 | :--- | :--- |
 | `src/state/store.ts` | `produceNextState(state, command)` — the single entry point |
 | `src/types.ts` | All 6 GDS layers: World / Entity / Player / Meta / Command / Action |
+| `src/session/` | Pack-bound session, full replay log, and versioned save/restore boundary |
+| `src/rules/runtimeBinding.ts` | Strict compiled-content projection used by runtime bootstrap |
 | `src/actions/registry.ts` | Command string → `GameAction` handler mapping |
 | `src/systems/pipeline.ts` | `SYSTEM_PIPELINE` — systems run in order at `END_TURN` |
 | `src/constants/index.ts` | `TERRAIN_MOVE_COST`, `XP_PER_ATTACK`, `HEAL_PER_TURN`, etc. |
