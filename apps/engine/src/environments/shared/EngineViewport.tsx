@@ -11,6 +11,10 @@ import type {
   EngineRenderDebugScope,
 } from '@civ/protocol';
 import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from './portalTransport';
+import {
   DEFAULT_TERRAIN_PALETTE_ID,
   TERRAIN_PALETTE_PRESETS,
   getTerrainPalettePreset,
@@ -230,7 +234,7 @@ function postEnginePerfMetric(
     tileCount,
     metrics,
   };
-  window.parent.postMessage(message, '*');
+  postMessageToPortal(message);
 }
 
 function postEngineRenderDebug(
@@ -242,7 +246,7 @@ function postEngineRenderDebug(
     scope,
     payload,
   };
-  window.parent.postMessage(message, '*');
+  postMessageToPortal(message);
 }
 
 function sphericalToCartesian(
@@ -802,12 +806,8 @@ function StandardizedCameraController({
   }, []);
 
   useEffect(() => {
-    function handleMessage(event: MessageEvent) {
-      const d = event.data;
-      if (!d || typeof d !== 'object') return;
-
-      if ((d as { type?: unknown }).type === 'INPUT_KEY') {
-        const message = d as { key?: string; phase?: string };
+    return subscribeToPortalMessages((message) => {
+      if (message.type === 'INPUT_KEY') {
         const pressed = message.phase === 'keydown';
         switch (message.key) {
           case 'ArrowLeft':  keyStateRef.current.left  = pressed; break;
@@ -818,9 +818,7 @@ function StandardizedCameraController({
         return;
       }
 
-      if ((d as { type?: unknown }).type === 'INPUT_WHEEL') {
-        const message = d as { deltaY?: unknown };
-        if (typeof message.deltaY !== 'number') return;
+      if (message.type === 'INPUT_WHEEL') {
         const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
         const nextDistance = desiredZoomDistanceRef.current + Math.sign(message.deltaY) * step;
         desiredZoomDistanceRef.current = clamp(
@@ -829,9 +827,7 @@ function StandardizedCameraController({
           orbitDistanceLimits.maxDistance,
         );
       }
-    }
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    });
   }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
 
   useFrame((_, delta) => {

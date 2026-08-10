@@ -287,13 +287,41 @@ Portal                                           Engine
 - While the renderer is disconnected, the portal retains only the latest
   bootstrap. It drops input and visual deltas so stale key, wheel, focus, or
   animation messages cannot replay after the readiness handshake.
-- Runtime data begins as `unknown` at the `postMessage` boundary and must be
-  validated before use. Centralized payload hardening is tracked separately by
-  `T-X023`; lane classification does not weaken that requirement.
-- Production listeners must verify the expected iframe/window source and target
-  origin. Origin hardening remains part of `T-X023`.
+- Runtime data begins as `unknown` at the `postMessage` boundary. The canonical
+  `parsePortalToEngineMessage()` parser validates the direction, lane, and full
+  nested payload before any engine consumer can observe it.
+- The engine installs one shared portal listener. Scene ingestion, click relay,
+  and camera input subscribe to that parsed stream instead of maintaining
+  separate raw `message` listeners or local payload guards.
+- Production events must come from `window.parent` and the exact portal origin.
+  The portal supplies its origin in the engine iframe URL; the engine
+  cross-checks it against `document.referrer`. A production frame with no
+  trustworthy origin remains unready. Engine output uses that same exact target
+  origin rather than `*`.
+- The portal likewise requires both the configured engine origin and the current
+  iframe `WindowProxy` before accepting readiness or engine events.
 - `packages/protocol/src/index.ts` is imported directly by portal and engine;
   local copies of active message shapes are contract drift.
+
+## Engine fallback behavior
+
+The engine reducer classifies scene-dependent messages before changing render
+state:
+
+| Condition | Result | Fallback |
+| :--- | :--- | :--- |
+| Malformed or untrusted message | Rejected before delivery to consumers. | Preserve the current scene; if none exists, remain in the loading state. |
+| Valid bootstrap | Replace the scene after renderer-buffer validation. | Reset presentation focus and stop readiness retries. |
+| Delta or relayed input before bootstrap | Ignore explicitly. | Await the next valid bootstrap. |
+| Overlay length differs from `width × height × 4` | Ignore explicitly. | Preserve the current overlay and scene. |
+| Unit move references an unknown unit or target tile | Ignore explicitly. | Preserve the current scene; the next bootstrap is the recovery snapshot. |
+| Focus references an unknown unit or hex | Ignore explicitly. | Preserve the current presentation state. |
+
+Bootstrap parsing also enforces safe-integer dimensions and coordinates, a
+bounded renderer tile budget, complete tile/unit/city shapes, coherent map keys
+and entity references, finite typed overlay values, and valid optional scene
+configuration. Accepted tiles receive one renderer normalization for omitted
+visibility and elevation so GPU terrain and CPU overlays use the same fallback.
 
 ## Standalone environments
 

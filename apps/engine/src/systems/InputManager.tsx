@@ -7,9 +7,12 @@ import type {
   HexClickedEvent,
   HexHoveredEvent,
   HexUnhoveredEvent,
-  InputClickEvent,
 } from '@civ/protocol';
 import { HexConstants } from '../constants';
+import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from '../environments/shared/portalTransport';
 
 export interface HoveredHex {
   q: number;
@@ -20,16 +23,6 @@ interface InputManagerProps {
   onHoverHexChange?: (coord: HoveredHex | null) => void;
   onHexClick?: (coord: HoveredHex) => void;
   onToggleYieldBillboards?: () => void;
-}
-
-function isInputClickEvent(value: unknown): value is InputClickEvent {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { type?: unknown }).type === 'INPUT_CLICK' &&
-    typeof (value as { clientX?: unknown }).clientX === 'number' &&
-    typeof (value as { clientY?: unknown }).clientY === 'number'
-  );
 }
 
 export function InputManager({
@@ -52,10 +45,9 @@ export function InputManager({
   useEffect(() => {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const targetWindow = window.parent === window ? window : window.parent;
 
     const postToPortal = (message: EngineToPortalMessage) => {
-      targetWindow.postMessage(message, '*');
+      postMessageToPortal(message);
     };
 
     const emitHover = (coord: HoveredHex | null) => {
@@ -94,24 +86,27 @@ export function InputManager({
       return { q, r, point: groundHit.point };
     };
 
-    const handlePortalMessage = (e: MessageEvent<unknown>) => {
-      if (isInputClickEvent(e.data)) {
-        const { clientX, clientY } = e.data;
-        const x = (clientX / size.width) * 2 - 1;
-        const y = -(clientY / size.height) * 2 + 1;
-
-        const hit = pickGround(x, y);
-        if (hit) {
-          emitHexClick({ q: hit.q, r: hit.r });
-          const clickedMessage: HexClickedEvent = {
-            type: 'HEX_CLICKED',
-            coord: { q: hit.q, r: hit.r },
-            intersectPoint: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
-          };
-          postToPortal(clickedMessage);
-        }
+    const unsubscribePortalMessages = subscribeToPortalMessages((message) => {
+      if (message.type !== 'INPUT_CLICK') return;
+      const { clientX, clientY } = message;
+      if (clientX < 0 || clientY < 0 || clientX > size.width || clientY > size.height) {
+        console.warn('[Engine][ipc] Ignoring INPUT_CLICK outside the active viewport.');
+        return;
       }
-    };
+      const x = (clientX / size.width) * 2 - 1;
+      const y = -(clientY / size.height) * 2 + 1;
+
+      const hit = pickGround(x, y);
+      if (hit) {
+        emitHexClick({ q: hit.q, r: hit.r });
+        const clickedMessage: HexClickedEvent = {
+          type: 'HEX_CLICKED',
+          coord: { q: hit.q, r: hit.r },
+          intersectPoint: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
+        };
+        postToPortal(clickedMessage);
+      }
+    });
 
     const handlePointerMove = (event: PointerEvent) => {
       const rect = gl.domElement.getBoundingClientRect();
@@ -132,13 +127,12 @@ export function InputManager({
       emitYieldToggle();
     };
 
-    window.addEventListener('message', handlePortalMessage);
     window.addEventListener('keydown', handleKeyDown);
     gl.domElement.addEventListener('pointermove', handlePointerMove);
     gl.domElement.addEventListener('pointerleave', handlePointerLeave);
 
     return () => {
-      window.removeEventListener('message', handlePortalMessage);
+      unsubscribePortalMessages();
       window.removeEventListener('keydown', handleKeyDown);
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);

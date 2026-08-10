@@ -1,11 +1,26 @@
 import type {
+  BaseTerrainType,
   HexCoordinate,
+  HexEdgeType,
   HexId,
+  ImprovementType,
+  MapGenerationType,
+  ReliefType,
   Tile,
+  TerrainFeature,
   Unit,
+  UnitLayer,
+  WorldgenBlendMode,
   WorldgenOverlayLayerId,
   WorldgenSettings,
   WorldgenStageName,
+} from "@civ/types";
+import {
+  BONUS_RESOURCE_TYPES,
+  LUXURY_RESOURCE_TYPES,
+  STRATEGIC_RESOURCE_TYPES,
+  WORLDGEN_OVERLAY_LAYER_IDS,
+  WORLDGEN_STAGE_NAMES,
 } from "@civ/types";
 
 export type EngineTileSnapshot = Tile & {
@@ -280,6 +295,629 @@ export function isHexClickedEvent(value: unknown): value is HexClickedEvent {
     && hasNumericCoordinates(value.coord, ["q", "r"])
     && hasNumericCoordinates(value.intersectPoint, ["x", "y", "z"])
   );
+}
+
+const BASE_TERRAIN_TYPES = {
+  plains: true,
+  grassland: true,
+  tundra: true,
+  desert: true,
+  coast: true,
+  ocean: true,
+  lake: true,
+  snow: true,
+} as const satisfies Record<BaseTerrainType, true>;
+
+const TERRAIN_FEATURE_TYPES = {
+  none: true,
+  woods: true,
+  rainforest: true,
+  marsh: true,
+  mountains: true,
+  hills: true,
+  reef: true,
+  geothermal_fissure: true,
+  floodplains: true,
+  ice: true,
+  oasis: true,
+  volcano: true,
+  volcanic_soil: true,
+} as const satisfies Record<TerrainFeature, true>;
+
+const RELIEF_TYPES = {
+  flat: true,
+  hills: true,
+  mountains: true,
+} as const satisfies Record<ReliefType, true>;
+
+const HEX_EDGE_TYPES = {
+  flat: true,
+  river: true,
+  cliff: true,
+} as const satisfies Record<HexEdgeType, true>;
+
+const IMPROVEMENT_TYPES = {
+  farm: true,
+  mine: true,
+  quarry: true,
+  solar_array: true,
+  data_hub: true,
+  trading_post: true,
+  camp: true,
+  pasture: true,
+  fishing_boats: true,
+  plantation: true,
+  lumber_mill: true,
+  oil_well: true,
+} as const satisfies Record<ImprovementType, true>;
+
+const UNIT_LAYERS = {
+  MILITARY: true,
+  CIVILIAN: true,
+  SUPPORT: true,
+  TRADE: true,
+} as const satisfies Record<UnitLayer, true>;
+
+const MAP_GENERATION_TYPES = {
+  pangaea: true,
+  continents: true,
+  archipelago: true,
+  "small-continents": true,
+} as const satisfies Record<MapGenerationType, true>;
+
+const WORLDGEN_BLEND_MODES = {
+  none: true,
+  "west-east": true,
+  "north-south": true,
+  quadrants: true,
+} as const satisfies Record<WorldgenBlendMode, true>;
+
+const RESOURCE_TYPES = new Set<string>([
+  ...BONUS_RESOURCE_TYPES,
+  ...STRATEGIC_RESOURCE_TYPES,
+  ...LUXURY_RESOURCE_TYPES,
+]);
+
+const INPUT_KEYS = {
+  ArrowLeft: true,
+  ArrowRight: true,
+  ArrowUp: true,
+  ArrowDown: true,
+} as const satisfies Record<InputKeyEvent["key"], true>;
+
+const INPUT_KEY_PHASES = {
+  keydown: true,
+  keyup: true,
+} as const satisfies Record<InputKeyEvent["phase"], true>;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isFiniteInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isSafeInteger(value);
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return isFiniteInteger(value) && value > 0;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isKnownString<T extends string>(
+  values: Record<T, true>,
+  value: unknown,
+): value is T {
+  return (
+    typeof value === "string"
+    && Object.prototype.hasOwnProperty.call(values, value)
+  );
+}
+
+function validateCoordinate(value: unknown, path: string): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  if (!isFiniteInteger(value.q)) return `${path}.q must be a finite integer.`;
+  if (!isFiniteInteger(value.r)) return `${path}.r must be a finite integer.`;
+  return null;
+}
+
+function validateYields(value: unknown, path: string): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  for (const key of ["matter", "energy", "data", "credits"] as const) {
+    if (!isFiniteNumber(value[key])) return `${path}.${key} must be a finite number.`;
+  }
+  return null;
+}
+
+function validateEdges(value: unknown, path: string): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  for (const key of ["NE", "E", "SE"] as const) {
+    if (value[key] !== undefined && !isKnownString(HEX_EDGE_TYPES, value[key])) {
+      return `${path}.${key} must be a known edge type when present.`;
+    }
+  }
+  return null;
+}
+
+function validateImprovement(value: unknown, path: string): string | null {
+  if (value === null) return null;
+  if (isKnownString(IMPROVEMENT_TYPES, value)) return null;
+  if (!isPlainRecord(value)) return `${path} must be null, an improvement id, or an improvement object.`;
+  if (!isKnownString(IMPROVEMENT_TYPES, value.type)) return `${path}.type must be a known improvement id.`;
+  if (!isFiniteNumber(value.health)) return `${path}.health must be a finite number.`;
+  if (!isFiniteNumber(value.maxHealth)) return `${path}.maxHealth must be a finite number.`;
+  return validateYields(value.yields, `${path}.yields`);
+}
+
+function validateTile(value: unknown, mapKey: string): string | null {
+  const path = `mapData[${JSON.stringify(mapKey)}]`;
+  if (!isPlainRecord(value)) return `${path} must be a tile object.`;
+  if (value.hex_id !== mapKey) return `${path}.hex_id must match its map key.`;
+
+  const coordError = validateCoordinate(value.coord, `${path}.coord`);
+  if (coordError) return coordError;
+  const coord = value.coord as Record<string, unknown>;
+  if (`${coord.q},${coord.r}` !== mapKey) {
+    return `${path}.coord must match the canonical hex key.`;
+  }
+
+  if (!isKnownString(BASE_TERRAIN_TYPES, value.baseTerrain)) {
+    return `${path}.baseTerrain must be a known terrain id.`;
+  }
+  if (!isKnownString(TERRAIN_FEATURE_TYPES, value.feature)) {
+    return `${path}.feature must be a known terrain feature id.`;
+  }
+  if (value.relief !== undefined && !isKnownString(RELIEF_TYPES, value.relief)) {
+    return `${path}.relief must be a known relief id when present.`;
+  }
+  if (value.elevation !== undefined && !isFiniteNumber(value.elevation)) {
+    return `${path}.elevation must be finite when present.`;
+  }
+  if (
+    value.elevation !== undefined
+    && (value.elevation < 0 || value.elevation > 1)
+  ) {
+    return `${path}.elevation must be between 0 and 1 when present.`;
+  }
+  if (
+    value.visibility !== undefined
+    && value.visibility !== 0
+    && value.visibility !== 1
+    && value.visibility !== 2
+  ) {
+    return `${path}.visibility must be 0, 1, or 2 when present.`;
+  }
+  if (value.edges !== undefined) {
+    const edgeError = validateEdges(value.edges, `${path}.edges`);
+    if (edgeError) return edgeError;
+  }
+  if (
+    value.resource !== undefined
+    && value.resource !== null
+    && !(typeof value.resource === "string" && RESOURCE_TYPES.has(value.resource))
+  ) {
+    return `${path}.resource must be a known resource id, null, or omitted.`;
+  }
+
+  const yieldsError = validateYields(value.yields, `${path}.yields`);
+  if (yieldsError) return yieldsError;
+  if (value.ownerId !== null && !isNonEmptyString(value.ownerId)) {
+    return `${path}.ownerId must be a non-empty string or null.`;
+  }
+  const improvementError = validateImprovement(value.improvement, `${path}.improvement`);
+  if (improvementError) return improvementError;
+  if (!Array.isArray(value.unitIds) || !value.unitIds.every(isNonEmptyString)) {
+    return `${path}.unitIds must be an array of non-empty strings.`;
+  }
+  if (value.cityId !== null && !isNonEmptyString(value.cityId)) {
+    return `${path}.cityId must be a non-empty string or null.`;
+  }
+  return null;
+}
+
+function validateUnit(value: unknown, index: number): string | null {
+  const path = `units[${index}]`;
+  if (!isPlainRecord(value)) return `${path} must be a unit object.`;
+  for (const key of ["unit_id", "owner_id", "type_id", "position"] as const) {
+    if (!isNonEmptyString(value[key])) return `${path}.${key} must be a non-empty string.`;
+  }
+  if (!isKnownString(UNIT_LAYERS, value.unit_layer)) return `${path}.unit_layer must be a known unit layer.`;
+  for (const key of [
+    "movement_remaining",
+    "max_movement",
+    "facing_direction",
+    "current_health",
+    "max_health",
+    "base_strength",
+    "experience_points",
+  ] as const) {
+    if (!isFiniteNumber(value[key])) return `${path}.${key} must be a finite number.`;
+  }
+  if (!Array.isArray(value.tags) || !value.tags.every((tag) => typeof tag === "string")) {
+    return `${path}.tags must be an array of strings.`;
+  }
+  if (value.charges !== undefined && !isFiniteNumber(value.charges)) {
+    return `${path}.charges must be finite when present.`;
+  }
+  return null;
+}
+
+function validateCity(value: unknown, index: number): string | null {
+  const path = `cities[${index}]`;
+  if (!isPlainRecord(value)) return `${path} must be a city object.`;
+  for (const key of ["city_id", "owner_id", "name", "position"] as const) {
+    if (!isNonEmptyString(value[key])) return `${path}.${key} must be a non-empty string.`;
+  }
+  if (!isPositiveInteger(value.population)) return `${path}.population must be a positive integer.`;
+  return null;
+}
+
+function validateZoneWeight(
+  value: unknown,
+  path: string,
+): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  const optionalFinite = (key: string) => (
+    value[key] === undefined || isFiniteNumber(value[key])
+  );
+
+  switch (value.type) {
+    case "fill":
+      return null;
+    case "gradient":
+      if (value.axis !== "x" && value.axis !== "y") return `${path}.axis must be "x" or "y".`;
+      if (value.direction !== "positive" && value.direction !== "negative") {
+        return `${path}.direction must be "positive" or "negative".`;
+      }
+      return optionalFinite("edgeSoftness") ? null : `${path}.edgeSoftness must be finite when present.`;
+    case "band":
+      if (value.axis !== "x" && value.axis !== "y") return `${path}.axis must be "x" or "y".`;
+      if (!isFiniteNumber(value.from)) return `${path}.from must be finite.`;
+      if (!isFiniteNumber(value.to)) return `${path}.to must be finite.`;
+      return optionalFinite("edgeSoftness") ? null : `${path}.edgeSoftness must be finite when present.`;
+    case "radial":
+      for (const key of ["cx", "cy", "innerRadius", "outerRadius"] as const) {
+        if (!isFiniteNumber(value[key])) return `${path}.${key} must be finite.`;
+      }
+      return null;
+    case "diagonal":
+      if (!isFiniteNumber(value.angleDeg)) return `${path}.angleDeg must be finite.`;
+      for (const key of ["midpoint", "width", "edgeSoftness"] as const) {
+        if (!optionalFinite(key)) return `${path}.${key} must be finite when present.`;
+      }
+      return null;
+    default:
+      return `${path}.type must be a known zone weight type.`;
+  }
+}
+
+function validateWorldgenSettings(value: unknown, path: string): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+  if (!isKnownString(MAP_GENERATION_TYPES, value.mapType)) return `${path}.mapType must be a known map type.`;
+  if (!isKnownString(MAP_GENERATION_TYPES, value.secondaryMapType)) return `${path}.secondaryMapType must be a known map type.`;
+  if (!isFiniteNumber(value.seed)) return `${path}.seed must be finite.`;
+  if (typeof value.isWrapped !== "boolean") return `${path}.isWrapped must be boolean.`;
+  if (!isFiniteInteger(value.mapSize) || value.mapSize <= 0) return `${path}.mapSize must be a positive integer.`;
+  if (!isKnownString(WORLDGEN_BLEND_MODES, value.landmassBlendMode)) {
+    return `${path}.landmassBlendMode must be a known blend mode.`;
+  }
+  for (const key of [
+    "riverDensity",
+    "landmassBlendStrength",
+    "equatorThickness",
+    "rainforestDensity",
+    "tropicalRainforestBias",
+    "tectonicPlateDensity",
+    "mountainUpliftFalloff",
+    "inlandLakeDensity",
+    "inlandLakeVariation",
+  ] as const) {
+    if (!isFiniteNumber(value[key])) return `${path}.${key} must be finite.`;
+  }
+  if (!Array.isArray(value.zones)) return `${path}.zones must be an array.`;
+  for (let index = 0; index < value.zones.length; index += 1) {
+    const zone = value.zones[index];
+    const zonePath = `${path}.zones[${index}]`;
+    if (!isPlainRecord(zone)) return `${zonePath} must be an object.`;
+    if (!isKnownString(MAP_GENERATION_TYPES, zone.mapType)) return `${zonePath}.mapType must be a known map type.`;
+    const weightError = validateZoneWeight(zone.weight, `${zonePath}.weight`);
+    if (weightError) return weightError;
+  }
+  return null;
+}
+
+function validateFloat32Array(value: unknown, path: string): string | null {
+  if (!(value instanceof Float32Array)) return `${path} must be a Float32Array.`;
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Number.isFinite(value[index])) return `${path}[${index}] must be finite.`;
+  }
+  return null;
+}
+
+export const MAX_ENGINE_SCENE_TILES = 65_536;
+
+function validateScenePayload(value: Record<string, unknown>, type: "INIT_MAP" | "WORLDGEN_PREVIEW"): string | null {
+  if (!isPositiveInteger(value.width)) return `${type}.width must be a positive integer.`;
+  if (!isPositiveInteger(value.height)) return `${type}.height must be a positive integer.`;
+  if (!isPlainRecord(value.mapData)) return `${type}.mapData must be an object keyed by hex id.`;
+
+  const expectedTileCount = value.width * value.height;
+  if (!Number.isSafeInteger(expectedTileCount) || expectedTileCount > MAX_ENGINE_SCENE_TILES) {
+    return `${type} exceeds the ${MAX_ENGINE_SCENE_TILES}-tile renderer budget.`;
+  }
+  const mapEntries = Object.entries(value.mapData);
+  if (mapEntries.length !== expectedTileCount) {
+    return `${type}.mapData must contain exactly ${expectedTileCount} tiles; received ${mapEntries.length}.`;
+  }
+  for (const [mapKey, tile] of mapEntries) {
+    const tileError = validateTile(tile, mapKey);
+    if (tileError) return `${type}.${tileError}`;
+  }
+
+  if (!Array.isArray(value.units)) return `${type}.units must be an array.`;
+  const unitIds = new Set<string>();
+  for (let index = 0; index < value.units.length; index += 1) {
+    const unit = value.units[index];
+    const unitError = validateUnit(unit, index);
+    if (unitError) return `${type}.${unitError}`;
+    const unitRecord = unit as Record<string, unknown>;
+    const unitId = unitRecord.unit_id as string;
+    if (unitIds.has(unitId)) return `${type}.units contains duplicate unit id ${JSON.stringify(unitId)}.`;
+    unitIds.add(unitId);
+    if (!Object.prototype.hasOwnProperty.call(value.mapData, unitRecord.position as string)) {
+      return `${type}.units[${index}].position must reference a map tile.`;
+    }
+  }
+
+  const cityPositions = new Map<string, string>();
+  if (value.cities !== undefined) {
+    if (!Array.isArray(value.cities)) return `${type}.cities must be an array when present.`;
+    const cityIds = new Set<string>();
+    for (let index = 0; index < value.cities.length; index += 1) {
+      const city = value.cities[index];
+      const cityError = validateCity(city, index);
+      if (cityError) return `${type}.${cityError}`;
+      const cityRecord = city as Record<string, unknown>;
+      const cityId = cityRecord.city_id as string;
+      if (cityIds.has(cityId)) return `${type}.cities contains duplicate city id ${JSON.stringify(cityId)}.`;
+      cityIds.add(cityId);
+      const position = cityRecord.position as string;
+      cityPositions.set(cityId, position);
+      if (!Object.prototype.hasOwnProperty.call(value.mapData, position)) {
+        return `${type}.cities[${index}].position must reference a map tile.`;
+      }
+    }
+  }
+
+  for (const [mapKey, tile] of mapEntries) {
+    const cityId = (tile as Record<string, unknown>).cityId;
+    if (cityId === null) continue;
+    if (typeof cityId !== "string" || cityPositions.get(cityId) !== mapKey) {
+      return `${type}.mapData[${JSON.stringify(mapKey)}].cityId must reference a city at the same tile.`;
+    }
+  }
+  // City snapshots render independently from tile props. Stage previews may
+  // intentionally neutralize tile.cityId while retaining city podiums, so the
+  // reverse city -> tile.cityId relationship is not required here.
+  if (value.cityBorderOverlay !== undefined) {
+    const overlay = value.cityBorderOverlay;
+    if (!isPlainRecord(overlay)) return `${type}.cityBorderOverlay must be an object when present.`;
+    if (!Array.isArray(overlay.territoryHexIds) || !overlay.territoryHexIds.every(isNonEmptyString)) {
+      return `${type}.cityBorderOverlay.territoryHexIds must be an array of non-empty strings.`;
+    }
+    for (const hexId of overlay.territoryHexIds) {
+      if (!Object.prototype.hasOwnProperty.call(value.mapData, hexId)) {
+        return `${type}.cityBorderOverlay.territoryHexIds must reference map tiles.`;
+      }
+    }
+    if (!isNonEmptyString(overlay.playerColor)) return `${type}.cityBorderOverlay.playerColor must be a non-empty string.`;
+    for (const key of ["strokeDepth", "glowDepth", "glowOpacity"] as const) {
+      if (overlay[key] !== undefined && !isFiniteNumber(overlay[key])) {
+        return `${type}.cityBorderOverlay.${key} must be finite when present.`;
+      }
+    }
+  }
+
+  if (value.worldgen !== undefined) {
+    const worldgenError = validateWorldgenSettings(value.worldgen, `${type}.worldgen`);
+    if (worldgenError) return worldgenError;
+  }
+
+  if (value.wrappedWorld !== undefined) {
+    const wrapped = value.wrappedWorld;
+    if (!isPlainRecord(wrapped)) return `${type}.wrappedWorld must be an object when present.`;
+    if (wrapped.curvatureEnabled !== undefined && typeof wrapped.curvatureEnabled !== "boolean") {
+      return `${type}.wrappedWorld.curvatureEnabled must be boolean when present.`;
+    }
+    if (wrapped.curvatureFactor !== undefined && !isFiniteNumber(wrapped.curvatureFactor)) {
+      return `${type}.wrappedWorld.curvatureFactor must be finite when present.`;
+    }
+  }
+
+  if (value.edgeOverlay !== undefined) {
+    const edgeOverlay = value.edgeOverlay;
+    if (!isPlainRecord(edgeOverlay)) return `${type}.edgeOverlay must be an object when present.`;
+    if (edgeOverlay.focusHexId !== undefined) {
+      if (!isNonEmptyString(edgeOverlay.focusHexId)) return `${type}.edgeOverlay.focusHexId must be non-empty when present.`;
+      if (!Object.prototype.hasOwnProperty.call(value.mapData, edgeOverlay.focusHexId)) {
+        return `${type}.edgeOverlay.focusHexId must reference a map tile.`;
+      }
+    }
+    for (const key of ["showAllEdges", "showCornerMarkers"] as const) {
+      if (edgeOverlay[key] !== undefined && typeof edgeOverlay[key] !== "boolean") {
+        return `${type}.edgeOverlay.${key} must be boolean when present.`;
+      }
+    }
+  }
+
+  if (value.overlayColors !== undefined) {
+    const overlayError = validateFloat32Array(value.overlayColors, `${type}.overlayColors`);
+    if (overlayError) return overlayError;
+    if ((value.overlayColors as Float32Array).length !== expectedTileCount * 4) {
+      return `${type}.overlayColors must contain exactly ${expectedTileCount * 4} values.`;
+    }
+  }
+
+  if (value.perfCapture !== undefined) {
+    const perf = value.perfCapture;
+    if (!isPlainRecord(perf)) return `${type}.perfCapture must be an object when present.`;
+    if (!isNonEmptyString(perf.sceneId)) return `${type}.perfCapture.sceneId must be a non-empty string.`;
+    for (const key of [
+      "portalPrepMs",
+      "portalPreparedAtEpochMs",
+      "snapshotMs",
+      "scenePreviewMs",
+      "overlayMs",
+    ] as const) {
+      const required = key === "portalPrepMs" || key === "portalPreparedAtEpochMs";
+      if ((required || perf[key] !== undefined) && !isFiniteNumber(perf[key])) {
+        return `${type}.perfCapture.${key} must be finite${required ? "" : " when present"}.`;
+      }
+    }
+  }
+
+  return null;
+}
+
+function validatePortalMessagePayload(value: Record<string, unknown>): string | null {
+  switch (value.type) {
+    case "INIT_MAP":
+      return validateScenePayload(value, "INIT_MAP");
+    case "WORLDGEN_PREVIEW": {
+      const sceneError = validateScenePayload(value, "WORLDGEN_PREVIEW");
+      if (sceneError) return sceneError;
+      if (value.previewKind !== "worldgen" && value.previewKind !== "stage") {
+        return "WORLDGEN_PREVIEW.previewKind must be \"worldgen\" or \"stage\".";
+      }
+      if (value.previewKind === "stage" && value.stage === undefined) {
+        return "WORLDGEN_PREVIEW.stage is required for stage previews.";
+      }
+      if (value.previewKind === "worldgen" && value.stage !== undefined) {
+        return "WORLDGEN_PREVIEW.stage is only valid for stage previews.";
+      }
+      if (
+        value.overlayLayerId !== undefined
+        && !WORLDGEN_OVERLAY_LAYER_IDS.includes(value.overlayLayerId as WorldgenOverlayLayerId)
+      ) {
+        return "WORLDGEN_PREVIEW.overlayLayerId must be a known overlay layer id.";
+      }
+      if (
+        value.stage !== undefined
+        && !WORLDGEN_STAGE_NAMES.includes(value.stage as WorldgenStageName)
+      ) {
+        return "WORLDGEN_PREVIEW.stage must be a known worldgen stage id.";
+      }
+      return null;
+    }
+    case "UPDATE_OVERLAY":
+      if (value.overlayColors !== undefined) {
+        const overlayError = validateFloat32Array(value.overlayColors, "UPDATE_OVERLAY.overlayColors");
+        if (overlayError) return overlayError;
+      }
+      if (
+        value.overlayLayerId !== undefined
+        && !WORLDGEN_OVERLAY_LAYER_IDS.includes(value.overlayLayerId as WorldgenOverlayLayerId)
+      ) {
+        return "UPDATE_OVERLAY.overlayLayerId must be a known overlay layer id.";
+      }
+      return null;
+    case "INPUT_CLICK":
+      if (!isFiniteNumber(value.clientX)) return "INPUT_CLICK.clientX must be finite.";
+      if (!isFiniteNumber(value.clientY)) return "INPUT_CLICK.clientY must be finite.";
+      return null;
+    case "INPUT_KEY":
+      if (!isKnownString(INPUT_KEYS, value.key)) return "INPUT_KEY.key must be a supported arrow key.";
+      if (!isKnownString(INPUT_KEY_PHASES, value.phase)) return "INPUT_KEY.phase must be keydown or keyup.";
+      return null;
+    case "INPUT_WHEEL":
+      return isFiniteNumber(value.deltaY) ? null : "INPUT_WHEEL.deltaY must be finite.";
+    case "UNIT_MOVE":
+      if (!isNonEmptyString(value.unitId)) return "UNIT_MOVE.unitId must be a non-empty string.";
+      if (!isNonEmptyString(value.targetHexId)) return "UNIT_MOVE.targetHexId must be a non-empty string.";
+      return null;
+    case "FOCUS_UNIT":
+      return isNonEmptyString(value.unitId) ? null : "FOCUS_UNIT.unitId must be a non-empty string.";
+    case "FOCUS_HEX":
+      return validateCoordinate(value.coord, "FOCUS_HEX.coord");
+    default:
+      return "Message type is not valid for the portal-to-engine direction.";
+  }
+}
+
+export type PortalMessageParseFailureCode =
+  | "not-an-object"
+  | "missing-type"
+  | "unknown-type"
+  | "wrong-direction"
+  | "invalid-payload";
+
+export type PortalMessageParseResult =
+  | {
+    ok: true;
+    message: PortalToEngineMessage;
+    lane: IpcMessageLane;
+  }
+  | {
+    ok: false;
+    code: PortalMessageParseFailureCode;
+    reason: string;
+    receivedType?: string;
+  };
+
+/**
+ * Canonical runtime boundary for every portal-to-engine message. Consumers
+ * must parse unknown postMessage data here before narrowing or reading a
+ * payload. The returned lane comes from the exhaustive protocol lane map.
+ */
+export function parsePortalToEngineMessage(value: unknown): PortalMessageParseResult {
+  if (!isPlainRecord(value)) {
+    return { ok: false, code: "not-an-object", reason: "IPC payload must be an object." };
+  }
+  if (typeof value.type !== "string") {
+    return { ok: false, code: "missing-type", reason: "IPC payload must include a string type." };
+  }
+  if (!isIpcMessageType(value.type)) {
+    return {
+      ok: false,
+      code: "unknown-type",
+      reason: `Unknown IPC message type ${JSON.stringify(value.type)}.`,
+      receivedType: value.type,
+    };
+  }
+  if (getIpcMessageDirection(value.type) !== "portal-to-engine") {
+    return {
+      ok: false,
+      code: "wrong-direction",
+      reason: `${value.type} is not a portal-to-engine message.`,
+      receivedType: value.type,
+    };
+  }
+
+  const payloadError = validatePortalMessagePayload(value);
+  if (payloadError) {
+    return {
+      ok: false,
+      code: "invalid-payload",
+      reason: payloadError,
+      receivedType: value.type,
+    };
+  }
+
+  return {
+    ok: true,
+    message: value as PortalToEngineMessage,
+    lane: getIpcMessageLane(value.type),
+  };
+}
+
+export function isPortalToEngineMessage(value: unknown): value is PortalToEngineMessage {
+  return parsePortalToEngineMessage(value).ok;
 }
 
 export function buildInitMapEvent(sceneData: WorldgenScenePayload): InitMapEvent {

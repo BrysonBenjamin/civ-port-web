@@ -17,6 +17,7 @@ function buildUrl(
   attempt: number,
   renderProfile: string,
   renderDebugEnabled: boolean,
+  portalOrigin?: string,
 ): string {
   const params = new URLSearchParams();
   params.set("env", "production");
@@ -24,6 +25,9 @@ function buildUrl(
   params.set("attempt", String(attempt));
   if (renderDebugEnabled) {
     params.set("renderdebug", "1");
+  }
+  if (portalOrigin) {
+    params.set("portalOrigin", portalOrigin);
   }
 
   return `${url}${url.includes("?") ? "&" : "?"}${params.toString()}`;
@@ -48,23 +52,24 @@ export function resolveEngineEndpointInfo(url: string) {
     const isLocal = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
     return {
       href: resolved.toString(),
-      origin: resolved.origin,
+      origin: resolved.origin === "null" ? null : resolved.origin,
       isLocal,
     };
   } catch {
     return {
       href: url,
-      origin: "*",
+      origin: null,
       isLocal: false,
     };
   }
 }
 
-export function getEngineOrigin(url: string): string {
+export function getEngineOrigin(url: string): string | null {
   try {
-    return new URL(url, window.location.origin).origin;
+    const origin = new URL(url, window.location.origin).origin;
+    return origin === "null" ? null : origin;
   } catch {
-    return "*";
+    return null;
   }
 }
 
@@ -78,9 +83,9 @@ interface EngineContextValue {
 
 const EngineContext = createContext<EngineContextValue | null>(null);
 
-function getEngineTargetOrigin(): string {
+function getEngineTargetOrigin(): string | null {
   const engineUrl = normalizeEngineUrl(process.env.NEXT_PUBLIC_ENGINE_URL);
-  return process.env.NODE_ENV === "production" ? getEngineOrigin(engineUrl) : "*";
+  return getEngineOrigin(engineUrl);
 }
 
 export function useEngine(): EngineContextValue {
@@ -105,12 +110,13 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   const pendingRef = useRef<PortalToEngineMessage[]>([]);
   const handlersRef = useRef<Set<(data: unknown) => void>>(new Set());
   const engineEndpoint = resolveEngineEndpointInfo(engineUrl);
+  const portalOrigin = typeof window === "undefined" ? undefined : window.location.origin;
   const renderProfile = resolvePlayRenderProfile(new URLSearchParams(locationSearch).get("renderProfile"));
   const renderDebugEnabled = useMemo(
     () => new URLSearchParams(locationSearch).get("renderdebug") === "1",
     [locationSearch],
   );
-  const frameSrc = buildUrl(engineUrl, frameAttempt, renderProfile, renderDebugEnabled);
+  const frameSrc = buildUrl(engineUrl, frameAttempt, renderProfile, renderDebugEnabled, portalOrigin);
   const frameIdentity = `${engineUrl}|${renderProfile}|${renderDebugEnabled ? "renderdebug" : "normal"}`;
   const [prevFrameIdentity, setPrevFrameIdentity] = useState(frameIdentity);
   const connected = connectionState === "connected";
@@ -154,8 +160,9 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     if (process.env.NODE_ENV !== "production") {
       console.log("[EngineProvider] sendToEngine", m["type"], connected);
     }
-    if (connected && iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(msg, getEngineTargetOrigin());
+    const targetOrigin = getEngineTargetOrigin();
+    if (connected && iframeRef.current?.contentWindow && targetOrigin) {
+      iframeRef.current.contentWindow.postMessage(msg, targetOrigin);
     } else {
       pendingRef.current = enqueuePendingEngineMessage(pendingRef.current, msg);
     }
@@ -164,6 +171,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!connected || !iframeRef.current?.contentWindow) return;
     const origin = getEngineTargetOrigin();
+    if (!origin) return;
     for (const msg of pendingRef.current) {
       iframeRef.current.contentWindow.postMessage(msg, origin);
     }
@@ -192,6 +200,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (!engineEndpoint.origin || event.origin !== engineEndpoint.origin) return;
       if (event.data && typeof event.data === "object" && (event.data as { type?: unknown }).type === "ENGINE_READY") {
         if (process.env.NODE_ENV !== "production") {
           console.log("[EngineProvider] ENGINE_READY");
@@ -206,7 +215,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("message", handleMessage);
     };
-  }, []);
+  }, [engineEndpoint.origin]);
 
   // Plain function, not useCallback — see the note above `sendToEngine`.
   const retryNow = () => {
@@ -248,6 +257,7 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
             <iframe
               ref={iframeRef}
               src={frameSrc}
+              referrerPolicy="origin"
               className={`fixed inset-0 z-[1] h-screen w-screen border-0 transition-opacity duration-200 ${effectiveIframeClass} ${connected ? "opacity-100" : "opacity-0"}`}
               title="Game Engine"
             />

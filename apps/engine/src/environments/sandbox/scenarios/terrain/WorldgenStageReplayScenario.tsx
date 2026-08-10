@@ -16,6 +16,7 @@ import { WORLDGEN_OVERLAY_LAYERS, WORLDGEN_STAGE_NAMES, resolveTileRelief } from
 import type { WorldgenOverlayLayerId } from '@civ/types';
 import { axialToWorld } from '@civ/math';
 import { isEngineToPortalMessage } from '../../../shared/portalMessages';
+import { isTrustedSelfMessageEvent } from '../../../shared/portalTransport';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 import { createTileSnapshot } from '../helpers';
 import { computeWorldBoundsFromMapData } from '../../../../constants';
@@ -276,6 +277,7 @@ export function WorldgenStageReplayScenario() {
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<unknown>) => {
+      if (!isTrustedSelfMessageEvent(event)) return;
       if (!isEngineToPortalMessage(event.data)) return;
       const message = event.data;
       if (message.type !== 'HEX_CLICKED') return;

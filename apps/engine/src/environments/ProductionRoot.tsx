@@ -11,11 +11,12 @@ import type {
 import { computeWorldBoundsFromMapData } from '../constants';
 import {
   applyPortalMessageToSceneData,
-  isFocusHexEvent,
-  isPortalToEngineMessage,
-  validateInitMapEventForRender,
-  validateWorldgenPreviewEventForRender,
+  reportPortalMessageApplicationFailure,
 } from './shared/portalMessages';
+import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from './shared/portalTransport';
 import { isEngineRenderProfile } from './shared/renderProfiles';
 
 const CAMERA_YAW_DEGREES = -30;
@@ -50,10 +51,6 @@ function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset |
   };
 
   return { cameraPosition, cameraTarget, cameraPolicy };
-}
-
-function logProductionMessage(message: string, payload?: unknown) {
-  console.warn(`[Engine][production] ${message}`, payload);
 }
 
 function resolveProductionRenderProfile(): EngineRenderProfile {
@@ -99,6 +96,7 @@ function ProductionLoadingState() {
 
 export function ProductionRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
+  const sceneDataRef = useRef<EngineSceneData | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
@@ -108,37 +106,25 @@ export function ProductionRoot() {
   useEffect(() => {
     let readyPing: number | null = null;
 
-    const handler = (event: MessageEvent<unknown>) => {
-      if (!isPortalToEngineMessage(event.data)) return;
-      const message = event.data;
-      console.warn('[ProductionRoot] portal->engine', message.type);
+    const unsubscribe = subscribeToPortalMessages((message) => {
+      const application = applyPortalMessageToSceneData(sceneDataRef.current, message);
+      if (!application.ok) {
+        reportPortalMessageApplicationFailure('production', message, application);
+        return;
+      }
+
+      if (application.sceneChanged) {
+        sceneDataRef.current = application.sceneData;
+        setSceneData(application.sceneData);
+      }
 
       if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
-        const validation = message.type === 'INIT_MAP'
-          ? validateInitMapEventForRender(message)
-          : validateWorldgenPreviewEventForRender(message);
-        if (!validation.ok) {
-          console.warn('[ProductionRoot] invalid scene', validation.reason);
-          logProductionMessage(`Ignoring invalid ${message.type}. ${validation.reason}`, message);
-          return;
-        }
-
-        setSceneData(validation.sceneData);
         setSelectedUnitId(null);
         setFocusRequest(null);
-        return;
-      }
-
-      if (!sceneData) {
-        logProductionMessage(
-          `Ignoring ${message.type} before the scene is ready.`,
-          message,
-        );
-        return;
-      }
-
-      if (message.type === 'UNIT_MOVE' || message.type === 'UPDATE_OVERLAY') {
-        setSceneData((current) => applyPortalMessageToSceneData(current, message));
+        if (readyPing !== null) {
+          window.clearInterval(readyPing);
+          readyPing = null;
+        }
         return;
       }
 
@@ -152,29 +138,28 @@ export function ProductionRoot() {
         return;
       }
 
-      if (isFocusHexEvent(message)) {
+      if (message.type === 'FOCUS_HEX') {
         focusRequestIdRef.current += 1;
         setFocusRequest({
           hexCoord: message.coord,
           requestId: focusRequestIdRef.current,
         });
       }
-    };
+    });
 
-    window.addEventListener('message', handler);
-    window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
-    if (!sceneData) {
+    const readySent = postMessageToPortal({ type: 'ENGINE_READY' });
+    if (readySent && !sceneDataRef.current) {
       readyPing = window.setInterval(() => {
-        window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
+        postMessageToPortal({ type: 'ENGINE_READY' });
       }, 100);
     }
     return () => {
-      window.removeEventListener('message', handler);
+      unsubscribe();
       if (readyPing !== null) {
         window.clearInterval(readyPing);
       }
     };
-  }, [sceneData]);
+  }, []);
 
   const viewportPreset = useMemo(
     () => (sceneData ? buildViewportPreset(sceneData) : null),

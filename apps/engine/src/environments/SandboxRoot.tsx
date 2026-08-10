@@ -21,6 +21,7 @@ import {
   applyPortalMessageToSceneData,
   formatSandboxLogEntry,
   isEngineToPortalMessage,
+  reportPortalMessageApplicationFailure,
 } from './shared/portalMessages';
 import type {
   EngineRenderProfile,
@@ -32,6 +33,7 @@ import {
   PRIMARY_ENGINE_RENDER_PROFILE_ORDER,
   isEngineRenderProfile,
 } from './shared/renderProfiles';
+import { isTrustedSelfMessageEvent } from './shared/portalTransport';
 
 function isSandboxScenarioId(value: string | null): value is SandboxScenarioDefinition['id'] {
   return SANDBOX_SCENARIOS.some((scenario) => scenario.id === value);
@@ -126,6 +128,7 @@ function SandboxEventLogPanel({
 
 export function SandboxRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
+  const sceneDataRef = useRef<EngineSceneData | null>(null);
   const [eventLog, setEventLog] = useState<SandboxLogEntry[]>([]);
   const [viewportPreset, setViewportPreset] = useState<EngineViewportPreset | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
@@ -191,9 +194,18 @@ export function SandboxRoot() {
       appendLog('portal->engine', message);
     }
 
-    startTransition(() => {
-      setSceneData((current) => applyPortalMessageToSceneData(current, message));
-    });
+    const application = applyPortalMessageToSceneData(sceneDataRef.current, message);
+    if (!application.ok) {
+      reportPortalMessageApplicationFailure('sandbox', message, application);
+      return;
+    }
+
+    if (application.sceneChanged) {
+      sceneDataRef.current = application.sceneData;
+      startTransition(() => {
+        setSceneData(application.sceneData);
+      });
+    }
 
     if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
       setSelectedUnitId(null);
@@ -210,7 +222,7 @@ export function SandboxRoot() {
     }
 
     if (message.type === 'INPUT_CLICK') {
-      window.postMessage(message, '*');
+      window.postMessage(message, window.location.origin);
     }
   }, [appendLog]);
 
@@ -223,6 +235,7 @@ export function SandboxRoot() {
     }
 
     startTransition(() => {
+      sceneDataRef.current = nextScene;
       setSceneData(nextScene);
       setSelectedUnitId(null);
       setFocusRequest(null);
@@ -231,6 +244,7 @@ export function SandboxRoot() {
 
   useEffect(() => {
     const handler = (event: MessageEvent<unknown>) => {
+      if (!isTrustedSelfMessageEvent(event)) return;
       if (!isEngineToPortalMessage(event.data)) return;
       appendLog('engine->portal', event.data);
     };

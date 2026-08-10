@@ -3,6 +3,7 @@ import type {
   EngineCitySnapshot,
   EngineTileSnapshot,
   WorldgenPerfCaptureMetadata,
+  WorldgenScenePayload,
 } from '@civ/protocol';
 import type { Unit, WorldgenSettings } from '@civ/types';
 
@@ -34,24 +35,9 @@ export interface UnitFocusRequest {
   requestId: number;
 }
 
-export interface EngineEdgeOverlayConfig {
-  focusHexId?: string;
-  showAllEdges?: boolean;
-  showCornerMarkers?: boolean;
-}
-
-export interface EngineWrappedWorldConfig {
-  curvatureEnabled?: boolean;
-  curvatureFactor?: number;
-}
-
-export interface EngineCityBorderOverlayConfig {
-  territoryHexIds: readonly string[];
-  playerColor: string;
-  strokeDepth?: number;
-  glowDepth?: number;
-  glowOpacity?: number;
-}
+export type EngineEdgeOverlayConfig = NonNullable<WorldgenScenePayload['edgeOverlay']>;
+export type EngineWrappedWorldConfig = NonNullable<WorldgenScenePayload['wrappedWorld']>;
+export type EngineCityBorderOverlayConfig = NonNullable<WorldgenScenePayload['cityBorderOverlay']>;
 
 export interface EngineSceneData {
   width: number;

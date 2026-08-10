@@ -341,3 +341,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Classified every active portal/engine message into an exhaustive lane and direction map, canonicalized previously ad hoc wheel/debug messages and clicked-hex validation, typed the portal outbound bridge, and made reconnect queuing retain only the latest reconstructive bootstrap.
 **Reasoning:** ADR-003 requires the display-only engine boundary to remain explicit, while ADR-014 requires TypeScript to own contract shape; compile-time-exhaustive metadata and source-derived runtime direction checks keep code and documentation synchronized and prevent stale input from replaying after reconnect.
 **Debt introduced (if any):** None. Deep payload/origin hardening and telemetry normalization remain in the existing T-X023 and T-X024 tasks.
+
+### [2026-08-10] T-X023 — Engine Message Validation and Trust Boundary
+**Decision:** Added one protocol-owned deep parser for every portal-to-engine message, routed engine ingestion through a shared source/origin-verifying transport, required matching configured and referrer origins in embedded production, and made partial-message application return explicit scene-preserving fallback results.
+**Reasoning:** ADR-003 requires untrusted portal traffic to cross a narrow display-only boundary; ADR-005, ADR-006, and ADR-007 require accepted scene data to preserve the renderer and axial-world contracts; ADR-014 requires the TypeScript protocol source to own runtime contract truth instead of scattered component guards.
+**Debt introduced (if any):** None. Readiness and telemetry normalization remain assigned to T-X024.

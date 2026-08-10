@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WORLDGEN_SEARCH_UPDATED_EVENT } from "@/lib/worldgenShare";
-import { EngineProvider, normalizeEngineUrl } from "./EngineProvider";
+import { EngineProvider, getEngineOrigin, normalizeEngineUrl } from "./EngineProvider";
 
 function getEngineIframe(): HTMLIFrameElement {
   return screen.getByTitle("Game Engine") as HTMLIFrameElement;
@@ -20,8 +20,14 @@ function attachEngineWindow(iframe: HTMLIFrameElement, engineWindow: Window) {
   });
 }
 
-function dispatchEngineReady(engineWindow: Window) {
-  const readyEvent = new MessageEvent("message", { data: { type: "ENGINE_READY" } });
+function dispatchEngineReady(
+  engineWindow: Window,
+  origin = "http://localhost:5173",
+) {
+  const readyEvent = new MessageEvent("message", {
+    data: { type: "ENGINE_READY" },
+    origin,
+  });
   Object.defineProperty(readyEvent, "source", {
     configurable: true,
     value: engineWindow,
@@ -41,6 +47,10 @@ describe("EngineProvider", () => {
 
   it("normalizes local hostnames to http URLs", () => {
     expect(normalizeEngineUrl("localhost:5173")).toBe("http://localhost:5173");
+  });
+
+  it("fails closed instead of using a wildcard for an invalid engine URL", () => {
+    expect(getEngineOrigin("https://%")).toBeNull();
   });
 
   it("shows the engine unavailable overlay when the iframe never signals ready", () => {
@@ -70,6 +80,9 @@ describe("EngineProvider", () => {
     );
 
     expect(getEngineIframe()).toHaveAttribute("src", expect.stringContaining("renderProfile=lowPolyFacets"));
+    expect(getEngineIframe()).toHaveAttribute("referrerpolicy", "origin");
+    const frameUrl = new URL(getEngineIframe().src);
+    expect(frameUrl.searchParams.get("portalOrigin")).toBe(window.location.origin);
   });
 
   it("increments the iframe attempt when Retry now is clicked", () => {
@@ -180,5 +193,46 @@ describe("EngineProvider", () => {
 
     expect(screen.queryByTestId("engine-unavailable-overlay")).not.toBeInTheDocument();
     expect(getEngineIframe()).toHaveClass("opacity-100");
+  });
+
+  it("rejects readiness from the wrong engine origin", () => {
+    vi.useFakeTimers();
+
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    const engineWindow = createEngineWindow();
+    attachEngineWindow(getEngineIframe(), engineWindow);
+
+    act(() => {
+      dispatchEngineReady(engineWindow, "https://attacker.example");
+      vi.advanceTimersByTime(1601);
+    });
+
+    expect(screen.getByTestId("engine-unavailable-overlay")).toBeInTheDocument();
+    expect(getEngineIframe()).toHaveClass("opacity-0");
+  });
+
+  it("rejects readiness from a different window even at the engine origin", () => {
+    vi.useFakeTimers();
+
+    render(
+      <EngineProvider>
+        <div>portal shell</div>
+      </EngineProvider>,
+    );
+
+    attachEngineWindow(getEngineIframe(), createEngineWindow());
+
+    act(() => {
+      dispatchEngineReady(createEngineWindow());
+      vi.advanceTimersByTime(1601);
+    });
+
+    expect(screen.getByTestId("engine-unavailable-overlay")).toBeInTheDocument();
+    expect(getEngineIframe()).toHaveClass("opacity-0");
   });
 });
