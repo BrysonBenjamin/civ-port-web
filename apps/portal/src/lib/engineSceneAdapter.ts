@@ -101,6 +101,42 @@ export function buildEngineSceneFingerprint(
   });
 }
 
+/**
+ * Fingerprints renderer-owned tile fields while deliberately excluding the two
+ * bounded delta lanes: unit occupancy and active-player visibility. A unit
+ * move therefore stays on UPDATE_UNITS, while an improvement, city, border,
+ * resource, terrain, edge, or yield change replaces the authoritative scene.
+ */
+export function buildEngineMapFingerprint(
+  mapData: WorldgenScenePayload["mapData"],
+): string {
+  return JSON.stringify(
+    Object.keys(mapData)
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      .map((hexId) => {
+        const tile = mapData[hexId];
+        if (!tile) return [hexId, null];
+
+        return [
+          hexId,
+          tile.hex_id,
+          tile.coord.q,
+          tile.coord.r,
+          tile.baseTerrain,
+          tile.relief,
+          tile.feature,
+          tile.elevation ?? null,
+          tile.edges,
+          tile.yields,
+          tile.ownerId,
+          tile.improvement,
+          tile.resource,
+          tile.cityId,
+        ];
+      }),
+  );
+}
+
 function resolveEngineVisibility(
   visibility: EngineSceneGameState["players"][number]["visibility"][string] | undefined,
   fallback: number | undefined,

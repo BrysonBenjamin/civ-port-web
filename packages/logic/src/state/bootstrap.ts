@@ -218,7 +218,7 @@ export function createInitialStateFromSnapshot(
     cities: [],
     districts: [],
     unitSlots,
-    mapSize: { width: settings.mapSize, height: settings.mapSize },
+    mapSize: { width: snapshot.width, height: snapshot.height },
     actionHistory: [],
     globalModifiers: {},
     activeModifiers: [],

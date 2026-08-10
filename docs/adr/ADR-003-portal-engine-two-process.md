@@ -42,6 +42,11 @@ The engine is embedded as an `<iframe>` in the portal, or runs standalone
 Full type signatures: see `packages/protocol/src/index.ts` and
 `docs/architecture/ipc-protocol.md`.
 
+The production `/play` route must build `INIT_MAP` from the current
+`GameState.map`; worldgen analysis snapshots may retain diagnostics but are not
+alternate live worlds. `WORLDGEN_PREVIEW` is reserved for explicit tooling and
+stage inspection, and must not silently replace gameplay authority.
+
 ### Proposed: sequenceId (not yet implemented)
 
 For async request/response correlation (e.g., portal awaits engine

@@ -2,22 +2,30 @@ import { create } from "zustand";
 import type {
   BaseTerrainType,
   Command,
+  GeneratedWorldSnapshot,
   Tile,
   TerrainFeature,
   GameState,
   ReliefType,
   ValidationResult,
+  WorldgenCaptureRequest,
   WorldgenSettings,
 } from "@civ/logic";
 import { DEFAULT_TERRAIN_BASE_COLORS } from "@civ/assets";
 import {
-  createInitialState,
+  buildWorldgenOverlayColorsFromTiles,
+  createInitialStateFromSnapshot,
   DEFAULT_WORLDGEN_SETTINGS,
+  generateWorldSnapshot,
   getAction,
   produceNextState,
   resolveTileRelief,
   setupEventBus,
 } from "@civ/logic";
+import {
+  deriveWorldgenViewportDimensions,
+  normalizeWorldgenViewportSettings,
+} from "@/lib/worldgenViewport";
 
 // Register all built-in logic event listeners before the store processes any commands.
 setupEventBus();
@@ -65,6 +73,7 @@ export function tileColor(tile: Tile): string {
 interface GameStore {
   state: GameState;
   worldgen: Required<WorldgenSettings>;
+  worldSnapshot: GeneratedWorldSnapshot;
   selectedUnitId: string | null;
   selectedHexId: string | null;
   dispatch: (command: Command) => void;
@@ -73,6 +82,82 @@ interface GameStore {
   selectUnit: (unitId: string | null) => void;
   resetGame: (settings?: WorldgenSettings) => void;
 }
+
+export interface PlayGameSetup {
+  readonly state: GameState;
+  readonly worldgen: Required<WorldgenSettings>;
+  readonly worldSnapshot: GeneratedWorldSnapshot;
+}
+
+export function generatePlayWorldSnapshot(
+  settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
+  capture: WorldgenCaptureRequest = {},
+): GeneratedWorldSnapshot {
+  const requestedMapSize = settings.mapSize ?? DEFAULT_WORLDGEN_SETTINGS.mapSize;
+  const viewport = deriveWorldgenViewportDimensions(requestedMapSize);
+  const resolvedInput = normalizeWorldgenViewportSettings({
+    ...DEFAULT_WORLDGEN_SETTINGS,
+    ...settings,
+  } as Required<WorldgenSettings>);
+
+  return generateWorldSnapshot(
+    viewport.width,
+    viewport.height,
+    resolvedInput,
+    capture,
+  );
+}
+
+export function createPlayGameSetup(
+  settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
+): PlayGameSetup {
+  const worldSnapshot = generatePlayWorldSnapshot(settings);
+  const state = createInitialStateFromSnapshot(
+    worldSnapshot,
+    worldSnapshot.worldgen,
+  );
+
+  return {
+    state,
+    worldgen: worldSnapshot.worldgen,
+    worldSnapshot,
+  };
+}
+
+export function buildAuthoritativeGameSnapshot(
+  state: Pick<GameState, "map" | "mapSize" | "worldgen">,
+  worldSnapshot: GeneratedWorldSnapshot,
+): GeneratedWorldSnapshot {
+  const stateHexIds = Object.keys(state.map);
+  if (
+    state.mapSize.width !== worldSnapshot.width
+    || state.mapSize.height !== worldSnapshot.height
+    || stateHexIds.length !== Object.keys(worldSnapshot.map).length
+    || stateHexIds.some((hexId) => !Object.prototype.hasOwnProperty.call(worldSnapshot.map, hexId))
+  ) {
+    throw new Error(
+      "The retained world analysis does not match the authoritative GameState map topology.",
+    );
+  }
+  if (
+    state.worldgen
+    && JSON.stringify(state.worldgen) !== JSON.stringify(worldSnapshot.worldgen)
+  ) {
+    throw new Error(
+      "The retained world analysis does not match the authoritative GameState worldgen recipe.",
+    );
+  }
+
+  return {
+    ...worldSnapshot,
+    width: state.mapSize.width,
+    height: state.mapSize.height,
+    worldgen: state.worldgen ?? worldSnapshot.worldgen,
+    map: state.map,
+  };
+}
+
+export const buildPlayWorldOverlayColors = buildWorldgenOverlayColorsFromTiles;
 
 function syncSelection(
   state: GameState,
@@ -91,9 +176,10 @@ function syncSelection(
   };
 }
 
+const initialSetup = createPlayGameSetup();
+
 export const useGameStore = create<GameStore>((set, get) => ({
-  state: createInitialState(DEFAULT_WORLDGEN_SETTINGS),
-  worldgen: DEFAULT_WORLDGEN_SETTINGS,
+  ...initialSetup,
   selectedUnitId: null,
   selectedHexId: null,
 
@@ -141,14 +227,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   resetGame: (settings) => {
-    const worldgen = {
-      ...DEFAULT_WORLDGEN_SETTINGS,
-      ...(settings ?? {}),
-    } as Required<WorldgenSettings>;
+    const setup = createPlayGameSetup(settings);
 
     set({
-      state: createInitialState(worldgen),
-      worldgen,
+      ...setup,
       selectedUnitId: null,
       selectedHexId: null,
     });

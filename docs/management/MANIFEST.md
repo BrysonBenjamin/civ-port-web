@@ -16,6 +16,16 @@ the expected state hash. Existing `packages/logic` registries and the general
 rules DSL remain runtime-authoritative/inert until their later vertical
 migrations.
 
+**Wave 2 authoritative play world**: the portal now generates one retained
+world snapshot and bootstraps `GameState` from that exact snapshot. Live
+`/play` scene payloads project the current `GameState.map`, actual snapshot
+dimensions, gameplay entities, selection, and active-player visibility through
+`INIT_MAP`; `WORLDGEN_PREVIEW` is reserved for explicit developer stage
+inspection. Structural map changes invalidate the full scene while unit
+occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
+command picking, production/research decisions, and browser save/restore remain
+the next Wave 2 slices.
+
 ---
 
 ## Scaling Milestones

@@ -5,6 +5,7 @@ import type { Tile, Unit } from "@civ/types";
 import { describe, expect, it } from "vitest";
 import {
   buildEngineBootstrapMessage,
+  buildEngineMapFingerprint,
   buildEngineOverlayMessage,
   buildEnginePreviewMessage,
   buildEngineScenePayload,
@@ -304,5 +305,24 @@ describe("engineSceneAdapter", () => {
       ...gameState,
       activePlayerIndex: 1,
     })).not.toBe(fingerprint);
+  });
+
+  it("fingerprints authoritative map changes but ignores delta-owned fields", () => {
+    const baseline = buildEngineMapFingerprint({ "0,0": TILE });
+
+    expect(buildEngineMapFingerprint({
+      "0,0": { ...TILE, unitIds: ["unit-2"], visibility: 1 },
+    })).toBe(baseline);
+    expect(buildEngineMapFingerprint({
+      "0,0": {
+        ...TILE,
+        ownerId: "player-1",
+        improvement: "farm",
+        yields: { ...TILE.yields, matter: 3 },
+      },
+    })).not.toBe(baseline);
+    expect(buildEngineMapFingerprint({
+      "0,0": { ...TILE, cityId: "capital" },
+    })).not.toBe(baseline);
   });
 });

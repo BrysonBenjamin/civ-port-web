@@ -3,10 +3,6 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  buildWorldgenOverlayColorsFromTiles,
-  generateWorldSnapshot,
-} from "@civ/logic";
-import {
   type EngineSelectionPayload,
   type EngineRenderDebugEvent,
   type InputKeyEvent,
@@ -25,6 +21,8 @@ import {
   type PlayRenderProfile,
 } from "@/lib/playRenderProfiles";
 import {
+  buildEngineBootstrapMessage,
+  buildEngineMapFingerprint,
   buildEngineOverlayMessage,
   buildEnginePreviewMessage,
   buildEngineSceneFingerprint,
@@ -42,8 +40,12 @@ import {
   WORLDGEN_SEARCH_UPDATED_EVENT,
 } from "@/lib/worldgenShare";
 import { getWorldgenRecipeCaptureStages } from "@/lib/worldgenStudio";
-import { deriveWorldgenViewportDimensions, normalizeWorldgenViewportSettings } from "@/lib/worldgenViewport";
-import { useGameStore } from "@/store/useGameStore";
+import {
+  buildAuthoritativeGameSnapshot,
+  buildPlayWorldOverlayColors,
+  generatePlayWorldSnapshot,
+  useGameStore,
+} from "@/store/useGameStore";
 
 const DevGameStateInspector = process.env.NODE_ENV === "development"
   ? dynamic(
@@ -86,7 +88,10 @@ function roundPerformanceMetric(value: number): number {
 
 export default function PlayPage() {
   const worldgen = useGameStore((store) => store.worldgen);
+  const worldSnapshot = useGameStore((store) => store.worldSnapshot);
   const resetGame = useGameStore((store) => store.resetGame);
+  const gameStateMap = useGameStore((store) => store.state.map);
+  const gameStateMapSize = useGameStore((store) => store.state.mapSize);
   const gameStateUnits = useGameStore((store) => store.state.units);
   const gameStateCities = useGameStore((store) => store.state.cities);
   const gameStatePlayers = useGameStore((store) => store.state.players);
@@ -189,17 +194,25 @@ export default function PlayPage() {
     }
   }
 
+  const authoritativeSnapshot = useMemo(
+    () => buildAuthoritativeGameSnapshot(
+      {
+        map: gameStateMap,
+        mapSize: gameStateMapSize,
+        worldgen,
+      },
+      worldSnapshot,
+    ),
+    [gameStateMap, gameStateMapSize, worldSnapshot, worldgen],
+  );
   const snapshotMeasurement = useMemo(
-    () => measureSync(() => {
-      const viewport = deriveWorldgenViewportDimensions(worldgen.mapSize);
-      return generateWorldSnapshot(
-        viewport.width,
-        viewport.height,
-        normalizeWorldgenViewportSettings(worldgen),
-        stageInspectionEnabled ? { captureStages: WORLDGEN_STAGE_NAMES } : {},
-      );
-    }),
-    [stageInspectionEnabled, worldgen],
+    () => stageInspectionEnabled
+      ? measureSync(() => generatePlayWorldSnapshot(
+          worldgen,
+          { captureStages: WORLDGEN_STAGE_NAMES },
+        ))
+      : { value: authoritativeSnapshot, durationMs: 0 },
+    [authoritativeSnapshot, stageInspectionEnabled, worldgen],
   );
   const snapshot = snapshotMeasurement.value;
   const stageSnapshot = useMemo(
@@ -211,8 +224,12 @@ export default function PlayPage() {
     [snapshot, stageInspectionEnabled, stageSnapshot],
   );
   const scenePreview = scenePreviewMeasurement.value;
+  const engineMapFingerprint = useMemo(
+    () => buildEngineMapFingerprint(scenePreview.mapData),
+    [scenePreview.mapData],
+  );
   const overlayMeasurement = useMemo(
-    () => measureSync(() => buildWorldgenOverlayColorsFromTiles(scenePreview.tiles, snapshot.debug, layer)),
+    () => measureSync(() => buildPlayWorldOverlayColors(scenePreview.tiles, snapshot.debug, layer)),
     [layer, scenePreview.tiles, snapshot.debug],
   );
   const overlayColors = overlayMeasurement.value;
@@ -258,11 +275,13 @@ export default function PlayPage() {
       inspectionStage: stageInspectionEnabled ? inspectionStage : null,
       curvedHorizon,
       curvatureFactor,
+      engineMapFingerprint,
       engineSceneFingerprint,
     }),
     [
       curvedHorizon,
       curvatureFactor,
+      engineMapFingerprint,
       engineSceneFingerprint,
       inspectionStage,
       stageInspectionEnabled,
@@ -348,27 +367,35 @@ export default function PlayPage() {
     return () => setIframeClass("pointer-events-none scale-100");
   }, [setIframeClass]);
 
-  const sendWorldgenPreview = useCallback(() => {
+  const sendSceneSnapshot = useCallback(() => {
+    const sceneInput = {
+      width: snapshot.width,
+      height: snapshot.height,
+      mapData: scenePreview.mapData,
+      worldgen: snapshot.worldgen,
+      wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
+      overlayColors: overlayColors ?? undefined,
+      perfCapture: perfCaptureRef.current ?? undefined,
+      ...(stageInspectionEnabled
+        ? {}
+        : {
+            gameState: engineSceneGameState,
+            visibility: engineVisibility,
+            selection: engineSelection,
+          }),
+    };
+
     sendToEngine(
-      buildEnginePreviewMessage(
-        {
-          width: snapshot.width,
-          height: snapshot.height,
-          mapData: scenePreview.mapData,
-          gameState: engineSceneGameState,
-          visibility: engineVisibility,
-          selection: engineSelection,
-          worldgen: snapshot.worldgen,
-          wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
-          overlayColors: overlayColors ?? undefined,
-          perfCapture: perfCaptureRef.current ?? undefined,
-        },
-        {
-          previewKind: stageInspectionEnabled ? "stage" : "worldgen",
-          overlayLayerId: layer,
-          ...(stageInspectionEnabled ? { stage: inspectionStage } : {}),
-        },
-      ),
+      stageInspectionEnabled
+        ? buildEnginePreviewMessage(
+            sceneInput,
+            {
+              previewKind: "stage",
+              overlayLayerId: layer,
+              stage: inspectionStage,
+            },
+          )
+        : buildEngineBootstrapMessage(sceneInput),
     );
   }, [
     curvedHorizon,
@@ -405,8 +432,8 @@ export default function PlayPage() {
     lastVisibilityRef.current = null;
   }, [connected]);
 
-  // Send WORLDGEN_PREVIEW — skip if the engine already has this map at default view settings
-  // (e.g. navigated here from the landing page which already sent INIT_MAP with this seed)
+  // Live play always sends an authoritative INIT_MAP. WORLDGEN_PREVIEW is
+  // reserved for the explicitly enabled developer stage inspector.
   useEffect(() => {
     if (!connected) return;
     if (lastFullSceneKeyRef.current === fullSceneDispatchKey) return;
@@ -416,10 +443,10 @@ export default function PlayPage() {
     lastUnitKeyRef.current = unitDispatchKey;
     lastSelectionKeyRef.current = selectionDispatchKey;
     lastVisibilityRef.current = engineVisibility;
-    sendWorldgenPreview();
+    sendSceneSnapshot();
     const retryDelays = [250, 750, 1500];
     const timers = retryDelays.map((delay) => window.setTimeout(() => {
-      sendWorldgenPreview();
+      sendSceneSnapshot();
     }, delay));
     return () => {
       for (const timer of timers) {
@@ -432,19 +459,20 @@ export default function PlayPage() {
     fullSceneDispatchKey,
     layer,
     selectionDispatchKey,
-    sendWorldgenPreview,
+    sendSceneSnapshot,
     unitDispatchKey,
   ]);
 
   useEffect(() => {
     if (!connected) return;
+    if (stageInspectionEnabled) return;
     if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
     if (lastUnitKeyRef.current === unitDispatchKey) return;
 
     const plan = buildEngineUnitDeltaPlan(gameStateUnits);
     if (plan.kind === "bootstrap") {
       console.warn(`[Play] Unit delta fallback: ${plan.reason}`);
-      sendWorldgenPreview();
+      sendSceneSnapshot();
     } else if (plan.kind === "delta") {
       sendToEngine(plan.message);
     }
@@ -454,12 +482,14 @@ export default function PlayPage() {
     fullSceneDispatchKey,
     gameStateUnits,
     sendToEngine,
-    sendWorldgenPreview,
+    sendSceneSnapshot,
+    stageInspectionEnabled,
     unitDispatchKey,
   ]);
 
   useEffect(() => {
     if (!connected) return;
+    if (stageInspectionEnabled) return;
     if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
     if (lastSelectionKeyRef.current === selectionDispatchKey) return;
 
@@ -471,10 +501,12 @@ export default function PlayPage() {
     fullSceneDispatchKey,
     selectionDispatchKey,
     sendToEngine,
+    stageInspectionEnabled,
   ]);
 
   useEffect(() => {
     if (!connected) return;
+    if (stageInspectionEnabled) return;
     if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
     const previous = lastVisibilityRef.current;
     if (!previous) return;
@@ -482,7 +514,7 @@ export default function PlayPage() {
     const plan = buildEngineVisibilityDeltaPlan(previous, engineVisibility);
     if (plan.kind === "bootstrap") {
       console.warn(`[Play] Visibility delta fallback: ${plan.reason}`);
-      sendWorldgenPreview();
+      sendSceneSnapshot();
     } else if (plan.kind === "delta") {
       sendToEngine(plan.message);
     }
@@ -492,7 +524,8 @@ export default function PlayPage() {
     engineVisibility,
     fullSceneDispatchKey,
     sendToEngine,
-    sendWorldgenPreview,
+    sendSceneSnapshot,
+    stageInspectionEnabled,
   ]);
 
   useEffect(() => {
@@ -666,7 +699,7 @@ export default function PlayPage() {
           onStageInspectionEnabledChange={setStageInspectionEnabled}
           inspectionStage={inspectionStage}
           onInspectionStageChange={setInspectionStage}
-          onResetCamera={sendWorldgenPreview}
+          onResetCamera={sendSceneSnapshot}
         />
       </PlayStudioDock>
 
