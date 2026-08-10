@@ -32,7 +32,16 @@ describe("engine reconnect queue", () => {
       type: "FOCUS_HEX",
       coord: { q: 4, r: 2 },
     });
+    const afterSelection = enqueuePendingEngineMessage(afterDelta, {
+      type: "UPDATE_SELECTION",
+      selectedUnitId: null,
+      selectedHexId: "4,2",
+    });
+    const afterVisibility = enqueuePendingEngineMessage(afterSelection, {
+      type: "UPDATE_VISIBILITY",
+      updates: [{ hexId: "4,2", visibility: 2 }],
+    });
 
-    expect(afterDelta).toEqual([scene]);
+    expect(afterVisibility).toEqual([scene]);
   });
 });

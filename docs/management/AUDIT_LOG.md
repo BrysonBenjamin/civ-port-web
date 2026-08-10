@@ -346,3 +346,8 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Added one protocol-owned deep parser for every portal-to-engine message, routed engine ingestion through a shared source/origin-verifying transport, required matching configured and referrer origins in embedded production, and made partial-message application return explicit scene-preserving fallback results.
 **Reasoning:** ADR-003 requires untrusted portal traffic to cross a narrow display-only boundary; ADR-005, ADR-006, and ADR-007 require accepted scene data to preserve the renderer and axial-world contracts; ADR-014 requires the TypeScript protocol source to own runtime contract truth instead of scattered component guards.
 **Debt introduced (if any):** None. Readiness and telemetry normalization remain assigned to T-X024.
+
+### [2026-08-10] T-X022 — Lightweight Scene Delta Expansion
+**Decision:** Added bounded, protocol-owned unit, selection, and visibility deltas; limited full-scene invalidation to structural projections; and kept an authoritative bootstrap as the explicit budget, topology, and reconnect fallback.
+**Reasoning:** ADR-003 requires the engine to receive presentation projections rather than gameplay authority; ADR-005, ADR-006, and ADR-007 require deltas to preserve the renderer buffer and axial-world contracts; and ADR-014 requires validation and lane ownership to remain in the TypeScript protocol source. Keeping selection separate from imperative focus prevents UI intent from silently becoming a camera command, while atomic application preserves the last valid scene when a reference is stale.
+**Debt introduced (if any):** None. Existing large-map overlay scaling debt remains tracked by D-010.

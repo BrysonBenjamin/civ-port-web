@@ -187,6 +187,74 @@ export function applyPortalMessageToSceneData(
         sceneChanged: true,
       };
     }
+    case 'UPDATE_UNITS': {
+      for (const unit of message.units) {
+        if (!Object.prototype.hasOwnProperty.call(current.mapData, unit.position)) {
+          return rejectPortalMessage(
+            current,
+            message,
+            `UPDATE_UNITS unit ${JSON.stringify(unit.unit_id)} references off-scene tile ${JSON.stringify(unit.position)}.`,
+          );
+        }
+      }
+      return {
+        ok: true,
+        lane,
+        sceneData: { ...current, units: [...message.units] },
+        sceneChanged: true,
+      };
+    }
+    case 'UPDATE_SELECTION':
+      if (
+        message.selectedUnitId
+        && !current.units.some((unit) => unit.unit_id === message.selectedUnitId)
+      ) {
+        return rejectPortalMessage(
+          current,
+          message,
+          `UPDATE_SELECTION referenced unknown unit ${JSON.stringify(message.selectedUnitId)}.`,
+        );
+      }
+      if (
+        message.selectedHexId
+        && !Object.prototype.hasOwnProperty.call(current.mapData, message.selectedHexId)
+      ) {
+        return rejectPortalMessage(
+          current,
+          message,
+          `UPDATE_SELECTION referenced unknown hex ${JSON.stringify(message.selectedHexId)}.`,
+        );
+      }
+      return { ok: true, lane, sceneData: current, sceneChanged: false };
+    case 'UPDATE_VISIBILITY': {
+      for (const update of message.updates) {
+        if (!Object.prototype.hasOwnProperty.call(current.mapData, update.hexId)) {
+          return rejectPortalMessage(
+            current,
+            message,
+            `UPDATE_VISIBILITY referenced unknown hex ${JSON.stringify(update.hexId)}.`,
+          );
+        }
+      }
+
+      let sceneChanged = false;
+      const mapData = { ...current.mapData };
+      for (const update of message.updates) {
+        const tile = current.mapData[update.hexId]!;
+        if (tile.visibility === update.visibility) continue;
+        sceneChanged = true;
+        mapData[update.hexId] = { ...tile, visibility: update.visibility };
+      }
+      if (!sceneChanged) {
+        return { ok: true, lane, sceneData: current, sceneChanged: false };
+      }
+      return {
+        ok: true,
+        lane,
+        sceneData: { ...current, mapData },
+        sceneChanged: true,
+      };
+    }
     case 'UNIT_MOVE': {
       const unitIndex = current.units.findIndex((unit) => unit.unit_id === message.unitId);
       if (unitIndex === -1) {
@@ -269,6 +337,12 @@ export function summarizePortalMessage(message: PortalToEngineMessage): string {
       return `WORLDGEN_PREVIEW ${message.previewKind} ${message.width}x${message.height} (${Object.keys(message.mapData).length} tiles, ${message.units.length} units)${message.stage ? ` [stage=${message.stage}]` : ''}${message.overlayLayerId ? ` [layer=${message.overlayLayerId}]` : ''}${message.worldgen ? ` [${message.worldgen.mapType} seed=${message.worldgen.seed} rivers=${message.worldgen.riverDensity} wrap=${message.worldgen.isWrapped ? 'on' : 'off'}]` : ''}`;
     case 'UPDATE_OVERLAY':
       return `UPDATE_OVERLAY ${message.overlayLayerId ? `[layer=${message.overlayLayerId}] ` : ''}${message.overlayColors ? `(${message.overlayColors.length / 4} tiles)` : '[clear]'}`;
+    case 'UPDATE_UNITS':
+      return `UPDATE_UNITS (${message.units.length} units)`;
+    case 'UPDATE_SELECTION':
+      return `UPDATE_SELECTION unit=${message.selectedUnitId ?? 'none'} hex=${message.selectedHexId ?? 'none'}`;
+    case 'UPDATE_VISIBILITY':
+      return `UPDATE_VISIBILITY (${message.updates.length} tiles)`;
     case 'INPUT_CLICK':
       return `INPUT_CLICK (${message.clientX}, ${message.clientY})`;
     case 'INPUT_KEY':

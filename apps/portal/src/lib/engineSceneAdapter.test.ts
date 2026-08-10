@@ -1,5 +1,6 @@
 import { DEFAULT_WORLDGEN_SETTINGS } from "@civ/logic";
 import type { City, Player } from "@civ/logic";
+import { MAX_ENGINE_UNIT_DELTA_UNITS, MAX_ENGINE_VISIBILITY_DELTA_TILES } from "@civ/protocol";
 import type { Tile, Unit } from "@civ/types";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +9,10 @@ import {
   buildEnginePreviewMessage,
   buildEngineScenePayload,
   buildEngineSceneFingerprint,
+  buildEngineSelectionMessage,
+  buildEngineUnitDeltaPlan,
+  buildEngineVisibilityDeltaPlan,
+  buildEngineVisibilitySnapshot,
   type EngineSceneGameState,
 } from "./engineSceneAdapter";
 
@@ -209,7 +214,68 @@ describe("engineSceneAdapter", () => {
     });
   });
 
-  it("fingerprints only gameplay fields that can change the engine scene", () => {
+  it("projects active-player visibility and selection into a bootstrap", () => {
+    const gameState = buildGameState();
+    const visibility = buildEngineVisibilitySnapshot(
+      { "0,0": TILE },
+      { "0,0": "fog_of_war" },
+    );
+    const selection = { selectedUnitId: UNIT.unit_id, selectedHexId: "0,0" };
+    const message = buildEngineBootstrapMessage({
+      width: 1,
+      height: 1,
+      mapData: { "0,0": TILE },
+      gameState,
+      visibility,
+      selection,
+    });
+
+    expect(message.mapData["0,0"]?.visibility).toBe(1);
+    expect(message.selection).toEqual(selection);
+    expect(buildEngineVisibilitySnapshot({ "0,0": TILE }, {})).toEqual({ "0,0": 0 });
+  });
+
+  it("builds bounded unit, selection, and visibility delta plans", () => {
+    expect(buildEngineUnitDeltaPlan([UNIT])).toEqual({
+      kind: "delta",
+      message: { type: "UPDATE_UNITS", units: [UNIT] },
+    });
+    expect(buildEngineUnitDeltaPlan(Array.from(
+      { length: MAX_ENGINE_UNIT_DELTA_UNITS + 1 },
+      (_, index) => ({ ...UNIT, unit_id: `unit-${index}` }),
+    ))).toMatchObject({ kind: "bootstrap" });
+
+    expect(buildEngineSelectionMessage({
+      selectedUnitId: UNIT.unit_id,
+      selectedHexId: "0,0",
+    })).toEqual({
+      type: "UPDATE_SELECTION",
+      selectedUnitId: UNIT.unit_id,
+      selectedHexId: "0,0",
+    });
+
+    expect(buildEngineVisibilityDeltaPlan(
+      { "0,0": 2, "1,0": 2 },
+      { "0,0": 1, "1,0": 2 },
+    )).toEqual({
+      kind: "delta",
+      message: {
+        type: "UPDATE_VISIBILITY",
+        updates: [{ hexId: "0,0", visibility: 1 }],
+      },
+    });
+    expect(buildEngineVisibilityDeltaPlan({ "0,0": 2 }, { "0,0": 2 })).toEqual({ kind: "none" });
+    expect(buildEngineVisibilityDeltaPlan({ "0,0": 2 }, { "1,0": 2 })).toMatchObject({ kind: "bootstrap" });
+
+    const previous = Object.fromEntries(Array.from(
+      { length: MAX_ENGINE_VISIBILITY_DELTA_TILES + 1 },
+      (_, index) => [`${index},0`, 2 as const],
+    ));
+    const next = Object.fromEntries(Object.keys(previous).map((hexId) => [hexId, 1 as const]));
+    expect(buildEngineVisibilityDeltaPlan(previous, next)).toMatchObject({ kind: "bootstrap" });
+  });
+
+  it("fingerprints only structural fields that still require a bootstrap", () => {
     const gameState = buildGameState();
     const fingerprint = buildEngineSceneFingerprint(gameState);
 
@@ -223,7 +289,16 @@ describe("engineSceneAdapter", () => {
     expect(buildEngineSceneFingerprint({
       ...gameState,
       units: [{ ...UNIT, position: "1,0" }],
-    })).not.toBe(fingerprint);
+    })).toBe(fingerprint);
+
+    expect(buildEngineSceneFingerprint({
+      ...gameState,
+      players: gameState.players.map((player, index) => (
+        index === gameState.activePlayerIndex
+          ? { ...player, visibility: { "0,0": "visible" } }
+          : player
+      )),
+    })).toBe(fingerprint);
 
     expect(buildEngineSceneFingerprint({
       ...gameState,

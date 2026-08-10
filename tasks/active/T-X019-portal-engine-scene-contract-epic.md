@@ -37,7 +37,7 @@ without constant integration churn.
   stabilization)
 - [x] `T-X021` — classify protocol lanes and synchronize source-vs-doc
   expectations (`wave-3`, stabilization)
-- [ ] `T-X022` — expand the lightweight delta path for unit, selection, focus, and
+- [x] `T-X022` — expand the lightweight delta path for unit, selection, focus, and
   visibility updates (`wave-3`, stabilization)
 - [x] `T-X023` — harden engine-side message validation and fallback behavior
   (`wave-3`, stabilization)

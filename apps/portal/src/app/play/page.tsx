@@ -8,6 +8,7 @@ import {
 } from "@civ/logic";
 import {
   isHexClickedEvent,
+  type EngineSelectionPayload,
   type EnginePerfMetricEvent,
   type EngineRenderDebugEvent,
   type InputKeyEvent,
@@ -29,6 +30,11 @@ import {
   buildEngineOverlayMessage,
   buildEnginePreviewMessage,
   buildEngineSceneFingerprint,
+  buildEngineSelectionMessage,
+  buildEngineUnitDeltaPlan,
+  buildEngineVisibilityDeltaPlan,
+  buildEngineVisibilitySnapshot,
+  type EngineVisibilitySnapshot,
   type EngineSceneGameState,
 } from "@/lib/engineSceneAdapter";
 import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
@@ -129,17 +135,22 @@ export default function PlayPage() {
   const gameStateCities = useGameStore((store) => store.state.cities);
   const gameStatePlayers = useGameStore((store) => store.state.players);
   const gameStateActivePlayerIndex = useGameStore((store) => store.state.activePlayerIndex);
+  const selectedUnitId = useGameStore((store) => store.selectedUnitId);
+  const selectedHexId = useGameStore((store) => store.selectedHexId);
+  const selectHex = useGameStore((store) => store.selectHex);
   const { connected, sendToEngine, onEngineMessage, setIframeClass } = useEngine();
   const perfLogRef = useRef<string | null>(null);
   const perfCaptureRef = useRef<WorldgenPerfCaptureMetadata | null>(null);
   const lastFullSceneKeyRef = useRef<string | null>(null);
   const lastOverlayKeyRef = useRef<string | null>(null);
+  const lastUnitKeyRef = useRef<string | null>(null);
+  const lastSelectionKeyRef = useRef<string | null>(null);
+  const lastVisibilityRef = useRef<EngineVisibilitySnapshot | null>(null);
 
   const [showDebugInspector, setShowDebugInspector] = useState(false);
   const [layer, setLayer] = useState<PlaygroundLayer>("terrain");
   const [curvedHorizon, setCurvedHorizon] = useState(false);
   const [curvatureFactor, setCurvatureFactor] = useState(0.0015);
-  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
   const [stageInspectionEnabled, setStageInspectionEnabled] = useState(false);
   const [inspectionStage, setInspectionStage] = useState<WorldgenStageName>("assembly");
   const [locationSearch, setLocationSearch] = useState(
@@ -249,6 +260,26 @@ export default function PlayPage() {
     [layer, scenePreview.tiles, snapshot.debug],
   );
   const overlayColors = overlayMeasurement.value;
+  const activePlayerVisibility = gameStatePlayers[gameStateActivePlayerIndex]?.visibility;
+  const engineVisibility = useMemo(
+    () => buildEngineVisibilitySnapshot(
+      scenePreview.mapData,
+      stageInspectionEnabled ? undefined : activePlayerVisibility,
+    ),
+    [activePlayerVisibility, scenePreview.mapData, stageInspectionEnabled],
+  );
+  const engineSelection = useMemo<EngineSelectionPayload>(() => ({
+    selectedUnitId,
+    selectedHexId,
+  }), [selectedHexId, selectedUnitId]);
+  const unitDispatchKey = useMemo(
+    () => JSON.stringify(gameStateUnits),
+    [gameStateUnits],
+  );
+  const selectionDispatchKey = useMemo(
+    () => JSON.stringify(engineSelection),
+    [engineSelection],
+  );
   const engineSceneGameState = useMemo<EngineSceneGameState>(() => ({
     units: gameStateUnits,
     cities: gameStateCities,
@@ -271,7 +302,6 @@ export default function PlayPage() {
       inspectionStage: stageInspectionEnabled ? inspectionStage : null,
       curvedHorizon,
       curvatureFactor,
-      selectedHexId,
       engineSceneFingerprint,
     }),
     [
@@ -279,7 +309,6 @@ export default function PlayPage() {
       curvatureFactor,
       engineSceneFingerprint,
       inspectionStage,
-      selectedHexId,
       stageInspectionEnabled,
       worldgen,
     ],
@@ -378,11 +407,10 @@ export default function PlayPage() {
           height: snapshot.height,
           mapData: scenePreview.mapData,
           gameState: engineSceneGameState,
+          visibility: engineVisibility,
+          selection: engineSelection,
           worldgen: snapshot.worldgen,
           wrappedWorld: { curvatureEnabled: curvedHorizon, curvatureFactor },
-          edgeOverlay: selectedHexId
-            ? { focusHexId: selectedHexId, showAllEdges: true }
-            : undefined,
           overlayColors: overlayColors ?? undefined,
           perfCapture: perfCaptureRef.current ?? undefined,
         },
@@ -396,11 +424,12 @@ export default function PlayPage() {
   }, [
     curvedHorizon,
     curvatureFactor,
+    engineSelection,
     engineSceneGameState,
+    engineVisibility,
     inspectionStage,
     layer,
     overlayColors,
-    selectedHexId,
     scenePreview.mapData,
     stageInspectionEnabled,
     sendToEngine,
@@ -422,6 +451,9 @@ export default function PlayPage() {
     if (connected) return;
     lastFullSceneKeyRef.current = null;
     lastOverlayKeyRef.current = null;
+    lastUnitKeyRef.current = null;
+    lastSelectionKeyRef.current = null;
+    lastVisibilityRef.current = null;
   }, [connected]);
 
   // Send WORLDGEN_PREVIEW — skip if the engine already has this map at default view settings
@@ -432,7 +464,11 @@ export default function PlayPage() {
 
     lastFullSceneKeyRef.current = fullSceneDispatchKey;
     lastOverlayKeyRef.current = `${fullSceneDispatchKey}|layer:${layer}`;
-    const retryDelays = [0, 250, 750, 1500];
+    lastUnitKeyRef.current = unitDispatchKey;
+    lastSelectionKeyRef.current = selectionDispatchKey;
+    lastVisibilityRef.current = engineVisibility;
+    sendWorldgenPreview();
+    const retryDelays = [250, 750, 1500];
     const timers = retryDelays.map((delay) => window.setTimeout(() => {
       sendWorldgenPreview();
     }, delay));
@@ -441,7 +477,74 @@ export default function PlayPage() {
         window.clearTimeout(timer);
       }
     };
-  }, [connected, fullSceneDispatchKey, layer, sendWorldgenPreview]);
+  }, [
+    connected,
+    engineVisibility,
+    fullSceneDispatchKey,
+    layer,
+    selectionDispatchKey,
+    sendWorldgenPreview,
+    unitDispatchKey,
+  ]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
+    if (lastUnitKeyRef.current === unitDispatchKey) return;
+
+    const plan = buildEngineUnitDeltaPlan(gameStateUnits);
+    if (plan.kind === "bootstrap") {
+      console.warn(`[Play] Unit delta fallback: ${plan.reason}`);
+      sendWorldgenPreview();
+    } else if (plan.kind === "delta") {
+      sendToEngine(plan.message);
+    }
+    lastUnitKeyRef.current = unitDispatchKey;
+  }, [
+    connected,
+    fullSceneDispatchKey,
+    gameStateUnits,
+    sendToEngine,
+    sendWorldgenPreview,
+    unitDispatchKey,
+  ]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
+    if (lastSelectionKeyRef.current === selectionDispatchKey) return;
+
+    sendToEngine(buildEngineSelectionMessage(engineSelection));
+    lastSelectionKeyRef.current = selectionDispatchKey;
+  }, [
+    connected,
+    engineSelection,
+    fullSceneDispatchKey,
+    selectionDispatchKey,
+    sendToEngine,
+  ]);
+
+  useEffect(() => {
+    if (!connected) return;
+    if (lastFullSceneKeyRef.current !== fullSceneDispatchKey) return;
+    const previous = lastVisibilityRef.current;
+    if (!previous) return;
+
+    const plan = buildEngineVisibilityDeltaPlan(previous, engineVisibility);
+    if (plan.kind === "bootstrap") {
+      console.warn(`[Play] Visibility delta fallback: ${plan.reason}`);
+      sendWorldgenPreview();
+    } else if (plan.kind === "delta") {
+      sendToEngine(plan.message);
+    }
+    lastVisibilityRef.current = engineVisibility;
+  }, [
+    connected,
+    engineVisibility,
+    fullSceneDispatchKey,
+    sendToEngine,
+    sendWorldgenPreview,
+  ]);
 
   useEffect(() => {
     if (!connected) return;
@@ -458,7 +561,7 @@ export default function PlayPage() {
   useEffect(() => {
     return onEngineMessage((data) => {
       if (isHexClickedEvent(data)) {
-        setSelectedHexId(`${data.coord.q},${data.coord.r}`);
+        selectHex(`${data.coord.q},${data.coord.r}`);
         return;
       }
 
@@ -482,7 +585,7 @@ export default function PlayPage() {
       };
       console.log("[Perf][play]", JSON.stringify(data));
     });
-  }, [onEngineMessage]);
+  }, [onEngineMessage, selectHex]);
 
   // Forward arrow key events to the engine
   useEffect(() => {

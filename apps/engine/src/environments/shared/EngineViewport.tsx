@@ -669,14 +669,15 @@ function StandardizedCameraController({
   const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
   const actualZoomDistanceRef = useRef(0);
   const desiredZoomDistanceRef = useRef(0);
+  const sceneWidth = sceneData?.width;
 
   const frame = useMemo(
     () => (
-      sceneData && worldBounds
-        ? createCameraAxisFrame(worldBounds, sceneData.width)
+      sceneWidth !== undefined && worldBounds
+        ? createCameraAxisFrame(worldBounds, sceneWidth)
         : null
     ),
-    [sceneData, worldBounds],
+    [sceneWidth, worldBounds],
   );
   const wrapEastWest = (cameraPolicy.wrapEastWest ?? false) && (sceneData?.worldgen?.isWrapped ?? false);
   const horizontalSpeed = cameraPolicy.horizontalSpeed ?? 18;
@@ -1119,7 +1120,9 @@ interface EngineViewportProps {
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
   cameraPolicy?: EngineCameraPolicy;
+  worldBoundsOverride?: WorldBounds;
   selectedUnitId?: string | null;
+  selectedHexId?: string | null;
   focusRequest?: UnitFocusRequest | null;
   background?: string;
   parchmentVariant?: ParchmentVariant;
@@ -1139,7 +1142,9 @@ export default function EngineViewport({
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
   cameraPolicy,
+  worldBoundsOverride,
   selectedUnitId,
+  selectedHexId,
   focusRequest,
   background = '#2d1a0a',
   parchmentVariant = 'textured',
@@ -1150,6 +1155,12 @@ export default function EngineViewport({
   canvasOverlay,
   children,
 }: EngineViewportProps) {
+  const sceneMapData = sceneData?.mapData;
+  const sceneWidth = sceneData?.width;
+  const sceneHeight = sceneData?.height;
+  const sceneWorldgen = sceneData?.worldgen;
+  const sceneWrappedWorld = sceneData?.wrappedWorld;
+  const sceneEdgeOverlay = sceneData?.edgeOverlay;
   const initialParams = useMemo(
     () => (typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search)),
     [],
@@ -1162,8 +1173,8 @@ export default function EngineViewport({
   const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
   const enableSceneShadows = renderProfileConfig.enableSceneShadows;
   const terrainSurfaceSampler = useMemo(
-    () => (sceneData ? createTerrainSurfaceSampler(sceneData.mapData, renderProfile) : undefined),
-    [renderProfile, sceneData],
+    () => (sceneMapData ? createTerrainSurfaceSampler(sceneMapData, renderProfile) : undefined),
+    [renderProfile, sceneMapData],
   );
 
   // Lower elevation = sun closer to horizon = longer side-cast shadows that
@@ -1199,20 +1210,33 @@ export default function EngineViewport({
   );
   const mapBuffer = useMemo(
     () => (
-      sceneData
-        ? generateMapBuffer(sceneData.width, sceneData.height, sceneData.mapData)
+      sceneMapData && sceneWidth !== undefined && sceneHeight !== undefined
+        ? generateMapBuffer(sceneWidth, sceneHeight, sceneMapData)
         : null
     ),
-    [sceneData],
+    [sceneHeight, sceneMapData, sceneWidth],
   );
-  const worldBounds = useMemo(
+  const computedWorldBounds = useMemo(
     () => (
-      sceneData
-        ? computeWorldBoundsFromMapData(sceneData.mapData)
-          ?? computeWorldBounds(sceneData.width, sceneData.height)
+      !worldBoundsOverride && sceneMapData && sceneWidth !== undefined && sceneHeight !== undefined
+        ? computeWorldBoundsFromMapData(sceneMapData)
+          ?? computeWorldBounds(sceneWidth, sceneHeight)
         : null
     ),
-    [sceneData],
+    [sceneHeight, sceneMapData, sceneWidth, worldBoundsOverride],
+  );
+  const worldBounds = worldBoundsOverride ?? computedWorldBounds;
+  const effectiveEdgeOverlay = useMemo(
+    () => (
+      selectedHexId
+        ? {
+          ...sceneEdgeOverlay,
+          focusHexId: selectedHexId,
+          showAllEdges: sceneEdgeOverlay?.showAllEdges ?? true,
+        }
+        : sceneEdgeOverlay
+    ),
+    [sceneEdgeOverlay, selectedHexId],
   );
   const { parchmentTexture, inkCloudMaskTexture } = useCartographicTextureAssets();
   const rendererRef = useRef<WebGPURenderer | null>(null);
@@ -1264,24 +1288,24 @@ export default function EngineViewport({
   );
   const wrappedWorldBands = useMemo(
     () => (
-      sceneData
-        ? buildWrappedWorldBands(sceneData.width, sceneData.worldgen)
+      sceneWidth !== undefined
+        ? buildWrappedWorldBands(sceneWidth, sceneWorldgen)
         : [{ key: 'center', x: 0, z: 0 }]
     ),
-    [sceneData],
+    [sceneWidth, sceneWorldgen],
   );
   const curvature = useMemo<WorldCurvatureSettings | null>(
     () => (
-      sceneData?.wrappedWorld?.curvatureEnabled
+      sceneWrappedWorld?.curvatureEnabled
         ? {
           enabled: true,
-          factor: sceneData.wrappedWorld.curvatureFactor ?? 0.0015,
+          factor: sceneWrappedWorld.curvatureFactor ?? 0.0015,
           focusX: cameraTarget[0],
           focusZ: cameraTarget[2],
         }
         : null
     ),
-    [cameraTarget, sceneData],
+    [cameraTarget, sceneWrappedWorld],
   );
   const orbitDistanceLimits = useMemo(() => {
     const worldSpan = worldBounds ? Math.max(worldBounds.worldWidth, worldBounds.worldHeight) : 120;
@@ -1301,7 +1325,7 @@ export default function EngineViewport({
     let visibleFeatureTiles = 0;
     let fogFeatureTiles = 0;
 
-    for (const tile of Object.values(sceneData?.mapData ?? {})) {
+    for (const tile of Object.values(sceneMapData ?? {})) {
       if (tile.feature !== 'woods' && tile.feature !== 'rainforest') {
         continue;
       }
@@ -1326,19 +1350,19 @@ export default function EngineViewport({
       visibleFeatureTiles,
       fogFeatureTiles,
     };
-  }, [sceneData?.mapData]);
+  }, [sceneMapData]);
   const lowPolySceneDebugPreview = useMemo<LowPolySceneDebugSnapshot | null>(() => {
-    if (!renderDebugEnabled || !lowPolySceneTheme || !sceneData) {
+    if (!renderDebugEnabled || !lowPolySceneTheme || !sceneMapData) {
       return null;
     }
 
     return buildLowPolySceneDebugSnapshot(
-      sceneData.mapData,
+      sceneMapData,
       terrainSurfaceSampler,
       wrappedWorldBands[0] ?? { key: 'center', x: 0, z: 0 },
       curvature,
     );
-  }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneData, terrainSurfaceSampler, wrappedWorldBands]);
+  }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneMapData, terrainSurfaceSampler, wrappedWorldBands]);
   // When the render profile switches away from the low-poly theme, drop any
   // captured debug snapshot. Done during render (guarded so it runs at most
   // once per transition) instead of in an effect to avoid a cascading render.
@@ -1507,7 +1531,7 @@ export default function EngineViewport({
               <HexEdgeOverlay
                 key={`edge-overlay:${band.key}`}
                 mapData={sceneData.mapData}
-                edgeOverlay={sceneData.edgeOverlay}
+                edgeOverlay={effectiveEdgeOverlay}
                 renderProfile={renderProfile}
                 wrapBand={band}
                 curvature={curvature}

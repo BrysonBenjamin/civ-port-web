@@ -49,6 +49,9 @@ map instead of maintaining another message-name list.
 | Portal → Engine | `INIT_MAP` | `bootstrap` | Install the authoritative gameplay scene projection. |
 | Portal → Engine | `WORLDGEN_PREVIEW` | `bootstrap` | Replace the scene with a deterministic preview or stage snapshot. |
 | Portal → Engine | `UPDATE_OVERLAY` | `visual-delta` | Replace or clear the per-tile overlay buffer. |
+| Portal → Engine | `UPDATE_UNITS` | `visual-delta` | Atomically replace the bounded renderer unit projection. |
+| Portal → Engine | `UPDATE_SELECTION` | `visual-delta` | Replace portal-owned unit and hex selection without moving the camera. |
+| Portal → Engine | `UPDATE_VISIBILITY` | `visual-delta` | Apply a bounded atomic batch of tile visibility changes. |
 | Portal → Engine | `UNIT_MOVE` | `visual-delta` | Update a rendered unit position after portal-side game logic accepts movement. |
 | Portal → Engine | `FOCUS_UNIT` | `visual-delta` | Focus the camera on a rendered unit. |
 | Portal → Engine | `FOCUS_HEX` | `visual-delta` | Focus the camera on a hex coordinate. |
@@ -69,6 +72,9 @@ type PortalToEngineMessage =
   | InitMapEvent
   | WorldgenPreviewEvent
   | UpdateOverlayEvent
+  | UpdateUnitsEvent
+  | UpdateSelectionEvent
+  | UpdateVisibilityEvent
   | InputClickEvent
   | InputKeyEvent
   | InputWheelEvent
@@ -151,6 +157,59 @@ type UnitMoveEvent = {
 `UNIT_MOVE` is not an engine-owned gameplay command. The portal first dispatches
 the authoritative `MOVE_UNIT` command through `useGameStore`; this message only
 projects an accepted position into the display process.
+
+`UNIT_MOVE` remains the narrow animation-friendly position event. `/play` uses
+`UPDATE_UNITS` for authoritative unit snapshots because movement also changes
+movement points and other commands can add, remove, heal, or damage units.
+
+### `UPDATE_UNITS`
+
+Atomically replaces the renderer's complete unit projection without resending
+terrain, cities, overlays, or world settings.
+
+```typescript
+type UpdateUnitsEvent = {
+  type: "UPDATE_UNITS";
+  units: readonly Unit[];
+};
+```
+
+The delta is capped at 512 units. Larger unit projections use a full bootstrap;
+bootstrap validation has its own 4,096-unit renderer safety budget.
+
+### `UPDATE_SELECTION`
+
+Selection is stateful presentation data and is deliberately separate from
+camera focus.
+
+```typescript
+type UpdateSelectionEvent = {
+  type: "UPDATE_SELECTION";
+  selectedUnitId: string | null;
+  selectedHexId: string | null;
+};
+```
+
+Both references must exist in the active scene when non-null. Clearing either
+selection is explicit through `null`.
+
+### `UPDATE_VISIBILITY`
+
+Applies an all-or-nothing batch of fog-of-war values (`0` unexplored, `1` fog,
+`2` visible) while retaining unchanged tile objects.
+
+```typescript
+type UpdateVisibilityEvent = {
+  type: "UPDATE_VISIBILITY";
+  updates: readonly {
+    hexId: string;
+    visibility: 0 | 1 | 2;
+  }[];
+};
+```
+
+The batch is capped at 2,048 unique tiles. A larger update or a visibility-map
+topology change falls back to the current authoritative bootstrap.
 
 ### `FOCUS_UNIT`
 
@@ -271,7 +330,7 @@ the deterministic game state machine.
 Portal                                           Engine
   │                                                │
   ├── bootstrap: INIT_MAP / WORLDGEN_PREVIEW ─────►│
-  ├── visual-delta: overlay / unit / focus ───────►│
+  ├── visual-delta: overlay / units / selection / visibility / focus ─►│
   ├── input-relay: click / key / wheel ───────────►│
   │◄─ input-relay: clicked / hovered / unhovered ──┤
   │◄─ telemetry: ready / perf / render-debug ──────┤
@@ -284,6 +343,9 @@ Portal                                           Engine
   decision.
 - The engine owns rendering, animation, camera state, and picking only.
 - A bootstrap message is the fallback whenever a delta cannot be safely applied.
+- `/play` fingerprints structural scene state separately from units, selection,
+  and visibility. Small changes use their state-oriented deltas; city/border
+  changes and over-budget batches resend the authoritative bootstrap.
 - While the renderer is disconnected, the portal retains only the latest
   bootstrap. It drops input and visual deltas so stale key, wheel, focus, or
   animation messages cannot replay after the readiness handshake.
@@ -314,11 +376,16 @@ state:
 | Valid bootstrap | Replace the scene after renderer-buffer validation. | Reset presentation focus and stop readiness retries. |
 | Delta or relayed input before bootstrap | Ignore explicitly. | Await the next valid bootstrap. |
 | Overlay length differs from `width × height × 4` | Ignore explicitly. | Preserve the current overlay and scene. |
+| Unit snapshot exceeds its delta budget | Portal sends a bootstrap instead. | Full scene replacement is explicit and authoritative. |
+| Unit snapshot contains an off-scene position | Ignore the entire snapshot. | Preserve every previously rendered unit. |
+| Selection references an unknown unit or hex | Ignore the selection update. | Preserve current selection and scene state. |
+| Visibility batch contains an unknown hex | Ignore the entire batch. | Preserve every current tile visibility value. |
+| Visibility batch exceeds its budget or changes topology | Portal sends a bootstrap instead. | Full scene replacement carries the complete visibility projection. |
 | Unit move references an unknown unit or target tile | Ignore explicitly. | Preserve the current scene; the next bootstrap is the recovery snapshot. |
 | Focus references an unknown unit or hex | Ignore explicitly. | Preserve the current presentation state. |
 
 Bootstrap parsing also enforces safe-integer dimensions and coordinates, a
-bounded renderer tile budget, complete tile/unit/city shapes, coherent map keys
+bounded renderer tile and unit budgets, complete tile/unit/city shapes, coherent map keys
 and entity references, finite typed overlay values, and valid optional scene
 configuration. Accepted tiles receive one renderer normalization for omitted
 visibility and elevation so GPU terrain and CPU overlays use the same fallback.

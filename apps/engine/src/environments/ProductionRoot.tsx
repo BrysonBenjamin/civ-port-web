@@ -21,7 +21,9 @@ import { isEngineRenderProfile } from './shared/renderProfiles';
 
 const CAMERA_YAW_DEGREES = -30;
 
-function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset | null {
+type ProductionViewportPreset = EngineViewportPreset & { worldBounds: NonNullable<ReturnType<typeof computeWorldBoundsFromMapData>> };
+
+function buildViewportPreset(sceneData: EngineSceneData): ProductionViewportPreset | null {
   const bounds = computeWorldBoundsFromMapData(sceneData.mapData);
   if (!bounds) return null;
 
@@ -50,7 +52,7 @@ function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset |
     followDamping: 9,
   };
 
-  return { cameraPosition, cameraTarget, cameraPolicy };
+  return { cameraPosition, cameraTarget, cameraPolicy, worldBounds: bounds };
 }
 
 function resolveProductionRenderProfile(): EngineRenderProfile {
@@ -98,6 +100,8 @@ export function ProductionRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
   const sceneDataRef = useRef<EngineSceneData | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+  const [viewportPreset, setViewportPreset] = useState<ProductionViewportPreset | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
   const renderProfile = useMemo(() => resolveProductionRenderProfile(), []);
@@ -119,7 +123,9 @@ export function ProductionRoot() {
       }
 
       if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
-        setSelectedUnitId(null);
+        setViewportPreset(buildViewportPreset(application.sceneData));
+        setSelectedUnitId(message.selection?.selectedUnitId ?? null);
+        setSelectedHexId(message.selection?.selectedHexId ?? null);
         setFocusRequest(null);
         if (readyPing !== null) {
           window.clearInterval(readyPing);
@@ -128,9 +134,22 @@ export function ProductionRoot() {
         return;
       }
 
+      if (message.type === 'UPDATE_SELECTION') {
+        setSelectedUnitId(message.selectedUnitId);
+        setSelectedHexId(message.selectedHexId);
+        return;
+      }
+
+      if (message.type === 'UPDATE_UNITS') {
+        setSelectedUnitId((current) => (
+          current && !message.units.some((unit) => unit.unit_id === current)
+            ? null
+            : current
+        ));
+      }
+
       if (message.type === 'FOCUS_UNIT') {
         focusRequestIdRef.current += 1;
-        setSelectedUnitId(message.unitId);
         setFocusRequest({
           unitId: message.unitId,
           requestId: focusRequestIdRef.current,
@@ -161,11 +180,6 @@ export function ProductionRoot() {
     };
   }, []);
 
-  const viewportPreset = useMemo(
-    () => (sceneData ? buildViewportPreset(sceneData) : null),
-    [sceneData],
-  );
-
   if (!sceneData) {
     return <ProductionLoadingState />;
   }
@@ -176,10 +190,12 @@ export function ProductionRoot() {
       renderProfile={renderProfile}
       parchmentVariant={parchmentVariant}
       selectedUnitId={selectedUnitId}
+      selectedHexId={selectedHexId}
       focusRequest={focusRequest}
       cameraPosition={viewportPreset?.cameraPosition}
       fallbackCameraTarget={viewportPreset?.cameraTarget}
       cameraPolicy={viewportPreset?.cameraPolicy}
+      worldBoundsOverride={viewportPreset?.worldBounds}
     />
   );
 }

@@ -132,6 +132,7 @@ export function SandboxRoot() {
   const [eventLog, setEventLog] = useState<SandboxLogEntry[]>([]);
   const [viewportPreset, setViewportPreset] = useState<EngineViewportPreset | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
   const handleClearEventLog = useCallback(() => {
@@ -208,15 +209,36 @@ export function SandboxRoot() {
     }
 
     if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
-      setSelectedUnitId(null);
+      setSelectedUnitId(message.selection?.selectedUnitId ?? null);
+      setSelectedHexId(message.selection?.selectedHexId ?? null);
       setFocusRequest(null);
+    }
+
+    if (message.type === 'UPDATE_SELECTION') {
+      setSelectedUnitId(message.selectedUnitId);
+      setSelectedHexId(message.selectedHexId);
+    }
+
+    if (message.type === 'UPDATE_UNITS') {
+      setSelectedUnitId((current) => (
+        current && !message.units.some((unit) => unit.unit_id === current)
+          ? null
+          : current
+      ));
     }
 
     if (message.type === 'FOCUS_UNIT') {
       focusRequestIdRef.current += 1;
-      setSelectedUnitId(message.unitId);
       setFocusRequest({
         unitId: message.unitId,
+        requestId: focusRequestIdRef.current,
+      });
+    }
+
+    if (message.type === 'FOCUS_HEX') {
+      focusRequestIdRef.current += 1;
+      setFocusRequest({
+        hexCoord: message.coord,
         requestId: focusRequestIdRef.current,
       });
     }
@@ -238,6 +260,7 @@ export function SandboxRoot() {
       sceneDataRef.current = nextScene;
       setSceneData(nextScene);
       setSelectedUnitId(null);
+      setSelectedHexId(null);
       setFocusRequest(null);
     });
   }, [appendLog]);
@@ -320,6 +343,7 @@ export function SandboxRoot() {
         fallbackCameraTarget={viewportPreset?.cameraTarget}
         cameraPolicy={viewportPreset?.cameraPolicy}
         selectedUnitId={selectedUnitId}
+        selectedHexId={selectedHexId}
         focusRequest={focusRequest}
         enableDebugTools
         renderProfile={renderProfile}

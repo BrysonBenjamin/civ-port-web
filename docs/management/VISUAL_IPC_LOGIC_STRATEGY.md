@@ -190,15 +190,14 @@ Use for changes that do not require full scene replacement:
 
 - `UPDATE_OVERLAY`
 
-This pattern should be expanded before introducing more expensive full-scene
-resends.
-
-Likely future additions:
+The active bounded additions are:
 
 - `UPDATE_UNITS`
 - `UPDATE_SELECTION`
-- `UPDATE_FOCUS_HEX`
 - `UPDATE_VISIBILITY`
+- `UNIT_MOVE`
+- `FOCUS_UNIT`
+- `FOCUS_HEX`
 
 #### 3. Input and intent relay
 
@@ -206,8 +205,7 @@ Portal to engine:
 
 - `INPUT_CLICK`
 - `INPUT_KEY`
-- `FOCUS_UNIT`
-- purely visual move/focus commands where appropriate
+- `INPUT_WHEEL`
 
 Engine to portal:
 

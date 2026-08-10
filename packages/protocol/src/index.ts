@@ -53,6 +53,13 @@ export interface EngineCityBorderOverlayPayload {
   readonly glowOpacity?: number;
 }
 
+export type EngineTileVisibility = 0 | 1 | 2;
+
+export interface EngineSelectionPayload {
+  readonly selectedUnitId: string | null;
+  readonly selectedHexId: string | null;
+}
+
 export type WorldgenPreviewKind = "worldgen" | "stage";
 
 export interface WorldgenPerfCaptureMetadata {
@@ -76,6 +83,8 @@ export interface WorldgenScenePayload {
   readonly worldgen?: Required<WorldgenSettings>;
   readonly wrappedWorld?: { curvatureEnabled?: boolean; curvatureFactor?: number };
   readonly edgeOverlay?: { focusHexId?: string; showAllEdges?: boolean; showCornerMarkers?: boolean };
+  /** Current renderer selection. Camera focus remains a separate imperative delta. */
+  readonly selection?: EngineSelectionPayload;
   /** Per-tile RGBA overlay packed as Float32Array (4 floats/tile, same row-major order as the map buffer). Alpha 0 = no overlay. */
   readonly overlayColors?: Float32Array;
   readonly perfCapture?: WorldgenPerfCaptureMetadata;
@@ -138,6 +147,28 @@ export type UpdateOverlayEvent = {
   overlayLayerId?: WorldgenOverlayLayerId;
 };
 
+/** Atomic replacement of the renderer's unit projection. */
+export type UpdateUnitsEvent = {
+  type: "UPDATE_UNITS";
+  units: readonly Unit[];
+};
+
+/** Selection is presentation state and never implies a gameplay command or camera move. */
+export type UpdateSelectionEvent = EngineSelectionPayload & {
+  type: "UPDATE_SELECTION";
+};
+
+export interface EngineVisibilityDelta {
+  readonly hexId: string;
+  readonly visibility: EngineTileVisibility;
+}
+
+/** Bounded, atomic tile-visibility patch. */
+export type UpdateVisibilityEvent = {
+  type: "UPDATE_VISIBILITY";
+  updates: readonly EngineVisibilityDelta[];
+};
+
 export type InputClickEvent = {
   type: "INPUT_CLICK";
   clientX: number;
@@ -176,6 +207,9 @@ export type PortalToEngineMessage =
   | InitMapEvent
   | WorldgenPreviewEvent
   | UpdateOverlayEvent
+  | UpdateUnitsEvent
+  | UpdateSelectionEvent
+  | UpdateVisibilityEvent
   | InputClickEvent
   | InputKeyEvent
   | InputWheelEvent
@@ -214,6 +248,9 @@ export const IPC_MESSAGE_LANE_BY_TYPE = {
   INIT_MAP: "bootstrap",
   WORLDGEN_PREVIEW: "bootstrap",
   UPDATE_OVERLAY: "visual-delta",
+  UPDATE_UNITS: "visual-delta",
+  UPDATE_SELECTION: "visual-delta",
+  UPDATE_VISIBILITY: "visual-delta",
   UNIT_MOVE: "visual-delta",
   FOCUS_UNIT: "visual-delta",
   FOCUS_HEX: "visual-delta",
@@ -232,6 +269,9 @@ export const IPC_MESSAGE_DIRECTION_BY_TYPE = {
   INIT_MAP: "portal-to-engine",
   WORLDGEN_PREVIEW: "portal-to-engine",
   UPDATE_OVERLAY: "portal-to-engine",
+  UPDATE_UNITS: "portal-to-engine",
+  UPDATE_SELECTION: "portal-to-engine",
+  UPDATE_VISIBILITY: "portal-to-engine",
   UNIT_MOVE: "portal-to-engine",
   FOCUS_UNIT: "portal-to-engine",
   FOCUS_HEX: "portal-to-engine",
@@ -521,8 +561,12 @@ function validateTile(value: unknown, mapKey: string): string | null {
   return null;
 }
 
-function validateUnit(value: unknown, index: number): string | null {
-  const path = `units[${index}]`;
+function validateUnit(
+  value: unknown,
+  index: number,
+  collectionPath = "units",
+): string | null {
+  const path = `${collectionPath}[${index}]`;
   if (!isPlainRecord(value)) return `${path} must be a unit object.`;
   for (const key of ["unit_id", "owner_id", "type_id", "position"] as const) {
     if (!isNonEmptyString(value[key])) return `${path}.${key} must be a non-empty string.`;
@@ -544,6 +588,37 @@ function validateUnit(value: unknown, index: number): string | null {
   }
   if (value.charges !== undefined && !isFiniteNumber(value.charges)) {
     return `${path}.charges must be finite when present.`;
+  }
+  return null;
+}
+
+function validateSelection(
+  value: unknown,
+  path: string,
+  unitIds?: ReadonlySet<string>,
+  mapData?: Readonly<Record<string, unknown>>,
+): string | null {
+  if (!isPlainRecord(value)) return `${path} must be an object.`;
+
+  if (value.selectedUnitId !== null && !isNonEmptyString(value.selectedUnitId)) {
+    return `${path}.selectedUnitId must be a non-empty string or null.`;
+  }
+  if (value.selectedHexId !== null && !isNonEmptyString(value.selectedHexId)) {
+    return `${path}.selectedHexId must be a non-empty string or null.`;
+  }
+  if (
+    unitIds
+    && typeof value.selectedUnitId === "string"
+    && !unitIds.has(value.selectedUnitId)
+  ) {
+    return `${path}.selectedUnitId must reference a rendered unit.`;
+  }
+  if (
+    mapData
+    && typeof value.selectedHexId === "string"
+    && !Object.prototype.hasOwnProperty.call(mapData, value.selectedHexId)
+  ) {
+    return `${path}.selectedHexId must reference a map tile.`;
   }
   return null;
 }
@@ -641,6 +716,9 @@ function validateFloat32Array(value: unknown, path: string): string | null {
 }
 
 export const MAX_ENGINE_SCENE_TILES = 65_536;
+export const MAX_ENGINE_SCENE_UNITS = 4_096;
+export const MAX_ENGINE_UNIT_DELTA_UNITS = 512;
+export const MAX_ENGINE_VISIBILITY_DELTA_TILES = 2_048;
 
 function validateScenePayload(value: Record<string, unknown>, type: "INIT_MAP" | "WORLDGEN_PREVIEW"): string | null {
   if (!isPositiveInteger(value.width)) return `${type}.width must be a positive integer.`;
@@ -661,6 +739,9 @@ function validateScenePayload(value: Record<string, unknown>, type: "INIT_MAP" |
   }
 
   if (!Array.isArray(value.units)) return `${type}.units must be an array.`;
+  if (value.units.length > MAX_ENGINE_SCENE_UNITS) {
+    return `${type}.units exceeds the ${MAX_ENGINE_SCENE_UNITS}-unit renderer budget.`;
+  }
   const unitIds = new Set<string>();
   for (let index = 0; index < value.units.length; index += 1) {
     const unit = value.units[index];
@@ -756,6 +837,16 @@ function validateScenePayload(value: Record<string, unknown>, type: "INIT_MAP" |
     }
   }
 
+  if (value.selection !== undefined) {
+    const selectionError = validateSelection(
+      value.selection,
+      `${type}.selection`,
+      unitIds,
+      value.mapData,
+    );
+    if (selectionError) return selectionError;
+  }
+
   if (value.overlayColors !== undefined) {
     const overlayError = validateFloat32Array(value.overlayColors, `${type}.overlayColors`);
     if (overlayError) return overlayError;
@@ -827,6 +918,48 @@ function validatePortalMessagePayload(value: Record<string, unknown>): string | 
         return "UPDATE_OVERLAY.overlayLayerId must be a known overlay layer id.";
       }
       return null;
+    case "UPDATE_UNITS": {
+      if (!Array.isArray(value.units)) return "UPDATE_UNITS.units must be an array.";
+      if (value.units.length > MAX_ENGINE_UNIT_DELTA_UNITS) {
+        return `UPDATE_UNITS.units exceeds the ${MAX_ENGINE_UNIT_DELTA_UNITS}-unit delta budget.`;
+      }
+      const unitIds = new Set<string>();
+      for (let index = 0; index < value.units.length; index += 1) {
+        const unitError = validateUnit(value.units[index], index, "UPDATE_UNITS.units");
+        if (unitError) return unitError;
+        const unitId = (value.units[index] as Record<string, unknown>).unit_id as string;
+        if (unitIds.has(unitId)) {
+          return `UPDATE_UNITS.units contains duplicate unit id ${JSON.stringify(unitId)}.`;
+        }
+        unitIds.add(unitId);
+      }
+      return null;
+    }
+    case "UPDATE_SELECTION":
+      return validateSelection(value, "UPDATE_SELECTION");
+    case "UPDATE_VISIBILITY": {
+      if (!Array.isArray(value.updates) || value.updates.length === 0) {
+        return "UPDATE_VISIBILITY.updates must be a non-empty array.";
+      }
+      if (value.updates.length > MAX_ENGINE_VISIBILITY_DELTA_TILES) {
+        return `UPDATE_VISIBILITY.updates exceeds the ${MAX_ENGINE_VISIBILITY_DELTA_TILES}-tile delta budget.`;
+      }
+      const hexIds = new Set<string>();
+      for (let index = 0; index < value.updates.length; index += 1) {
+        const update = value.updates[index];
+        const path = `UPDATE_VISIBILITY.updates[${index}]`;
+        if (!isPlainRecord(update)) return `${path} must be an object.`;
+        if (!isNonEmptyString(update.hexId)) return `${path}.hexId must be a non-empty string.`;
+        if (update.visibility !== 0 && update.visibility !== 1 && update.visibility !== 2) {
+          return `${path}.visibility must be 0, 1, or 2.`;
+        }
+        if (hexIds.has(update.hexId)) {
+          return `UPDATE_VISIBILITY.updates contains duplicate hex id ${JSON.stringify(update.hexId)}.`;
+        }
+        hexIds.add(update.hexId);
+      }
+      return null;
+    }
     case "INPUT_CLICK":
       if (!isFiniteNumber(value.clientX)) return "INPUT_CLICK.clientX must be finite.";
       if (!isFiniteNumber(value.clientY)) return "INPUT_CLICK.clientY must be finite.";
@@ -954,5 +1087,32 @@ export function buildUpdateOverlayEvent(
       ? { overlayColors: sceneOverlay.overlayColors }
       : {}),
     ...(overlayLayerId ? { overlayLayerId } : {}),
+  };
+}
+
+export function buildUpdateUnitsEvent(
+  units: readonly Unit[],
+): UpdateUnitsEvent {
+  return {
+    type: "UPDATE_UNITS",
+    units,
+  };
+}
+
+export function buildUpdateSelectionEvent(
+  selection: EngineSelectionPayload,
+): UpdateSelectionEvent {
+  return {
+    type: "UPDATE_SELECTION",
+    ...selection,
+  };
+}
+
+export function buildUpdateVisibilityEvent(
+  updates: readonly EngineVisibilityDelta[],
+): UpdateVisibilityEvent {
+  return {
+    type: "UPDATE_VISIBILITY",
+    updates,
   };
 }
