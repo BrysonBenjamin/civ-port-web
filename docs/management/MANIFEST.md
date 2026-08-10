@@ -6,6 +6,13 @@
 
 **Functional layout** (`packages/logic/src/`): `actions/handlers/`, `systems/`, `state/`, `utils/`, `constants/`, `modifiers/` — migrated 2026-04-27.
 
+**Wave 1 content foundation**: `packages/rules` now owns the versioned,
+JSON-safe rules-pack schema and deterministic fail-closed compiler;
+`packages/content` owns file-backed content packs. The current official
+`minimal-core` pack is a compiler fixture only. Existing `packages/logic`
+registries remain runtime-authoritative until the pack-driven runtime migration
+and save/replay gate are completed.
+
 ---
 
 ## Scaling Milestones

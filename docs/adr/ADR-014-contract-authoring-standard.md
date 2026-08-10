@@ -192,4 +192,5 @@ converged toward a single canonical contract over time.
 
 ## Implementing Tasks
 
-- —
+- `T-L161` — introduced the versioned JSON rules-pack schema, strict
+  deterministic compiler, and first file-backed official content fixture
