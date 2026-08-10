@@ -4,7 +4,7 @@
  * production queue.
  */
 
-import { BUILDING_BLUEPRINTS, UNIT_BLUEPRINTS } from "../../blueprints";
+import { BUILDING_BLUEPRINTS } from "../../blueprints";
 import type {
   GameAction,
   GameState,
@@ -14,19 +14,13 @@ import type {
   ValidationResult,
 } from "../../types";
 import { getActivePlayer } from "../../types";
+import { resolveRuntimeUnitTemplate } from "../../utils/runtimeUnitTemplate";
 
 type QueueableCatalogItem = Readonly<{
   type_id: string;
   kind: ProductionQueueItem["kind"];
   cost: number;
 }>;
-
-function resolveUnitBlueprintId(typeId: string): string | null {
-  if (UNIT_BLUEPRINTS[typeId]) return typeId;
-
-  const prefixed = `UNIT_${typeId}`;
-  return UNIT_BLUEPRINTS[prefixed] ? prefixed : null;
-}
 
 function resolveQueueableItem(
   item: QueueProductionItemInput,
@@ -39,13 +33,13 @@ function resolveQueueableItem(
   }
 
   if (item.kind === "unit") {
-    const unitBlueprintId = resolveUnitBlueprintId(item.type_id);
-    if (!unitBlueprintId) return null;
+    const resolvedUnit = resolveRuntimeUnitTemplate(item.type_id);
+    if (!resolvedUnit) return null;
 
     return {
-      type_id: unitBlueprintId,
+      type_id: resolvedUnit.template.type_id,
       kind: "unit",
-      cost: UNIT_BLUEPRINTS[unitBlueprintId].cost_base,
+      cost: resolvedUnit.blueprint.cost_base,
     };
   }
 

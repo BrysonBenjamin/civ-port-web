@@ -34,6 +34,11 @@ part of `/play`. The technology and civic routes render the logic-owned DAGs,
 live prerequisites, progress, yields, and typed `SET_RESEARCH` commands. Owned
 city details expose the catalog-backed unit/building queue through typed
 `QUEUE_PRODUCTION` commands, including validator-backed duplicate rejection.
+Catalog `UNIT_*` identifiers now resolve to canonical runtime templates for the
+entire queueable unit catalog. Completed units remain queued when their local
+spawn layer is blocked, and combat atomically maintains entity, tile, and layer
+occupancy while consuming the attacker action and advancing legal melee wins.
+Player-scoped tag, policy, and district commands are pinned to the active turn.
 
 ---
 

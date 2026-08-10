@@ -11,12 +11,12 @@
  *
  * Unit spawning: when a unit queue item completes, the unit is placed at the
  * city's position if the layer slot is vacant, otherwise at the first adjacent
- * tile with a vacant slot. If no slot is available the unit is lost and a log
- * entry is written.
+ * tile with a vacant slot. If no slot is available, completed production stays
+ * at the queue head until the matching layer opens.
  */
 
-import type { GameState, City, Unit, UnitTemplate } from "../../types";
-import { getActivePlayer, slotKey, UNIT_TEMPLATES } from "../../types";
+import type { GameState, City, ProductionQueueItem, Unit, UnitTemplate } from "../../types";
+import { getActivePlayer, slotKey } from "../../types";
 import { computeCityYields } from "../../utils/cityYields";
 import { HexMath } from "../../utils";
 import * as Economy from "../../utils/economyMath";
@@ -25,6 +25,7 @@ import {
   LEGACY_GM_NUCLEAR_WINTER,
   LEGACY_GM_GOLDEN_AGE,
 } from "../../constants";
+import { resolveRuntimeUnitTemplate } from "../../utils/runtimeUnitTemplate";
 
 // ── Spawn-request collected from unit completions during the city map pass ──
 interface SpawnRequest {
@@ -35,12 +36,18 @@ interface SpawnRequest {
   readonly cityName: string;
   readonly spawnOrigin: HexId;
   readonly unitId: string;
+  readonly queueItem: ProductionQueueItem;
+}
+
+interface BlockedUnitCompletion {
+  readonly cityId: string;
+  readonly queueItem: ProductionQueueItem;
 }
 
 /**
  * Find the first hex near `origin` where `layer` slot is vacant.
  * Checks origin first, then each immediate neighbour in ring order.
- * Returns undefined when no tile in the map has a free slot.
+ * Returns undefined when no candidate tile has a free slot.
  */
 function findSpawnHex(
   origin: HexId,
@@ -83,6 +90,7 @@ export function runProductionSystem(state: GameState): GameState {
   let totalCredits = 0;
   const productionLogs: string[] = [];
   const spawnRequests: SpawnRequest[] = [];
+  const unresolvedCompletions: BlockedUnitCompletion[] = [];
 
   const updatedCities = state.cities.map((city: City) => {
     if (city.owner_id !== activePlayer.player_id) return city;
@@ -116,9 +124,8 @@ export function runProductionSystem(state: GameState): GameState {
       };
     }
 
-    productionLogs.push(`${city.name} completed ${head.type_id}.`);
-
     if (head.kind === "building") {
+      productionLogs.push(`${city.name} completed ${head.type_id}.`);
       const updatedBuildings = city.buildings.includes(head.type_id)
         ? city.buildings
         : [...city.buildings, head.type_id];
@@ -131,23 +138,29 @@ export function runProductionSystem(state: GameState): GameState {
     }
 
     // ── Unit completion: collect spawn request, dequeue ─────────────────────
-    const template = UNIT_TEMPLATES[head.type_id];
-    if (template) {
+    const resolvedUnit = resolveRuntimeUnitTemplate(head.type_id);
+    if (resolvedUnit) {
+      const template = resolvedUnit.template;
       // Deterministic unit ID: one unit completion per city per turn guaranteed.
-      const unitId = `unit-${head.type_id.toLowerCase()}-${city.city_id}-t${state.turn}`;
+      const unitId = `unit-${template.type_id.toLowerCase()}-${city.city_id}-t${state.turn}`;
       spawnRequests.push({
-        typeId: head.type_id,
+        typeId: template.type_id,
         template,
         ownerId: city.owner_id,
         cityId: city.city_id,
         cityName: city.name,
         spawnOrigin: city.position,
         unitId,
+        queueItem: { ...head, progress_points: head.cost },
       });
     } else {
       productionLogs.push(
-        `${city.name}: Unknown unit type "${head.type_id}" — skipped.`
+        `${city.name}: Unknown unit type "${head.type_id}" — production remains blocked.`
       );
+      unresolvedCompletions.push({
+        cityId: city.city_id,
+        queueItem: { ...head, progress_points: head.cost },
+      });
     }
 
     return {
@@ -183,6 +196,7 @@ export function runProductionSystem(state: GameState): GameState {
   let spawnedSlots: GameState["unitSlots"] = { ...state.unitSlots };
   let spawnedMap: GameState["map"] = state.map;
   const spawnLogs: string[] = [];
+  const blockedCompletions: BlockedUnitCompletion[] = [...unresolvedCompletions];
 
   for (const req of spawnRequests) {
     const spawnHex = findSpawnHex(
@@ -196,8 +210,9 @@ export function runProductionSystem(state: GameState): GameState {
 
     if (!spawnHex) {
       spawnLogs.push(
-        `${req.cityName}: No space to spawn ${req.typeId} — unit lost.`
+        `${req.cityName}: No space to spawn ${req.typeId} — completed production remains blocked.`
       );
+      blockedCompletions.push({ cityId: req.cityId, queueItem: req.queueItem });
       continue;
     }
 
@@ -243,6 +258,15 @@ export function runProductionSystem(state: GameState): GameState {
     spawnLogs.push(`${req.cityName} spawned ${req.typeId}.`);
   }
 
+  const completedCities = blockedCompletions.length === 0
+    ? updatedCities
+    : updatedCities.map((city) => {
+        const blocked = blockedCompletions.find((entry) => entry.cityId === city.city_id);
+        return blocked
+          ? { ...city, production_queue: [blocked.queueItem, ...city.production_queue] }
+          : city;
+      });
+
   // Culture accumulation per city happens inside the city.map() loop above
   // via `cultureAccumulated: (city.cultureAccumulated ?? 0) + yields.culture` —
   // no separate post-loop pass needed. (computeCityYields.culture sums tile
@@ -250,7 +274,7 @@ export function runProductionSystem(state: GameState): GameState {
 
   return {
     ...state,
-    cities: updatedCities,
+    cities: completedCities,
     players: updatedPlayers,
     units: spawnedUnits,
     unitSlots: spawnedSlots,

@@ -48,7 +48,7 @@ describe("city production decisions", () => {
     );
     expect(city?.production_queue).toEqual([
       {
-        type_id: "UNIT_WARRIOR",
+        type_id: "WARRIOR",
         kind: "unit",
         progress_points: 0,
         cost: 40,
@@ -68,7 +68,7 @@ describe("city production decisions", () => {
       (candidate) => candidate.city_id === cityId,
     );
     expect(city?.production_queue.map((item) => item.type_id)).toEqual([
-      "UNIT_WARRIOR",
+      "WARRIOR",
       "BUILDING_LIBRARY",
     ]);
     expect(screen.getByText("2. BUILDING_LIBRARY")).toBeInTheDocument();

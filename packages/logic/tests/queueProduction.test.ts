@@ -160,6 +160,25 @@ describe("QUEUE_PRODUCTION action", () => {
     expect(result.valid).toBe(false);
     expect((result as { valid: false; reason: string }).reason).toMatch(/already queued/i);
   });
+
+  it("normalizes a catalog-prefixed unit ID to the runtime unit ID", () => {
+    const state = makeState();
+    const command: QueueProductionCommand = {
+      type: "QUEUE_PRODUCTION",
+      cityId: "city-1",
+      item: { kind: "unit", type_id: "UNIT_WARRIOR" },
+    };
+
+    const next = produceNextState(state, command);
+    expect(next.cities[0].production_queue).toEqual([
+      {
+        type_id: "WARRIOR",
+        kind: "unit",
+        progress_points: 0,
+        cost: 40,
+      },
+    ]);
+  });
 });
 
 describe("runProductionSystem queue progression", () => {
@@ -276,6 +295,25 @@ describe("runProductionSystem — unit spawning", () => {
     expect(unit.charges).toBe(3); // BUILDER.max_charges = 3
   });
 
+  it("derives a runtime template for a catalog unit outside the core template set", () => {
+    const state = makeState({
+      cities: [
+        makeCity("p1", [
+          { type_id: "SPEARMAN", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const next = runProductionSystem(state);
+    const unit = next.units[0];
+
+    expect(unit.type_id).toBe("SPEARMAN");
+    expect(unit.unit_layer).toBe("MILITARY");
+    expect(unit.base_strength).toBe(25);
+    expect(unit.max_movement).toBe(2);
+    expect(unit.tags).toContain("combat_bonus_vs_cavalry");
+  });
+
   it("unit ID is deterministic — unit-<type_id_lower>-<city_id>-t<turn>", () => {
     const state = makeState({
       cities: [
@@ -334,7 +372,7 @@ describe("runProductionSystem — unit spawning", () => {
     expect(next.map[newUnit.position].unitIds).toContain(newUnit.unit_id);
   });
 
-  it("does not spawn a unit when no template exists for the type_id", () => {
+  it("retains a completed unit when no template exists for the type_id", () => {
     const state = makeState({
       cities: [
         makeCity("p1", [
@@ -344,10 +382,74 @@ describe("runProductionSystem — unit spawning", () => {
     });
 
     const next = runProductionSystem(state);
-    // Queue cleared, no unit spawned, a log entry about skipping
-    expect(next.cities[0].production_queue).toHaveLength(0);
+    // Legacy or migrated state cannot silently lose completed production.
+    expect(next.cities[0].production_queue).toEqual([
+      { type_id: "UNKNOWN_UNIT_XYZ", kind: "unit", progress_points: 5, cost: 5 },
+    ]);
     expect(next.units).toHaveLength(0);
-    const skipLog = next.log.find((l) => /skipped/i.test(l));
-    expect(skipLog).toBeDefined();
+    const blockedLog = next.log.find((l) => /production remains blocked/i.test(l));
+    expect(blockedLog).toBeDefined();
+  });
+
+  it("retains completed production until a matching spawn layer opens", () => {
+    const cityGuard = {
+      unit_id: "u-city-guard",
+      owner_id: "p1",
+      type_id: "WARRIOR",
+      unit_layer: "MILITARY" as const,
+      position: "0,0",
+      movement_remaining: 2,
+      max_movement: 2,
+      facing_direction: 0,
+      current_health: 100,
+      max_health: 100,
+      base_strength: 20,
+      experience_points: 0,
+      tags: [],
+    };
+    const adjacentGuard = { ...cityGuard, unit_id: "u-adjacent-guard", position: "1,0" };
+    const blockedState = makeState({
+      units: [cityGuard, adjacentGuard],
+      unitSlots: {
+        "0,0": { military: cityGuard.unit_id },
+        "1,0": { military: adjacentGuard.unit_id },
+      },
+      map: {
+        "0,0": { ...makeTile("0,0", 3, "city-1"), unitIds: [cityGuard.unit_id] },
+        "1,0": { ...makeTile("1,0", 2), unitIds: [adjacentGuard.unit_id] },
+      },
+      cities: [
+        makeCity("p1", [
+          { type_id: "WARRIOR", kind: "unit", progress_points: 0, cost: 5 },
+        ]),
+      ],
+    });
+
+    const blocked = runProductionSystem(blockedState);
+    expect(blocked.units).toHaveLength(2);
+    expect(blocked.cities[0].production_queue).toEqual([
+      { type_id: "WARRIOR", kind: "unit", progress_points: 5, cost: 5 },
+    ]);
+    expect(blocked.log.at(-1)).toMatch(/remains blocked/i);
+
+    const unblocked: GameState = {
+      ...blocked,
+      units: blocked.units.filter((unit) => unit.unit_id !== adjacentGuard.unit_id),
+      unitSlots: { "0,0": { military: cityGuard.unit_id } },
+      map: {
+        ...blocked.map,
+        "1,0": { ...blocked.map["1,0"], unitIds: [] },
+      },
+    };
+    const spawned = runProductionSystem(unblocked);
+    const producedUnit = spawned.units.find((unit) =>
+      unit.unit_id !== cityGuard.unit_id,
+    );
+
+    expect(spawned.cities[0].production_queue).toHaveLength(0);
+    expect(producedUnit?.type_id).toBe("WARRIOR");
+    expect(producedUnit?.position).toBe("1,0");
+    expect(spawned.unitSlots["1,0"]?.military).toBe(producedUnit?.unit_id);
+    expect(spawned.map["1,0"].unitIds).toContain(producedUnit?.unit_id);
   });
 });

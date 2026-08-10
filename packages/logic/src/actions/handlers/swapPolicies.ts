@@ -25,6 +25,7 @@ import {
   frameSlotCapacity,
 } from "../../types/government";
 import type { SlotType } from "../../types/government";
+import { getActivePlayer } from "../../types";
 
 // ─── Scope resolution ─────────────────────────────────────────────────────────
 
@@ -52,6 +53,11 @@ export const SwapPoliciesAction: GameAction<SwapPoliciesCommand> = {
 
   // ── VALIDATE ──────────────────────────────────────────────────────────────
   validate: (state: GameState, params: SwapPoliciesCommand) => {
+    const activePlayer = getActivePlayer(state);
+    if (params.playerId !== activePlayer.player_id) {
+      return { valid: false, reason: `Policies can only be changed for the active player.` };
+    }
+
     const player = state.players.find((p) => p.player_id === params.playerId);
     if (!player) {
       return { valid: false, reason: `Player ${params.playerId} not found.` };
