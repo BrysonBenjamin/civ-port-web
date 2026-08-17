@@ -80,6 +80,19 @@ const MAX_CAMERA_DISTANCE_FLOOR = 160;
 const PERF_STEADY_SAMPLE_FRAMES = 240;
 const PERF_LONG_FRAME_MS = 20;
 
+function nextStandardizedZoomDistance(
+  currentDistance: number,
+  deltaY: number,
+  limits: Pick<OrbitDistanceLimits, 'minDistance' | 'maxDistance'>,
+): number {
+  const step = Math.max(1.25, currentDistance * 0.08);
+  return clamp(
+    currentDistance + Math.sign(deltaY) * step,
+    limits.minDistance,
+    limits.maxDistance,
+  );
+}
+
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
   return value - Math.floor(value);
@@ -674,6 +687,7 @@ function StandardizedCameraController({
   const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
   const actualZoomDistanceRef = useRef(0);
   const desiredZoomDistanceRef = useRef(0);
+  const { minDistance, maxDistance } = orbitDistanceLimits;
   const sceneWidth = sceneData?.width;
 
   const frame = useMemo(
@@ -812,6 +826,14 @@ function StandardizedCameraController({
   }, []);
 
   useEffect(() => {
+    const applyZoom = (deltaY: number) => {
+      desiredZoomDistanceRef.current = nextStandardizedZoomDistance(
+        desiredZoomDistanceRef.current,
+        deltaY,
+        { minDistance, maxDistance },
+      );
+    };
+
     return subscribeToPortalMessages((message) => {
       if (message.type === 'INPUT_KEY') {
         const pressed = message.phase === 'keydown';
@@ -825,16 +847,24 @@ function StandardizedCameraController({
       }
 
       if (message.type === 'INPUT_WHEEL') {
-        const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
-        const nextDistance = desiredZoomDistanceRef.current + Math.sign(message.deltaY) * step;
-        desiredZoomDistanceRef.current = clamp(
-          nextDistance,
-          orbitDistanceLimits.minDistance,
-          orbitDistanceLimits.maxDistance,
-        );
+        applyZoom(message.deltaY);
       }
     });
-  }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
+  }, [maxDistance, minDistance]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      desiredZoomDistanceRef.current = nextStandardizedZoomDistance(
+        desiredZoomDistanceRef.current,
+        event.deltaY,
+        { minDistance, maxDistance },
+      );
+    };
+
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, [maxDistance, minDistance]);
 
   useFrame((_, delta) => {
     if (!frame) return;
