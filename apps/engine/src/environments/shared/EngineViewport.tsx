@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ElementRef, ReactNode, RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -657,6 +657,15 @@ function StandardizedCameraController({
   const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
   const actualZoomDistanceRef = useRef(0);
   const desiredZoomDistanceRef = useRef(0);
+  const applyZoomDelta = useCallback((deltaY: number) => {
+    const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
+    const nextDistance = desiredZoomDistanceRef.current + Math.sign(deltaY) * step;
+    desiredZoomDistanceRef.current = clamp(
+      nextDistance,
+      orbitDistanceLimits.minDistance,
+      orbitDistanceLimits.maxDistance,
+    );
+  }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
 
   const frame = useMemo(
     () => (
@@ -813,18 +822,24 @@ function StandardizedCameraController({
       if ((d as { type?: unknown }).type === 'INPUT_WHEEL') {
         const message = d as { deltaY?: unknown };
         if (typeof message.deltaY !== 'number') return;
-        const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
-        const nextDistance = desiredZoomDistanceRef.current + Math.sign(message.deltaY) * step;
-        desiredZoomDistanceRef.current = clamp(
-          nextDistance,
-          orbitDistanceLimits.minDistance,
-          orbitDistanceLimits.maxDistance,
-        );
+        applyZoomDelta(message.deltaY);
       }
     }
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
+  }, [applyZoomDelta]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (isEditableKeyboardTarget(event.target)) return;
+
+      event.preventDefault();
+      applyZoomDelta(event.deltaY);
+    };
+
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, [applyZoomDelta]);
 
   useFrame((_, delta) => {
     if (!frame) return;

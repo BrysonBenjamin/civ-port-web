@@ -3,6 +3,12 @@ export * from "./systems/economy/adjacency";
 // Per-city yield calculator — single source of truth for what a city produces per turn.
 export { computeCityYields } from "./utils/cityYields";
 export type { CityYields } from "./utils/cityYields";
+export {
+  countAdjacentImprovements,
+  getImprovementBaseYield,
+  getImprovementType,
+  resolveImprovementAdjacencyYield,
+} from "./utils/improvementYields";
 export * from "./state/store";
 export * from "./state/gameLoop";
 export * from "./worldgen";
@@ -39,7 +45,12 @@ export {
   BUILDER_MAX_CHARGES,
   MAX_RESOURCE_STOCKPILE,
   RESOURCE_DEFICIT_COMBAT_PENALTY,
+  IMPROVEMENT_BASE_YIELDS,
   IMPROVEMENT_TECH_REQUIRED,
+  FARM_ADJACENCY_REQUIRED_NEIGHBOURS,
+  FARM_ADJACENCY_MATTER_BONUS,
+  FARM_ADJACENCY_CIVIC_UNLOCK_IDS,
+  FARM_ADJACENCY_LEGACY_UNLOCK_IDS,
   FEATURE_HARVEST_TECH_REQUIRED,
   RESOURCE_HARVEST_TECH_REQUIRED,
   FEATURE_HARVEST_BASE_YIELDS,

@@ -42,6 +42,31 @@ export const FEATURE_YIELD_BONUS: Readonly<Record<TerrainFeature, YieldModifier>
   volcanic_soil: { matter: 1, energy: 1, data: 0, credits: 0 },
 };
 
+// ─── Improvement Yields ─────────────────────────────────────────────────────
+
+export const IMPROVEMENT_BASE_YIELDS: Readonly<Record<ImprovementType, YieldModifier>> = {
+  farm:          { matter: 2, energy: 0, data: 0, credits: 0 },
+  mine:          { matter: 1, energy: 1, data: 0, credits: 1 },
+  quarry:        { matter: 1, energy: 0, data: 0, credits: 2 },
+  solar_array:   { matter: 0, energy: 3, data: 0, credits: 0 },
+  data_hub:      { matter: 0, energy: 0, data: 3, credits: 0 },
+  trading_post:  { matter: 0, energy: 0, data: 0, credits: 3 },
+  camp:          { matter: 1, energy: 0, data: 0, credits: 1 },
+  pasture:       { matter: 2, energy: 1, data: 0, credits: 0 },
+  fishing_boats: { matter: 1, energy: 0, data: 0, credits: 2 },
+  plantation:    { matter: 1, energy: 0, data: 0, credits: 2 },
+  lumber_mill:   { matter: 2, energy: 1, data: 0, credits: 0 },
+  oil_well:      { matter: 0, energy: 3, data: 0, credits: 2 },
+} as const;
+
+export const FARM_ADJACENCY_REQUIRED_NEIGHBOURS = 2;
+export const FARM_ADJACENCY_MATTER_BONUS = 1;
+export const FARM_ADJACENCY_CIVIC_UNLOCK_IDS = ["FEUDALISM", "CIVIC_FEUDALISM"] as const;
+export const FARM_ADJACENCY_LEGACY_UNLOCK_IDS = [
+  "IMPROVEMENT_FARM_ADJACENCY",
+  "MOD_FARM_ADJACENCY_FOOD_BONUS",
+] as const;
+
 // ─── Movement ────────────────────────────────────────────────────────────────
 
 export const TERRAIN_MOVE_COST = {

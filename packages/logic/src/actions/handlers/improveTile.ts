@@ -9,23 +9,14 @@
  *   - Fires TILE_IMPROVED so existing Eureka listeners trigger without modification.
  */
 
-import type { GameAction, ImproveTileCommand, Improvement, YieldModifier, ImprovementType, UnitSlots } from "../../types";
-import { ZERO_YIELD, getActivePlayer, slotKey } from "../../types";
+import type { GameAction, ImproveTileCommand, Improvement, ImprovementType, UnitSlots } from "../../types";
+import { getActivePlayer, slotKey } from "../../types";
 import { dispatch } from "../../events/bus";
 import { IMPROVEMENT_TECH_REQUIRED } from "../../constants";
 import { validateImprovementPlacement } from "../../utils/improvementValidation";
+import { getImprovementBaseYield } from "../../utils/improvementYields";
 import { playerHasUnlockedTech } from "../../utils/progressionUnlocks";
-
-// ─── Improvement yield table (mirrored from buildImprovement) ─────────────────
-
-const IMPROVEMENT_YIELDS: Partial<Record<ImprovementType, YieldModifier>> = {
-  farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
-  mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
-  quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
-  solar_array:  { matter: 0, energy: 3, data: 0, credits: 0 },
-  data_hub:     { matter: 0, energy: 0, data: 3, credits: 0 },
-  trading_post: { matter: 0, energy: 0, data: 0, credits: 3 },
-};
+import { sumYields } from "../../utils/economyMath";
 
 const IMPROVEMENT_HEALTH = 100;
 
@@ -94,19 +85,14 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
     const tile = state.map[params.hex_id];
 
     // ── Apply improvement to tile ──────────────────────────────────────────
-    const improvementYields = IMPROVEMENT_YIELDS[params.improvement_type] ?? ZERO_YIELD;
+    const improvementYields = getImprovementBaseYield(params.improvement_type);
     const newImprovement: Improvement = {
       type:      params.improvement_type,
       health:    IMPROVEMENT_HEALTH,
       maxHealth: IMPROVEMENT_HEALTH,
       yields:    improvementYields,
     };
-    const updatedTileYields: YieldModifier = {
-      matter:  tile.yields.matter  + improvementYields.matter,
-      energy:  tile.yields.energy  + improvementYields.energy,
-      data:    tile.yields.data    + improvementYields.data,
-      credits: tile.yields.credits + improvementYields.credits,
-    };
+    const updatedTileYields = sumYields(tile.yields, improvementYields);
 
     // ── Decrement charges ──────────────────────────────────────────────────
     const newCharges = (unit.charges ?? 0) - 1;

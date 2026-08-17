@@ -1,5 +1,6 @@
 "use client";
 
+import type { ImprovementType } from "@civ/types";
 import { useGameStore } from "@/store/useGameStore";
 import {
   buildFoundCityName,
@@ -8,13 +9,6 @@ import {
 } from "@/components/playHelpers";
 
 type Command = Parameters<ReturnType<typeof useGameStore.getState>["dispatch"]>[0];
-type ImprovementType =
-  | "farm"
-  | "mine"
-  | "quarry"
-  | "solar_array"
-  | "data_hub"
-  | "trading_post";
 type MoveUnitCommand = Extract<Command, { type: "MOVE_UNIT" }>;
 
 const IMPROVEMENT_OPTIONS: ImprovementType[] = [
@@ -24,6 +18,12 @@ const IMPROVEMENT_OPTIONS: ImprovementType[] = [
   "solar_array",
   "data_hub",
   "trading_post",
+  "camp",
+  "pasture",
+  "fishing_boats",
+  "plantation",
+  "lumber_mill",
+  "oil_well",
 ];
 
 export function UnitActionToolbar() {
@@ -103,27 +103,26 @@ export function UnitActionToolbar() {
   }
 
   if ((selectedUnit.charges ?? 0) > 0) {
-    const improvementCommand = IMPROVEMENT_OPTIONS
-      .map((improvementType) => ({
-        command: {
+    const improvementCommands = IMPROVEMENT_OPTIONS
+      .map((improvementType) => {
+        const command: Command = {
           type: "IMPROVE_TILE",
           unit_id: selectedUnit.unit_id,
           hex_id: selectedUnit.position,
-          improvement_type: improvementType as ImprovementType,
-        } as const,
-        validation: canDispatch({
-          type: "IMPROVE_TILE",
-          unit_id: selectedUnit.unit_id,
-          hex_id: selectedUnit.position,
-          improvement_type: improvementType as ImprovementType,
-        }),
-      }))
-      .find((candidate) => candidate.validation.valid);
+          improvement_type: improvementType,
+        };
 
-    if (improvementCommand) {
+        return {
+          command,
+          validation: canDispatch(command),
+        };
+      })
+      .filter((candidate) => candidate.validation.valid);
+
+    for (const improvementCommand of improvementCommands) {
       actionableCommands.push({
-        id: "improve-tile",
-        label: `Build ${improvementCommand.command.improvement_type.replace("_", " ")}`,
+        id: `improve-${improvementCommand.command.improvement_type}`,
+        label: `Build ${improvementCommand.command.improvement_type.replace(/_/g, " ")}`,
         description: "Spend a builder charge to improve the current tile.",
         command: improvementCommand.command,
       });

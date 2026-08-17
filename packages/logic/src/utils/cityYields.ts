@@ -23,6 +23,7 @@
 
 import type { GameState, City, YieldType } from "../types";
 import { BUILDING_BLUEPRINTS } from "../blueprints/data/buildings";
+import { resolveImprovementAdjacencyYield } from "./improvementYields";
 
 export interface CityYields {
   /** Σ tile.yields.matter + building PRODUCTION/FOOD bonuses. */
@@ -56,10 +57,12 @@ export function computeCityYields(state: GameState, city: City): CityYields {
   for (const hexId of city.territory) {
     const tile = state.map[hexId];
     if (!tile) continue;
-    tileProduction += tile.yields.matter;
-    tileEnergy    += tile.yields.energy;
-    tileScience   += tile.yields.data;
-    tileCredits   += tile.yields.credits;
+    const improvementBonus = resolveImprovementAdjacencyYield(state, hexId, city.owner_id);
+
+    tileProduction += tile.yields.matter + improvementBonus.matter;
+    tileEnergy    += tile.yields.energy + improvementBonus.energy;
+    tileScience   += tile.yields.data + improvementBonus.data;
+    tileCredits   += tile.yields.credits + improvementBonus.credits;
   }
 
   // ── 2. Building yields (first live integration of BUILDING_BLUEPRINTS) ─────

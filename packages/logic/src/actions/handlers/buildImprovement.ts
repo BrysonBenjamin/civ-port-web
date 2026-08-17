@@ -5,19 +5,12 @@
  * LLM INSTRUCTIONS: Use Economy helpers for any cost checks.
  */
 
-import type { GameAction, BuildImprovementCommand, Improvement, YieldModifier, ImprovementType } from "../../types";
-import { ZERO_YIELD, getActivePlayer } from "../../types";
+import type { GameAction, BuildImprovementCommand, Improvement } from "../../types";
+import { getActivePlayer } from "../../types";
 import { dispatch } from "../../events/bus";
 import { validateImprovementPlacement } from "../../utils/improvementValidation";
-
-const IMPROVEMENT_YIELDS: Partial<Record<ImprovementType, YieldModifier>> = {
-  farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
-  mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
-  quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
-  solar_array:  { matter: 0, energy: 3, data: 0, credits: 0 },
-  data_hub:     { matter: 0, energy: 0, data: 3, credits: 0 },
-  trading_post: { matter: 0, energy: 0, data: 0, credits: 3 },
-};
+import { getImprovementBaseYield } from "../../utils/improvementYields";
+import { sumYields } from "../../utils/economyMath";
 
 const IMPROVEMENT_HEALTH = 100;
 
@@ -44,7 +37,7 @@ export const BuildImprovementAction: GameAction<BuildImprovementCommand> = {
 
   perform: (state, params) => {
     const tile = state.map[params.hex_id];
-    const improvementYields = IMPROVEMENT_YIELDS[params.improvement_type] ?? ZERO_YIELD;
+    const improvementYields = getImprovementBaseYield(params.improvement_type);
 
     const newImprovement: Improvement = {
       type: params.improvement_type,
@@ -53,12 +46,7 @@ export const BuildImprovementAction: GameAction<BuildImprovementCommand> = {
       yields: improvementYields,
     };
 
-    const updatedTileYields: YieldModifier = {
-      matter: tile.yields.matter + improvementYields.matter,
-      energy: tile.yields.energy + improvementYields.energy,
-      data: tile.yields.data + improvementYields.data,
-      credits: tile.yields.credits + improvementYields.credits,
-    };
+    const updatedTileYields = sumYields(tile.yields, improvementYields);
 
     const newState = {
       ...state,
