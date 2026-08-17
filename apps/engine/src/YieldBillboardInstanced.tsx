@@ -19,10 +19,12 @@ import {
 const BILLBOARD_SIZE: [number, number] = [0.42, 0.26];
 
 const YIELD_PRESENTATION = {
-  matter: { label: 'M', color: '#b9d55d' },
-  energy: { label: 'E', color: '#f4c458' },
-  data: { label: 'D', color: '#5bc0eb' },
-  credits: { label: 'C', color: '#e88adf' },
+  food: { label: 'F', color: '#8dc63f' },
+  production: { label: 'P', color: '#f4a261' },
+  gold: { label: 'G', color: '#f4d35e' },
+  science: { label: 'S', color: '#5bc0eb' },
+  culture: { label: 'C', color: '#b388eb' },
+  faith: { label: 'F', color: '#e9ecef' },
 } satisfies Record<keyof YieldModifier, { label: string; color: string }>;
 
 type YieldKey = keyof YieldModifier;

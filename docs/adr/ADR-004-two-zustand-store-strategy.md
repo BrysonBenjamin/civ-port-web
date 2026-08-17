@@ -40,6 +40,14 @@ interface GameStore {
 - All mutations go through `dispatch(command)` → `produceNextState()`.
 - State is always a fresh `GameState` object (immutable).
 - React components subscribe to this store for HUD data.
+- Validated renderer picks enter through `pickHex()`, which updates portal UI
+  selection only. It resolves friendly stacks, targets, and inspectable units
+  deterministically but never mutates `GameState` or dispatches a command by
+  itself.
+- Production `/play` HUD components subscribe directly to narrow
+  `useGameStore` selectors for turn, player, yields, map, selection, cities,
+  and units. Buttons dispatch typed commands through the store; decorative
+  placeholder state must not be maintained beside the logic bridge.
 
 ### `gameStore.ts` — The Camera/Entity Store (rendering only)
 

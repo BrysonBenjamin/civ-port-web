@@ -102,7 +102,7 @@ export const HarvestResourceAction: GameAction<HarvestResourceCommand> = {
       resource: null,
       unitIds: unitExpended ? tile.unitIds.filter((id: string) => id !== unit.unit_id) : tile.unitIds,
     };
-    const logEntry = `${harvestedResource} harvested at ${params.hex_id} for +${burstYield.matter} matter, +${burstYield.energy} energy, +${burstYield.data} data, +${burstYield.credits} credits.`;
+    const logEntry = `${harvestedResource} harvested at ${params.hex_id}: +${burstYield.food} food, +${burstYield.production} production, +${burstYield.gold} gold, +${burstYield.science} science, +${burstYield.culture} culture, +${burstYield.faith} faith. Gold and Faith were credited to the treasury; non-stockpiled yields are recorded only.`;
 
     return {
       ...state,

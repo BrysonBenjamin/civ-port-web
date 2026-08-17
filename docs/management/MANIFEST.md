@@ -6,6 +6,57 @@
 
 **Functional layout** (`packages/logic/src/`): `actions/handlers/`, `systems/`, `state/`, `utils/`, `constants/`, `modifiers/` — migrated 2026-04-27.
 
+**Wave 1 content foundation**: `packages/rules` now owns the versioned,
+JSON-safe rules-pack schema and deterministic fail-closed compiler;
+`packages/content` owns file-backed content packs. The current official
+`minimal-core` pack now drives pack-backed session identity, the standard start
+profile, and starting-unit runtime templates. Version-2 saves persist canonical
+worldgen input, exact bounded map dimensions, and a full command log, then
+restore only when replay reproduces the expected state hash. Valid version-1
+square saves migrate by inferring their original dimensions. Existing
+`packages/logic` registries and the general rules DSL remain
+runtime-authoritative/inert until their later vertical migrations.
+
+**Wave 2 authoritative play world**: the portal now generates one retained
+world snapshot and bootstraps `GameState` from that exact snapshot. Live
+`/play` scene payloads project the current `GameState.map`, actual snapshot
+dimensions, gameplay entities, selection, and active-player visibility through
+`INIT_MAP`; `WORLDGEN_PREVIEW` is reserved for explicit developer stage
+inspection. Structural map changes invalidate the full scene while unit
+occupancy and visibility remain on their bounded delta lanes. Live HUD binding,
+production choices, and technology/civic targeting now subscribe to the same
+authoritative store. Every live command now enters an uncapped pack-bound
+session log, and the HUD exposes a local browser slot that reloads the exact
+rectangular world by verified deterministic replay. Canvas hex picks now
+resolve in the logic bridge with stable layered
+unit selection, friendly-stack cycling, active-unit targeting, enemy
+inspection, and isolated developer-preview inspection. The production route
+now mounts a compact live command HUD, selected-unit action toolbar, live city
+details, and a `GameState.map` minimap; the former decorative HUD is no longer
+part of `/play`. The technology and civic routes render the logic-owned DAGs,
+live prerequisites, progress, yields, and typed `SET_RESEARCH` commands. Owned
+city details expose the catalog-backed unit/building queue through typed
+`QUEUE_PRODUCTION` commands, including validator-backed duplicate rejection.
+Catalog `UNIT_*` identifiers now resolve to canonical runtime templates for the
+entire queueable unit catalog. Completed units remain queued when their local
+spawn layer is blocked, and combat atomically maintains entity, tile, and layer
+occupancy while consuming the attacker action and advancing legal melee wins.
+Player-scoped tag, policy, and district commands are pinned to the active turn.
+
+**Wave 3 early-city foundation**: the primary economy contract now carries
+independent Food, Production, Gold, Science, Culture, and Faith from rules-pack
+content through protocol, authoritative state, engine projections, portal UI,
+save validation, and deterministic hashing. Cities work their center plus
+explicit citizen assignments instead of every owned plot. The compiled
+`minimal-core` pack supplies the first live improvement and building rules:
+Farm adds derived Food without mutating terrain, while Granary costs 65
+Production and grants +1 Food plus +2 Housing. Growth consumes 2 Food per
+citizen, applies the Housing speed bands and hard cap, preserves overflow, and
+advances only for the active player. The live city panel exposes all six yields,
+effective plot output, atomic citizen assignment, and the fail-closed pack
+building catalog. Direct renderer clicks now resolve against the gameplay plane
+and reach the portal selection bridge even though tile placement is GPU-driven.
+
 ---
 
 ## Scaling Milestones

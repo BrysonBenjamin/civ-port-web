@@ -5,7 +5,11 @@ import type {
   EngineToPortalMessage,
   PortalToEngineMessage,
 } from '@civ/protocol';
-import { buildInitMapEvent } from '@civ/protocol';
+import {
+  buildEngineReadyEvent,
+  buildInitMapEvent,
+  type EngineTelemetryContext,
+} from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import {
   DEFAULT_SANDBOX_SCENARIO_ID,
@@ -21,6 +25,7 @@ import {
   applyPortalMessageToSceneData,
   formatSandboxLogEntry,
   isEngineToPortalMessage,
+  reportPortalMessageApplicationFailure,
 } from './shared/portalMessages';
 import type {
   EngineRenderProfile,
@@ -32,6 +37,10 @@ import {
   PRIMARY_ENGINE_RENDER_PROFILE_ORDER,
   isEngineRenderProfile,
 } from './shared/renderProfiles';
+import {
+  isTrustedSelfMessageEvent,
+  postMessageToPortal,
+} from './shared/portalTransport';
 
 function isSandboxScenarioId(value: string | null): value is SandboxScenarioDefinition['id'] {
   return SANDBOX_SCENARIOS.some((scenario) => scenario.id === value);
@@ -126,9 +135,11 @@ function SandboxEventLogPanel({
 
 export function SandboxRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
+  const sceneDataRef = useRef<EngineSceneData | null>(null);
   const [eventLog, setEventLog] = useState<SandboxLogEntry[]>([]);
   const [viewportPreset, setViewportPreset] = useState<EngineViewportPreset | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
   const handleClearEventLog = useCallback(() => {
@@ -191,26 +202,56 @@ export function SandboxRoot() {
       appendLog('portal->engine', message);
     }
 
-    startTransition(() => {
-      setSceneData((current) => applyPortalMessageToSceneData(current, message));
-    });
+    const application = applyPortalMessageToSceneData(sceneDataRef.current, message);
+    if (!application.ok) {
+      reportPortalMessageApplicationFailure('sandbox', message, application);
+      return;
+    }
+
+    if (application.sceneChanged) {
+      sceneDataRef.current = application.sceneData;
+      startTransition(() => {
+        setSceneData(application.sceneData);
+      });
+    }
 
     if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
-      setSelectedUnitId(null);
+      setSelectedUnitId(message.selection?.selectedUnitId ?? null);
+      setSelectedHexId(message.selection?.selectedHexId ?? null);
       setFocusRequest(null);
+    }
+
+    if (message.type === 'UPDATE_SELECTION') {
+      setSelectedUnitId(message.selectedUnitId);
+      setSelectedHexId(message.selectedHexId);
+    }
+
+    if (message.type === 'UPDATE_UNITS') {
+      setSelectedUnitId((current) => (
+        current && !message.units.some((unit) => unit.unit_id === current)
+          ? null
+          : current
+      ));
     }
 
     if (message.type === 'FOCUS_UNIT') {
       focusRequestIdRef.current += 1;
-      setSelectedUnitId(message.unitId);
       setFocusRequest({
         unitId: message.unitId,
         requestId: focusRequestIdRef.current,
       });
     }
 
+    if (message.type === 'FOCUS_HEX') {
+      focusRequestIdRef.current += 1;
+      setFocusRequest({
+        hexCoord: message.coord,
+        requestId: focusRequestIdRef.current,
+      });
+    }
+
     if (message.type === 'INPUT_CLICK') {
-      window.postMessage(message, '*');
+      window.postMessage(message, window.location.origin);
     }
   }, [appendLog]);
 
@@ -223,14 +264,17 @@ export function SandboxRoot() {
     }
 
     startTransition(() => {
+      sceneDataRef.current = nextScene;
       setSceneData(nextScene);
       setSelectedUnitId(null);
+      setSelectedHexId(null);
       setFocusRequest(null);
     });
   }, [appendLog]);
 
   useEffect(() => {
     const handler = (event: MessageEvent<unknown>) => {
+      if (!isTrustedSelfMessageEvent(event)) return;
       if (!isEngineToPortalMessage(event.data)) return;
       appendLog('engine->portal', event.data);
     };
@@ -241,8 +285,17 @@ export function SandboxRoot() {
 
   const activeScenario = controls.activeScenario as ScenarioKey;
   const renderProfile = controls.renderProfile as EngineRenderProfile;
+  const telemetryContext = useMemo<EngineTelemetryContext>(() => ({
+    environment: 'sandbox',
+    renderProfile,
+    scenarioId: activeScenario,
+  }), [activeScenario, renderProfile]);
   const activeScenarioDefinition = getSandboxScenario(activeScenario);
   const ActiveScenarioComponent = activeScenarioDefinition.component;
+
+  useEffect(() => {
+    postMessageToPortal(buildEngineReadyEvent(telemetryContext, Date.now()));
+  }, [telemetryContext]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -302,10 +355,12 @@ export function SandboxRoot() {
       <Leva collapsed={false} oneLineLabels />
       <EngineViewport
         sceneData={sceneData}
+        telemetryContext={telemetryContext}
         cameraPosition={viewportPreset?.cameraPosition}
         fallbackCameraTarget={viewportPreset?.cameraTarget}
         cameraPolicy={viewportPreset?.cameraPolicy}
         selectedUnitId={selectedUnitId}
+        selectedHexId={selectedHexId}
         focusRequest={focusRequest}
         enableDebugTools
         renderProfile={renderProfile}

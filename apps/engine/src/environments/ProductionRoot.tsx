@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildEngineReadyEvent,
+  type EngineTelemetryContext,
+} from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import type { ParchmentVariant } from '../ParchmentBackground';
 import type {
@@ -11,16 +15,19 @@ import type {
 import { computeWorldBoundsFromMapData } from '../constants';
 import {
   applyPortalMessageToSceneData,
-  isFocusHexEvent,
-  isPortalToEngineMessage,
-  validateInitMapEventForRender,
-  validateWorldgenPreviewEventForRender,
+  reportPortalMessageApplicationFailure,
 } from './shared/portalMessages';
+import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from './shared/portalTransport';
 import { isEngineRenderProfile } from './shared/renderProfiles';
 
 const CAMERA_YAW_DEGREES = -30;
 
-function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset | null {
+type ProductionViewportPreset = EngineViewportPreset & { worldBounds: NonNullable<ReturnType<typeof computeWorldBoundsFromMapData>> };
+
+function buildViewportPreset(sceneData: EngineSceneData): ProductionViewportPreset | null {
   const bounds = computeWorldBoundsFromMapData(sceneData.mapData);
   if (!bounds) return null;
 
@@ -49,11 +56,7 @@ function buildViewportPreset(sceneData: EngineSceneData): EngineViewportPreset |
     followDamping: 9,
   };
 
-  return { cameraPosition, cameraTarget, cameraPolicy };
-}
-
-function logProductionMessage(message: string, payload?: unknown) {
-  console.warn(`[Engine][production] ${message}`, payload);
+  return { cameraPosition, cameraTarget, cameraPolicy, worldBounds: bounds };
 }
 
 function resolveProductionRenderProfile(): EngineRenderProfile {
@@ -99,52 +102,63 @@ function ProductionLoadingState() {
 
 export function ProductionRoot() {
   const [sceneData, setSceneData] = useState<EngineSceneData | null>(null);
+  const sceneDataRef = useRef<EngineSceneData | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+  const [viewportPreset, setViewportPreset] = useState<ProductionViewportPreset | null>(null);
   const [focusRequest, setFocusRequest] = useState<UnitFocusRequest | null>(null);
   const focusRequestIdRef = useRef(0);
   const renderProfile = useMemo(() => resolveProductionRenderProfile(), []);
   const parchmentVariant = useMemo(() => resolveProductionParchmentVariant(), []);
+  const telemetryContext = useMemo<EngineTelemetryContext>(() => ({
+    environment: 'production',
+    renderProfile,
+  }), [renderProfile]);
 
   useEffect(() => {
     let readyPing: number | null = null;
+    const readyEvent = buildEngineReadyEvent(telemetryContext, Date.now());
 
-    const handler = (event: MessageEvent<unknown>) => {
-      if (!isPortalToEngineMessage(event.data)) return;
-      const message = event.data;
-      console.warn('[ProductionRoot] portal->engine', message.type);
+    const unsubscribe = subscribeToPortalMessages((message) => {
+      const application = applyPortalMessageToSceneData(sceneDataRef.current, message);
+      if (!application.ok) {
+        reportPortalMessageApplicationFailure('production', message, application);
+        return;
+      }
+
+      if (application.sceneChanged) {
+        sceneDataRef.current = application.sceneData;
+        setSceneData(application.sceneData);
+      }
 
       if (message.type === 'INIT_MAP' || message.type === 'WORLDGEN_PREVIEW') {
-        const validation = message.type === 'INIT_MAP'
-          ? validateInitMapEventForRender(message)
-          : validateWorldgenPreviewEventForRender(message);
-        if (!validation.ok) {
-          console.warn('[ProductionRoot] invalid scene', validation.reason);
-          logProductionMessage(`Ignoring invalid ${message.type}. ${validation.reason}`, message);
-          return;
-        }
-
-        setSceneData(validation.sceneData);
-        setSelectedUnitId(null);
+        setViewportPreset(buildViewportPreset(application.sceneData));
+        setSelectedUnitId(message.selection?.selectedUnitId ?? null);
+        setSelectedHexId(message.selection?.selectedHexId ?? null);
         setFocusRequest(null);
+        if (readyPing !== null) {
+          window.clearInterval(readyPing);
+          readyPing = null;
+        }
         return;
       }
 
-      if (!sceneData) {
-        logProductionMessage(
-          `Ignoring ${message.type} before the scene is ready.`,
-          message,
-        );
+      if (message.type === 'UPDATE_SELECTION') {
+        setSelectedUnitId(message.selectedUnitId);
+        setSelectedHexId(message.selectedHexId);
         return;
       }
 
-      if (message.type === 'UNIT_MOVE' || message.type === 'UPDATE_OVERLAY') {
-        setSceneData((current) => applyPortalMessageToSceneData(current, message));
-        return;
+      if (message.type === 'UPDATE_UNITS') {
+        setSelectedUnitId((current) => (
+          current && !message.units.some((unit) => unit.unit_id === current)
+            ? null
+            : current
+        ));
       }
 
       if (message.type === 'FOCUS_UNIT') {
         focusRequestIdRef.current += 1;
-        setSelectedUnitId(message.unitId);
         setFocusRequest({
           unitId: message.unitId,
           requestId: focusRequestIdRef.current,
@@ -152,34 +166,28 @@ export function ProductionRoot() {
         return;
       }
 
-      if (isFocusHexEvent(message)) {
+      if (message.type === 'FOCUS_HEX') {
         focusRequestIdRef.current += 1;
         setFocusRequest({
           hexCoord: message.coord,
           requestId: focusRequestIdRef.current,
         });
       }
-    };
+    });
 
-    window.addEventListener('message', handler);
-    window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
-    if (!sceneData) {
+    const readySent = postMessageToPortal(readyEvent);
+    if (readySent && !sceneDataRef.current) {
       readyPing = window.setInterval(() => {
-        window.parent.postMessage({ type: 'ENGINE_READY' }, '*');
+        postMessageToPortal(readyEvent);
       }, 100);
     }
     return () => {
-      window.removeEventListener('message', handler);
+      unsubscribe();
       if (readyPing !== null) {
         window.clearInterval(readyPing);
       }
     };
-  }, [sceneData]);
-
-  const viewportPreset = useMemo(
-    () => (sceneData ? buildViewportPreset(sceneData) : null),
-    [sceneData],
-  );
+  }, [telemetryContext]);
 
   if (!sceneData) {
     return <ProductionLoadingState />;
@@ -188,13 +196,16 @@ export function ProductionRoot() {
   return (
     <EngineViewport
       sceneData={sceneData}
+      telemetryContext={telemetryContext}
       renderProfile={renderProfile}
       parchmentVariant={parchmentVariant}
       selectedUnitId={selectedUnitId}
+      selectedHexId={selectedHexId}
       focusRequest={focusRequest}
       cameraPosition={viewportPreset?.cameraPosition}
       fallbackCameraTarget={viewportPreset?.cameraTarget}
       cameraPolicy={viewportPreset?.cameraPolicy}
+      worldBoundsOverride={viewportPreset?.worldBounds}
     />
   );
 }

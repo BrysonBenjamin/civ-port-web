@@ -30,6 +30,12 @@ export const PlaceDistrictAction: GameAction<PlaceDistrictCommand> = {
       ? { wrap: true as const, mapWidth: state.mapSize.width }
       : undefined;
 
+    if (params.playerId !== activePlayer.player_id)
+      return {
+        valid: false,
+        reason: `Districts can only be placed for the active player.`,
+      };
+
     // 1. Player owns the city
     const city = state.cities.find((c) => c.city_id === cityId);
     if (!city)

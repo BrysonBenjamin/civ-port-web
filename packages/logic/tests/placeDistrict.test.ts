@@ -29,7 +29,7 @@ function makePlayer(id: string): Player {
     name: id,
     color: "#000",
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -82,12 +82,12 @@ function makeBaseState(overrides: Partial<GameState> = {}): GameState {
     religions: {},
     map: {
       // Provide feature info for tiles that geospatial tests reference
-      "0,0":  { hex_id: "0,0",  coord: { q: 0, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: "city-1" },
-      "1,0":  { hex_id: "1,0",  coord: { q: 1, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-      "0,1":  { hex_id: "0,1",  coord: { q: 0, r: 1 }, baseTerrain: "plains",   feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-      "2,0":  { hex_id: "2,0",  coord: { q: 2, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-      "3,0":  { hex_id: "3,0",  coord: { q: 3, r: 0 }, baseTerrain: "grassland",feature: "none",      yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-      "2,-1": { hex_id: "2,-1", coord: { q: 2, r:-1 }, baseTerrain: "tundra",   feature: "mountains", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: null, improvement: null, unitIds: [], cityId: null },
+      "0,0":  { hex_id: "0,0",  coord: { q: 0, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: "city-1" },
+      "1,0":  { hex_id: "1,0",  coord: { q: 1, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+      "0,1":  { hex_id: "0,1",  coord: { q: 0, r: 1 }, baseTerrain: "plains",   feature: "none",      yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+      "2,0":  { hex_id: "2,0",  coord: { q: 2, r: 0 }, baseTerrain: "plains",   feature: "none",      yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+      "3,0":  { hex_id: "3,0",  coord: { q: 3, r: 0 }, baseTerrain: "grassland",feature: "none",      yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+      "2,-1": { hex_id: "2,-1", coord: { q: 2, r:-1 }, baseTerrain: "tundra",   feature: "mountains", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: null, improvement: null, unitIds: [], cityId: null },
     },
     units: [],
     cities: [city],
@@ -348,12 +348,12 @@ describe("PLACE_DISTRICT — additional guard cases", () => {
     // Override the map so (2,-1) is now plains, not mountains
     const state = makeBaseState({
       map: {
-        "0,0":  { hex_id: "0,0",  coord: { q: 0, r: 0 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: "city-1" },
-        "1,0":  { hex_id: "1,0",  coord: { q: 1, r: 0 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-        "0,1":  { hex_id: "0,1",  coord: { q: 0, r: 1 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-        "2,0":  { hex_id: "2,0",  coord: { q: 2, r: 0 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-        "3,0":  { hex_id: "3,0",  coord: { q: 3, r: 0 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
-        "2,-1": { hex_id: "2,-1", coord: { q: 2, r:-1 }, baseTerrain: "plains", feature: "none", yields: { matter:0,energy:0,data:0,credits:0 }, ownerId: null, improvement: null, unitIds: [], cityId: null },
+        "0,0":  { hex_id: "0,0",  coord: { q: 0, r: 0 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: "city-1" },
+        "1,0":  { hex_id: "1,0",  coord: { q: 1, r: 0 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+        "0,1":  { hex_id: "0,1",  coord: { q: 0, r: 1 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+        "2,0":  { hex_id: "2,0",  coord: { q: 2, r: 0 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+        "3,0":  { hex_id: "3,0",  coord: { q: 3, r: 0 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: "p1", improvement: null, unitIds: [], cityId: null },
+        "2,-1": { hex_id: "2,-1", coord: { q: 2, r:-1 }, baseTerrain: "plains", feature: "none", yields: { food:0,production:0,gold:0,science:0,culture:0,faith:0 }, ownerId: null, improvement: null, unitIds: [], cityId: null },
       },
     });
     const cmd: PlaceDistrictCommand = {

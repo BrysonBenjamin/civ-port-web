@@ -10,6 +10,7 @@
  */
 
 import type { GameAction, AddTagCommand } from "../../types";
+import { getActivePlayer } from "../../types";
 
 export const AddTagAction: GameAction<AddTagCommand> = {
   id: "ADD_TAG",
@@ -17,6 +18,9 @@ export const AddTagAction: GameAction<AddTagCommand> = {
   validate: (state, params) => {
     const unit = state.units.find((u) => u.unit_id === params.unit_id);
     if (!unit) return { valid: false, reason: `Unit ${params.unit_id} not found.` };
+    if (unit.owner_id !== getActivePlayer(state).player_id) {
+      return { valid: false, reason: `Unit does not belong to active player.` };
+    }
     if (unit.tags.includes(params.tag))
       return { valid: false, reason: `Unit already has tag "${params.tag}".` };
     return { valid: true };

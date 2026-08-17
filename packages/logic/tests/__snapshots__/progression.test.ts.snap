@@ -20,7 +20,7 @@ exports[`Science research — multi-turn simulation > snapshot: full progression
     {
       "effect": {
         "amount": 1,
-        "stat": "matter",
+        "stat": "production",
         "type": "FLAT_ADD",
       },
       "id": "tech:MASONRY:0",

@@ -15,11 +15,12 @@ import type { UnitClass } from "../blueprints/types";
 
 export type StatName = string;
 
-export const STAT_MATTER          = "matter";
-export const STAT_ENERGY          = "energy";
-export const STAT_DATA            = "data";
-export const STAT_CREDITS         = "credits";
+export const STAT_FOOD            = "food";
 export const STAT_PRODUCTION      = "production";
+export const STAT_GOLD            = "gold";
+export const STAT_SCIENCE         = "science";
+export const STAT_CULTURE         = "culture";
+export const STAT_FAITH           = "faith";
 export const STAT_COMBAT_STRENGTH = "combat_strength";
 export const STAT_COMBAT_EXPERIENCE = "combat_experience";
 export const STAT_MOVEMENT        = "movement";

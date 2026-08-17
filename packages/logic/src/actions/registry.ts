@@ -26,6 +26,7 @@ import { HarvestFeatureAction } from "./handlers/harvestFeature";
 import { HarvestResourceAction } from "./handlers/harvestResource";
 import { DeclareWarAction } from "./handlers/declareWar";
 import { QueueProductionAction } from "./handlers/queueProduction";
+import { SetWorkedTilesAction } from "./handlers/setWorkedTiles";
 
 /**
  * The Action Registry.
@@ -50,6 +51,7 @@ const registry: Record<string, GameAction<any>> = {
   HARVEST_RESOURCE: HarvestResourceAction,
   DECLARE_WAR:     DeclareWarAction,
   QUEUE_PRODUCTION: QueueProductionAction,
+  SET_WORKED_TILES: SetWorkedTilesAction,
 };
 
 /** Look up a registered action by command type. Returns undefined for END_TURN. */

@@ -59,6 +59,7 @@ export const FoundCityAction: GameAction<FoundCityCommand> = {
       housing: STARTING_CITY_HOUSING,
       production_queue: [],
       territory,
+      workedTileIds: [],
       buildings: [],
       districtIds: [cityCenterDistrictId],
     };

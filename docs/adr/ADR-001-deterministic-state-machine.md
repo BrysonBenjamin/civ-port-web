@@ -39,8 +39,8 @@ All game logic in `packages/logic` is a **pure, deterministic state machine**:
    returns a brand-new `GameState` object.
 
 4. **No side effects** — `packages/logic` has no I/O, no browser APIs, no
-   React imports. It is plain TypeScript with zero runtime dependencies beyond
-   `@civ/types` and `@civ/math`.
+   React imports. It is plain TypeScript whose runtime dependencies are limited
+   to the internal pure packages `@civ/types`, `@civ/math`, and `@civ/rules`.
 
 The PRNG pattern:
 ```typescript

@@ -6,9 +6,9 @@
  * progressionSystem.ts verifies this at test time.
  *
  * Tier 0 (Ancient): POTTERY, ANIMAL_HUSBANDRY, MINING
- * Tier 0 (requires MINING): MASONRY (+1 matter GLOBAL), BRONZE_WORKING (SWORDSMAN unit)
+ * Tier 0 (requires MINING): MASONRY (+1 Production GLOBAL), BRONZE_WORKING (SWORDSMAN unit)
  *
- * Science yield formula: Σ(tile.data in city territory) + city.population
+ * Science comes from the canonical worked-tile/building city yield snapshot.
  */
 
 import type { TechNode } from "./progressionTypes";
@@ -50,11 +50,11 @@ export const TECH_NODES: Record<string, TechNode> = {
     unlocks: [
       {
         type:     "MODIFIER",
-        // +1 matter (GLOBAL) — represents stone-cutting improving resource extraction.
+        // +1 Production (GLOBAL) — represents stone-cutting improving resource extraction.
         // Scope uses GLOBAL for Sprint 3.2; player-scoped unlocks are a Sprint 3.3 concern.
         modifier: {
           scope:  { kind: "GLOBAL" },
-          effect: { type: "FLAT_ADD", stat: "matter", amount: 1 },
+          effect: { type: "FLAT_ADD", stat: "production", amount: 1 },
         },
       },
     ],

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Leva, useControls } from 'leva';
+import type { EngineTelemetryContext } from '@civ/protocol';
 import EngineViewport from './shared/EngineViewport';
 import { createStudioSceneData } from './sandbox/scenarios/studioScene';
 import type { TileGridDebugView } from './shared/types';
@@ -34,12 +35,18 @@ export function StudioRoot() {
       label: 'debug view',
     },
   });
+  const telemetryContext = useMemo<EngineTelemetryContext>(() => ({
+    environment: 'studio',
+    renderProfile: 'default',
+    scenarioId: 'studio-scene',
+  }), []);
 
   return (
     <>
       <Leva collapsed={false} oneLineLabels />
       <EngineViewport
         sceneData={sceneData}
+        telemetryContext={telemetryContext}
         cameraPosition={STUDIO_CAMERA_POSITION}
         fallbackCameraTarget={STUDIO_CAMERA_TARGET}
         enableDebugTools

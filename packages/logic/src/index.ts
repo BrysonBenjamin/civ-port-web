@@ -1,12 +1,15 @@
 export * from "./types";
 export * from "./systems/economy/adjacency";
 // Per-city yield calculator — single source of truth for what a city produces per turn.
-export { computeCityYields } from "./utils/cityYields";
+export { computeCityYields, computeWorkedTileYields } from "./utils/cityYields";
 export type { CityYields } from "./utils/cityYields";
 export * from "./state/store";
 export * from "./state/gameLoop";
+export * from "./session";
 export * from "./worldgen";
 export * from "./state/bootstrap";
+export * from "./rules/runtimeBinding";
+export * from "./rules/runtimeContent";
 export * from "./actions/registry";
 export * from "./systems/pipeline";
 export { runVisibilitySystem } from "./systems/visibilitySystem";
@@ -26,6 +29,7 @@ export { EUREKA_BLUEPRINTS } from "./systems/progression/eurekaListener";
 // Progression DAG (ADR-014)
 export { TECH_NODES } from "./systems/progression/techTree";
 export { CIVIC_NODES } from "./systems/progression/civicTree";
+export { UNIT_BLUEPRINTS, BUILDING_BLUEPRINTS } from "./blueprints";
 export { runProgressionSystem, applyEurekaBoostToProgress, validateDAG } from "./systems/progression/progressionSystem";
 export type { SetResearchCommand } from "./actions/handlers/setResearch";
 export { SetResearchAction } from "./actions/handlers/setResearch";

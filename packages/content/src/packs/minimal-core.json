@@ -1,0 +1,334 @@
+{
+  "format": "civ-rules-pack",
+  "version": 1,
+  "id": "official.civ6.minimal-core",
+  "name": "Civilization VI Minimal Core",
+  "description": "The smallest official content graph used to prove strict pack compilation before runtime migration.",
+  "layer": "base",
+  "priority": 0,
+  "supportedRulesets": [
+    "STANDARD",
+    "RISE_AND_FALL",
+    "GATHERING_STORM"
+  ],
+  "dependencies": [],
+  "operations": [
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_FOOD",
+        "kind": "YIELD",
+        "name": "Food",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 0 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_PRODUCTION",
+        "kind": "YIELD",
+        "name": "Production",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 1 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_GOLD",
+        "kind": "YIELD",
+        "name": "Gold",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 2 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_SCIENCE",
+        "kind": "YIELD",
+        "name": "Science",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 3 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_CULTURE",
+        "kind": "YIELD",
+        "name": "Culture",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 4 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "YIELD_FAITH",
+        "kind": "YIELD",
+        "name": "Faith",
+        "tags": ["CANONICAL_YIELD"],
+        "data": { "canonicalOrder": 5 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "DISTRICT_CITY_CENTER",
+        "kind": "DISTRICT",
+        "name": "City Center",
+        "tags": ["CORE_DISTRICT"],
+        "data": {
+          "specialty": false,
+          "placeOnFounding": true
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "IMPROVEMENT_FARM",
+        "kind": "IMPROVEMENT",
+        "name": "Farm",
+        "tags": ["ANCIENT", "FOOD"],
+        "references": [
+          {
+            "id": "YIELD_FOOD",
+            "kind": "YIELD",
+            "relation": "modifies"
+          }
+        ],
+        "data": {
+          "runtimeTypeId": "farm",
+          "yieldChanges": { "YIELD_FOOD": 1 }
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "BUILDING_GRANARY",
+        "kind": "BUILDING",
+        "name": "Granary",
+        "tags": ["ANCIENT", "CITY_GROWTH"],
+        "references": [
+          {
+            "id": "DISTRICT_CITY_CENTER",
+            "kind": "DISTRICT",
+            "relation": "requires"
+          },
+          {
+            "id": "YIELD_FOOD",
+            "kind": "YIELD",
+            "relation": "modifies"
+          }
+        ],
+        "data": {
+          "cost": 65,
+          "housing": 2,
+          "yieldChanges": { "YIELD_FOOD": 1 }
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "UNIT_SETTLER",
+        "kind": "UNIT",
+        "name": "Settler",
+        "tags": ["ANCIENT", "CIVILIAN", "FOUND_CITY"],
+        "data": {
+          "cost": 80,
+          "runtimeTypeId": "SETTLER",
+          "unitLayer": "CIVILIAN",
+          "maxHealth": 50,
+          "movement": 2,
+          "combat": 0,
+          "runtimeTags": [],
+          "populationCost": 1
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "UNIT_WARRIOR",
+        "kind": "UNIT",
+        "name": "Warrior",
+        "tags": ["ANCIENT", "LAND_COMBAT", "MELEE"],
+        "data": {
+          "cost": 40,
+          "runtimeTypeId": "WARRIOR",
+          "unitLayer": "MILITARY",
+          "maxHealth": 100,
+          "movement": 2,
+          "combat": 20,
+          "runtimeTags": []
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "SCENARIO_STANDARD_START",
+        "kind": "SCENARIO",
+        "name": "Standard Start",
+        "tags": ["BOOTSTRAP_PROFILE"],
+        "references": [
+          {
+            "id": "UNIT_SETTLER",
+            "kind": "UNIT",
+            "relation": "starts_with"
+          },
+          {
+            "id": "UNIT_WARRIOR",
+            "kind": "UNIT",
+            "relation": "starts_with"
+          }
+        ],
+        "data": {
+          "startingUnits": [
+            { "definitionId": "UNIT_SETTLER", "spawnRole": "PRIMARY" },
+            { "definitionId": "UNIT_WARRIOR", "spawnRole": "ESCORT" }
+          ]
+        }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "TECH_POTTERY",
+        "kind": "TECHNOLOGY",
+        "name": "Pottery",
+        "tags": ["ANCIENT"],
+        "prerequisites": [],
+        "references": [
+          {
+            "id": "BUILDING_GRANARY",
+            "kind": "BUILDING",
+            "relation": "unlocks"
+          }
+        ],
+        "effects": [
+          {
+            "handler": "UNLOCK_CONTENT",
+            "target": { "selector": "OWNER" },
+            "references": [
+              {
+                "id": "BUILDING_GRANARY",
+                "kind": "BUILDING",
+                "relation": "unlocks"
+              }
+            ]
+          }
+        ],
+        "data": { "cost": 25 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "POLICY_CARD_DISCIPLINE",
+        "kind": "POLICY_CARD",
+        "name": "Discipline",
+        "tags": ["MILITARY_POLICY"],
+        "data": { "slot": "MILITARY" }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "POLICY_CARD_URBAN_PLANNING",
+        "kind": "POLICY_CARD",
+        "name": "Urban Planning",
+        "tags": ["ECONOMIC_POLICY"],
+        "references": [
+          {
+            "id": "YIELD_PRODUCTION",
+            "kind": "YIELD",
+            "relation": "modifies"
+          }
+        ],
+        "data": { "slot": "ECONOMIC" }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "CIVIC_CODE_OF_LAWS",
+        "kind": "CIVIC",
+        "name": "Code of Laws",
+        "tags": ["ANCIENT"],
+        "prerequisites": [],
+        "references": [
+          {
+            "id": "POLICY_CARD_DISCIPLINE",
+            "kind": "POLICY_CARD",
+            "relation": "unlocks"
+          },
+          {
+            "id": "POLICY_CARD_URBAN_PLANNING",
+            "kind": "POLICY_CARD",
+            "relation": "unlocks"
+          }
+        ],
+        "effects": [
+          {
+            "handler": "UNLOCK_CONTENT",
+            "target": { "selector": "OWNER" },
+            "references": [
+              {
+                "id": "POLICY_CARD_DISCIPLINE",
+                "kind": "POLICY_CARD",
+                "relation": "unlocks"
+              },
+              {
+                "id": "POLICY_CARD_URBAN_PLANNING",
+                "kind": "POLICY_CARD",
+                "relation": "unlocks"
+              }
+            ]
+          }
+        ],
+        "data": { "cost": 20 }
+      }
+    },
+    {
+      "op": "define",
+      "definition": {
+        "id": "MECHANIC_CITY_GROWTH",
+        "kind": "MECHANIC",
+        "name": "City Growth",
+        "tags": ["CORE_MECHANIC"],
+        "references": [
+          {
+            "id": "YIELD_FOOD",
+            "kind": "YIELD",
+            "relation": "consumes"
+          }
+        ],
+        "formulas": [
+          {
+            "id": "FOOD_TO_GROW",
+            "expression": {
+              "op": "add",
+              "values": [
+                { "op": "literal", "value": 15 },
+                {
+                  "op": "multiply",
+                  "values": [
+                    { "op": "literal", "value": 8 },
+                    { "op": "context", "path": "city.population" }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "data": { "consumedYield": "YIELD_FOOD" }
+      }
+    }
+  ]
+}

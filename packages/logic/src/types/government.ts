@@ -115,7 +115,7 @@ export const POLICY_CARDS: Record<string, PolicyCard> = {
     name:      "Market Economy",
     slot_type: "ECONOMIC",
     modifiers: [
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "PERCENT_ADD", stat: "credits", percent: 10 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "PERCENT_ADD", stat: "gold", percent: 10 } },
     ],
   },
   TRADE_CONFEDERATION: {
@@ -123,8 +123,8 @@ export const POLICY_CARDS: Record<string, PolicyCard> = {
     name:      "Trade Confederation",
     slot_type: "ECONOMIC",
     modifiers: [
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "credits", amount: 3 } },
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "matter",  amount: 1 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "gold",    amount: 3 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "food",    amount: 1 } },
     ],
   },
 
@@ -134,7 +134,7 @@ export const POLICY_CARDS: Record<string, PolicyCard> = {
     name:      "Diplomatic League",
     slot_type: "DIPLOMATIC",
     modifiers: [
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "data",    amount: 2 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "science", amount: 2 } },
     ],
   },
 
@@ -144,8 +144,8 @@ export const POLICY_CARDS: Record<string, PolicyCard> = {
     name:      "God King",
     slot_type: "WILDCARD",
     modifiers: [
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "matter",  amount: 2 } },
-      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "credits", amount: 1 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "faith", amount: 2 } },
+      { scope: "ALL_PLAYER_CITIES", effect: { type: "FLAT_ADD",    stat: "gold",  amount: 1 } },
     ],
   },
 } as const;

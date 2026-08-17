@@ -1,20 +1,17 @@
-import { computeCityYields } from "@civ/logic";
+import { computeCityYields, computeWorkedTileYields } from "@civ/logic";
 import { useGameStore } from "@/store/useGameStore";
 
 export type GameSnapshot = ReturnType<typeof useGameStore.getState>["state"];
 export type UnitSnapshot = GameSnapshot["units"][number];
 export type CitySnapshot = GameSnapshot["cities"][number];
 
-/**
- * Thin UI wrapper around CityYields from @civ/logic.
- * Field names match the original portal interface so existing consumers compile unchanged.
- */
 export interface CityYieldBreakdown {
+  readonly food: number;
   readonly production: number;
-  readonly energy: number;
-  readonly data: number;
-  readonly credits: number;
+  readonly gold: number;
   readonly science: number;
+  readonly culture: number;
+  readonly faith: number;
 }
 
 export function formatUnitName(typeId: string): string {
@@ -36,27 +33,13 @@ export function getSelectedUnit(
 export function computeScienceYield(state: GameSnapshot, playerId: string): number {
   return state.cities
     .filter((city) => city.owner_id === playerId)
-    .reduce((sum, city) => {
-      const territoryScience = city.territory.reduce(
-        (citySum, hexId) => citySum + (state.map[hexId]?.yields.data ?? 0),
-        0,
-      );
-
-      return sum + territoryScience + city.population;
-    }, 0);
+    .reduce((sum, city) => sum + computeCityYields(state, city).science, 0);
 }
 
 export function computeCultureYield(state: GameSnapshot, playerId: string): number {
   return state.cities
     .filter((city) => city.owner_id === playerId)
-    .reduce((sum, city) => {
-      const territoryCulture = city.territory.reduce(
-        (citySum, hexId) => citySum + (state.map[hexId]?.yields.credits ?? 0),
-        0,
-      );
-
-      return sum + territoryCulture;
-    }, 0);
+    .reduce((sum, city) => sum + computeCityYields(state, city).culture, 0);
 }
 
 export function getSelectedCity(
@@ -77,12 +60,21 @@ export function computeCityYieldBreakdown(
 ): CityYieldBreakdown {
   const yields = computeCityYields(state, city);
   return {
+    food:       yields.food,
     production: yields.production,
-    energy:     yields.energy,
-    data:       yields.science - city.population, // raw tile data without population bonus
-    credits:    yields.gold,
+    gold:       yields.gold,
     science:    yields.science,
+    culture:    yields.culture,
+    faith:      yields.faith,
   };
+}
+
+export function computeWorkedTileYieldBreakdown(
+  state: GameSnapshot,
+  city: CitySnapshot,
+  hexId: string,
+): CityYieldBreakdown {
+  return computeWorkedTileYields(state, city, hexId);
 }
 
 export function computeProductionTurnsRemaining(
@@ -95,7 +87,12 @@ export function computeProductionTurnsRemaining(
   const productionPerTurn = computeCityYieldBreakdown(state, city).production;
   if (productionPerTurn <= 0) return null;
 
-  const remaining = Math.max(0, currentProject.cost - currentProject.progress_points);
+  const remaining = Math.max(
+    0,
+    currentProject.cost
+      - currentProject.progress_points
+      - (city.productionOverflow ?? 0),
+  );
   return Math.ceil(remaining / productionPerTurn);
 }
 

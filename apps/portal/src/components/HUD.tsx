@@ -186,10 +186,10 @@ export function HUD({ engineConnected }: HUDProps) {
     (unit) => unit.owner_id === activePlayer.player_id,
   );
 
-  const gold = activePlayer.treasury.credits;
+  const gold = activePlayer.treasury.gold;
   const science = computeScienceYield(state, activePlayer.player_id);
   const culture = computeCultureYield(state, activePlayer.player_id);
-  const faith = 0;
+  const faith = activePlayer.treasury.faith;
 
   const yieldCards = [
     { label: "Gold", value: gold, accent: "text-amber-200" },

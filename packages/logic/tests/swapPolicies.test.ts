@@ -45,7 +45,7 @@ function makePlayer(id: string, overrides: Partial<Player> = {}): Player {
     name: id,
     color: "#000",
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -187,7 +187,7 @@ describe("SWAP_POLICIES — success path", () => {
     ]);
   });
 
-  it("mounts MARKET_ECONOMY (+10% credits) — city derived stat increases", () => {
+  it("mounts MARKET_ECONOMY (+10% Gold) — city derived stat increases", () => {
     const state = makeState([makePlayer("p1")], [makeCity("city-1", "p1")]);
     const newState = SwapPoliciesAction.perform(state, {
       type: "SWAP_POLICIES",
@@ -195,11 +195,11 @@ describe("SWAP_POLICIES — success path", () => {
       slottedCards: [{ slot: "ECONOMIC", cardId: "MARKET_ECONOMY" }],
     });
 
-    // MARKET_ECONOMY: +10% credits
+    // MARKET_ECONOMY: +10% Gold
     // base=10 → floor(10 * 1.10) = 11
-    expect(getDerivedStat("city-1", "credits", 10, newState)).toBe(11);
+    expect(getDerivedStat("city-1", "gold", 10, newState)).toBe(11);
     // Unrelated stat unchanged
-    expect(getDerivedStat("city-1", "matter", 5, newState)).toBe(5);
+    expect(getDerivedStat("city-1", "food", 5, newState)).toBe(5);
   });
 
   it("mounts a multi-effect card (TRADE_CONFEDERATION) — both stats increase", () => {
@@ -209,9 +209,9 @@ describe("SWAP_POLICIES — success path", () => {
       playerId: "p1",
       slottedCards: [{ slot: "ECONOMIC", cardId: "TRADE_CONFEDERATION" }],
     });
-    // +3 credits flat, +1 matter flat
-    expect(getDerivedStat("city-1", "credits", 0, newState)).toBe(3);
-    expect(getDerivedStat("city-1", "matter",  0, newState)).toBe(1);
+    // +3 Gold flat, +1 Food flat
+    expect(getDerivedStat("city-1", "gold", 0, newState)).toBe(3);
+    expect(getDerivedStat("city-1", "food", 0, newState)).toBe(1);
   });
 
   it("wildcard slot accepts a WILDCARD card (GOD_KING)", () => {
@@ -228,9 +228,9 @@ describe("SWAP_POLICIES — success path", () => {
       playerId: "p1",
       slottedCards: [{ slot: "WILDCARD", cardId: "GOD_KING" }],
     });
-    // GOD_KING: +2 matter, +1 credits
-    expect(getDerivedStat("city-1", "matter",  0, newState)).toBe(2);
-    expect(getDerivedStat("city-1", "credits", 0, newState)).toBe(1);
+    // GOD_KING: +2 Faith, +1 Gold
+    expect(getDerivedStat("city-1", "faith", 0, newState)).toBe(2);
+    expect(getDerivedStat("city-1", "gold", 0, newState)).toBe(1);
   });
 
   it("wildcard slot accepts a non-WILDCARD card (MILITARY card in WILDCARD slot)", () => {
@@ -265,11 +265,11 @@ describe("SWAP_POLICIES — success path", () => {
         { slot: "WILDCARD",  cardId: "GOD_KING" },
       ],
     });
-    // credits: +10% from MARKET_ECONOMY + +1 flat from GOD_KING
+    // Gold: +10% from MARKET_ECONOMY + +1 flat from GOD_KING
     // base=10 → (10+1) * 1.10 = 12.1 → floor = 12
-    expect(getDerivedStat("city-1", "credits", 10, newState)).toBe(12);
-    // matter: +2 flat from GOD_KING only
-    expect(getDerivedStat("city-1", "matter", 0, newState)).toBe(2);
+    expect(getDerivedStat("city-1", "gold", 10, newState)).toBe(12);
+    // Faith: +2 flat from GOD_KING only
+    expect(getDerivedStat("city-1", "faith", 0, newState)).toBe(2);
   });
 });
 
@@ -285,7 +285,7 @@ describe("SWAP_POLICIES — re-swap lifecycle", () => {
       playerId: "p1",
       slottedCards: [{ slot: "ECONOMIC", cardId: "MARKET_ECONOMY" }],
     });
-    expect(getDerivedStat("city-1", "credits", 10, state1)).toBe(11);
+    expect(getDerivedStat("city-1", "gold", 10, state1)).toBe(11);
 
     // Swap to TRADE_CONFEDERATION (removes MARKET_ECONOMY)
     const state2 = SwapPoliciesAction.perform(state1, {
@@ -293,9 +293,9 @@ describe("SWAP_POLICIES — re-swap lifecycle", () => {
       playerId: "p1",
       slottedCards: [{ slot: "ECONOMIC", cardId: "TRADE_CONFEDERATION" }],
     });
-    // TRADE_CONFEDERATION: +3 credits flat only (no % boost)
+    // TRADE_CONFEDERATION: +3 Gold flat only (no % boost)
     // floor(10 + 3) * 1.0 = 13
-    expect(getDerivedStat("city-1", "credits", 10, state2)).toBe(13);
+    expect(getDerivedStat("city-1", "gold", 10, state2)).toBe(13);
   });
 
   it("does not accumulate duplicate modifiers across multiple swaps", () => {
@@ -319,7 +319,7 @@ describe("SWAP_POLICIES — re-swap lifecycle", () => {
     });
     // Still only one +10% bonus, not three
     // floor(10 * 1.10) = 11
-    expect(getDerivedStat("city-1", "credits", 10, s)).toBe(11);
+    expect(getDerivedStat("city-1", "gold", 10, s)).toBe(11);
   });
 
   it("clearing all cards removes all policy modifiers", () => {
@@ -336,7 +336,7 @@ describe("SWAP_POLICIES — re-swap lifecycle", () => {
       slottedCards: [],   // empty — remove all cards
     });
     // No modifiers active → stat equals base
-    expect(getDerivedStat("city-1", "credits", 10, state2)).toBe(10);
+    expect(getDerivedStat("city-1", "gold", 10, state2)).toBe(10);
     expect(state2.activeModifiers.filter((m) => m.id.startsWith("policy:p1:"))).toHaveLength(0);
   });
 });

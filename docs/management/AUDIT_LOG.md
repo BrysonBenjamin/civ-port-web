@@ -331,3 +331,73 @@ This file records micro-decisions, architectural choices, and the reasoning behi
 **Decision:** Added a `gameDemo` render profile for `/play` reliefs, a dense `Relief Stress Test` sandbox scenario, and relief-heavy benchmark rows for portal prep and buffer generation.
 **Reasoning:** PR 36's fastest production profile protected frame budget but flattened hill and mountain identity; a bounded middle profile keeps ADR-005's tile-buffer contract and ADR-006's TSL path intact while giving the demo map readable relief without falling back to the expensive rich shader baseline.
 **Debt introduced (if any):** None.
+
+### [2026-08-08] T-X020 — Portal-Side Scene Adapter Extraction
+**Decision:** Routed landing `INIT_MAP`, `/play` `WORLDGEN_PREVIEW`, and overlay updates through one pure portal adapter, including renderer-safe city projection, active-player border derivation, and a gameplay-scene resend fingerprint.
+**Reasoning:** Centralizing translation preserves ADR-003's portal/engine ownership boundary while continuing to emit ADR-005-compatible payloads for the ADR-006 renderer and ADR-007 axial map model; the fingerprint prevents gameplay-only state changes from being silently hidden behind world-view resend keys.
+**Debt introduced (if any):** None in the adapter; reconnect queue compaction and rejected-overlay diagnostics were recorded in the portal and engine backlogs.
+
+### [2026-08-10] T-X021 — Protocol Lane Classification and Doc Sync
+**Decision:** Classified every active portal/engine message into an exhaustive lane and direction map, canonicalized previously ad hoc wheel/debug messages and clicked-hex validation, typed the portal outbound bridge, and made reconnect queuing retain only the latest reconstructive bootstrap.
+**Reasoning:** ADR-003 requires the display-only engine boundary to remain explicit, while ADR-014 requires TypeScript to own contract shape; compile-time-exhaustive metadata and source-derived runtime direction checks keep code and documentation synchronized and prevent stale input from replaying after reconnect.
+**Debt introduced (if any):** None. Deep payload/origin hardening and telemetry normalization remain in the existing T-X023 and T-X024 tasks.
+
+### [2026-08-10] T-X023 — Engine Message Validation and Trust Boundary
+**Decision:** Added one protocol-owned deep parser for every portal-to-engine message, routed engine ingestion through a shared source/origin-verifying transport, required matching configured and referrer origins in embedded production, and made partial-message application return explicit scene-preserving fallback results.
+**Reasoning:** ADR-003 requires untrusted portal traffic to cross a narrow display-only boundary; ADR-005, ADR-006, and ADR-007 require accepted scene data to preserve the renderer and axial-world contracts; ADR-014 requires the TypeScript protocol source to own runtime contract truth instead of scattered component guards.
+**Debt introduced (if any):** None. Readiness and telemetry normalization remain assigned to T-X024.
+
+### [2026-08-10] T-X022 — Lightweight Scene Delta Expansion
+**Decision:** Added bounded, protocol-owned unit, selection, and visibility deltas; limited full-scene invalidation to structural projections; and kept an authoritative bootstrap as the explicit budget, topology, and reconnect fallback.
+**Reasoning:** ADR-003 requires the engine to receive presentation projections rather than gameplay authority; ADR-005, ADR-006, and ADR-007 require deltas to preserve the renderer buffer and axial-world contracts; and ADR-014 requires validation and lane ownership to remain in the TypeScript protocol source. Keeping selection separate from imperative focus prevents UI intent from silently becoming a camera command, while atomic application preserves the last valid scene when a reference is stale.
+**Debt introduced (if any):** None. Existing large-map overlay scaling debt remains tracked by D-010.
+
+### [2026-08-10] T-X024 — Readiness and Performance Telemetry Normalization
+**Decision:** Replaced ad hoc readiness and performance payload interpretation with a versioned protocol-owned runtime context, phase-specific metric schemas, deep engine-to-portal parsing, and one portal telemetry reducer shared by the production handshake and QA probes.
+**Reasoning:** ADR-003 requires operational messages to stay outside gameplay authority and cross one trusted iframe boundary; ADR-005 and ADR-006 make the shared viewport the correct source for comparable scene and frame measurements; ADR-014 requires TypeScript to own the versioned runtime schema and validation rules. Including environment, render profile, scenario, sample size, threshold, and timestamps lets sandbox and `/play` captures be compared without page-local assumptions.
+**Debt introduced (if any):** None. T-X014 continues to own performance-target improvement, and existing overlay scaling debt remains tracked by D-010.
+
+### [2026-08-10] T-L161 — Versioned Rules-Pack Compiler
+**Decision:** Added a TypeScript-owned, JSON-file-backed rules-pack boundary with deterministic layer/dependency composition, explicit overrides, deep DSL validation, hard reference resolution, handler catalogs, immutable indexes, and a stable compiled hash.
+**Reasoning:** ADR-001 requires future saves and replays to bind to deterministic rules, ADR-002 favors explicit registries over hidden dispatch behavior, and ADR-014 requires inert JSON content to compile through an authoritative TypeScript schema. Failing compilation on missing references or handlers prevents incomplete DLC, persona, mode, and scenario data from degrading into silent no-ops.
+**Debt introduced (if any):** None. Runtime DSL execution, migration of existing logic registries, and the save/restore/replay hash gate remain intentionally assigned to subsequent Wave 1 tasks.
+
+### [2026-08-10] T-L162 — Pack-Backed Bootstrap, Save, and Replay
+**Decision:** Bound compiled rules identity and a standard-start content profile to real logic bootstrap, then added an opt-in session subpath whose versioned saves restore exclusively by replaying a full validated command log and matching the expected canonical state hash.
+**Reasoning:** ADR-001's replay promise requires initial inputs, rules identity, and every command to be explicit; ADR-002 requires the session wrapper to stay above the frozen command dispatcher; ADR-014 requires static start data and save envelopes to remain inert, versioned, and validated. Rebuilding instead of trusting a state blob turns rules drift or nondeterministic execution into a hard restore failure.
+**Debt introduced (if any):** None in the persistence contract. Full-state hashing on every session dispatch is intentionally opt-in and an incremental/checkpointed production optimization is recorded in the logic backlog before large-map portal adoption.
+
+### [2026-08-10] T-X025 — Authoritative Play World
+**Decision:** Generate the portal world once, bootstrap `GameState` from that exact snapshot, project every live `/play` scene from the current state map via `INIT_MAP`, and reserve `WORLDGEN_PREVIEW` for explicit stage inspection.
+**Reasoning:** ADR-001 requires commands and replay to operate on the same world the player sees; ADR-003 makes the portal-owned state the only gameplay authority across the renderer boundary; ADR-014 requires retained worldgen data to remain inert analysis rather than a second runtime source. Map fingerprinting excludes unit occupancy and visibility because their bounded protocol deltas already own those changes, but forces replacement for renderer-relevant structural mutations.
+**Debt introduced (if any):** None. Incremental tile deltas remain intentionally out of scope until map replacement cost warrants a new protocol lane.
+
+### [2026-08-10] T-P034 — Play Canvas Selection
+**Decision:** Route validated `HEX_CLICKED` coordinates into a pure `useGameStore` resolver that deterministically selects or cycles active-player units, preserves an active unit for target picks, and otherwise selects inspectable units or tiles; stage-preview clicks use a separate local inspector selection.
+**Reasoning:** ADR-003 keeps the renderer display-only, ADR-004 assigns game-facing selection to the logic bridge rather than the camera store, and ADR-010 provides the stable functional layers used to order stacked units. Separating preview inspection prevents tooling interactions from leaking into live gameplay selection.
+**Debt introduced (if any):** None. Right-click command dispatch and path previews remain later Wave 2 interaction work.
+
+### [2026-08-10] T-P035 — Live Play HUD
+**Decision:** Removed the placeholder `CivHUD` from production `/play` and mounted one compact `useGameStore`-backed command layer together with the existing functional unit toolbar, city detail panel, and authoritative minimap.
+**Reasoning:** ADR-003 requires visible renderer state and portal controls to describe the same authoritative game, while ADR-004 requires UI state to subscribe to the logic bridge rather than a parallel decorative model. Keeping the header compact preserves the map-first shell while exposing live turn, player, economy, selection, navigation, and typed End Turn dispatch.
+**Debt introduced (if any):** None. Technology/civic selection and production-choice binding remain explicitly assigned to the next Wave 2 decision-surface slice.
+
+### [2026-08-10] T-P036 — Live Research, Civic, and Production Decisions
+**Decision:** Replaced the hardcoded technology/civic presentations with live progression views sourced from `TECH_NODES`, `CIVIC_NODES`, and active-player progress, and exposed the logic-owned unit/building catalogs through the selected-city production queue.
+**Reasoning:** ADR-002 requires every player intent to pass through a registered typed command, ADR-003 keeps gameplay authority in the portal-owned state machine, ADR-004 keeps visible decisions subscribed to the logic bridge, and ADR-014 requires TypeScript-owned schemas and DAGs rather than independently maintained UI data. Validator-backed buttons make unavailable prerequisites, foreign-city production, and duplicate queue entries visible without inventing UI-only rules.
+**Debt introduced (if any):** None in the binding. Production completion identifiers, blocked spawn retention, technology/district production prerequisites, and expansion of the minimal progression DAGs remain explicit subsequent logic/content work.
+
+### [2026-08-10] T-L163 — Runtime Command, Production, and Combat Integrity
+**Decision:** Pinned player-scoped commands to the active turn, normalized catalog unit identifiers through a complete runtime-template resolver, retained completed unit production while local layer slots are blocked, and made combat update entities, tile IDs, and layer slots as one atomic result.
+**Reasoning:** ADR-001 requires the same command log to replay into the same authoritative occupancy, ADR-002 requires validation before every mutation, ADR-010 defines `units`, `Tile.unitIds`, and `unitSlots` as one stacking truth, and ADR-014 requires catalog-to-runtime translation to be explicit and typed. Preserving completed production avoids silent asset loss; consuming attack movement and advancing only legal melee victories gives the turn model one deterministic combat action without adding a parallel action-point source.
+**Debt introduced (if any):** None in these invariants. Production technology/resource/district prerequisites, air-unit movement semantics, multi-attack promotions, city combat, and AI turn automation remain later mechanics work.
+
+### [2026-08-10] T-X026 — Deterministic Browser Save and Replay Restore
+**Decision:** Versioned the save/session initial contract with exact bounded map dimensions, migrated valid v1 square saves without changing their state-hash algorithm, made the authoritative portal store session-backed, and added one local browser save slot that restores exclusively through verified command replay.
+**Reasoning:** ADR-001 requires the world, rules identity, command history, and restored hash to describe one deterministic game; ADR-003 and ADR-004 require a successful restore to replace portal authority once and let existing bounded scene lanes project the result; ADR-014 requires save payloads to remain inert, versioned, and strictly validated. Recording dimensions closes the mismatch between the rectangular live viewport and the earlier square replay bootstrap without trusting a state blob.
+**Debt introduced (if any):** Long command logs still perform full replay and full-state hashing. Checkpoints, incremental hashing, multiple/cloud slots, and file import/export remain later persistence work.
+
+### [2026-08-17] T-X027 — Pack-Backed Early-City Food and Growth Loop
+**Decision:** Replaced the legacy four-channel economy aliases with the canonical six Civilization yields, projected Farm and Granary rules from the compiled pack, made worked plots an explicit validated city assignment, and advanced Food, Housing, growth, Production, Gold, Faith, Science, and Culture through one deterministic city calculation. The live portal now exposes those values and commands, while the renderer resolves direct clicks against a CPU gameplay plane because the visible tile transforms are GPU-driven.
+**Reasoning:** ADR-001 requires the same seeded commands and content identity to reproduce the same city state; ADR-002 requires citizen and production intent to cross registered typed commands; ADR-003 and ADR-004 require the display-only renderer and live portal controls to reach the authoritative state machine; ADR-014 requires gameplay values to originate in inert compiled content rather than UI constants or legacy aliases. Establishing this narrow Farm-to-Granary-to-growth loop gives later Wave 3 city, district, Amenity, and leader work a correct yield and population foundation.
+**Debt introduced (if any):** None in the delivered loop. Amenities, specialists, purchases, exact terrain balancing, broader pack projections, and wrapped-band duplicate pick normalization remain explicit later Wave 3 mechanics rather than hidden compatibility paths.

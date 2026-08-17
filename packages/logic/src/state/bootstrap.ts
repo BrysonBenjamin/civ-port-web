@@ -1,6 +1,11 @@
 import type { GameState, HexId, Player, Tile, Unit, UnitSlots, WorldgenSettings } from "../types";
 import { slotKey, UNIT_TEMPLATES } from "../types";
+import type { CompiledRuleset } from "@civ/rules/types";
 import { runVisibilitySystem } from "../systems/visibilitySystem";
+import {
+  resolvePackBootstrapBinding,
+  type StandardStartingUnit,
+} from "../rules/runtimeBinding";
 import { selectSpawnAssignments } from "../worldgen/spawn";
 import { DEFAULT_WORLDGEN_SETTINGS, resolveWorldgenSettings } from "../worldgen/settings";
 import { generateWorldSnapshot } from "./initial";
@@ -19,7 +24,7 @@ function buildPlayers(): Player[] {
       name: "Player 1",
       color: "#3b82f6",
       isHuman: true,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
+      treasury: { gold: 100, faith: 0 },
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p2: 0 },
@@ -35,7 +40,7 @@ function buildPlayers(): Player[] {
       name: "AI Opponent",
       color: "#ef4444",
       isHuman: false,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
+      treasury: { gold: 100, faith: 0 },
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p1: 0 },
@@ -52,6 +57,7 @@ function buildPlayers(): Player[] {
 function buildUnits(
   map: Record<HexId, Tile>,
   snapshot: GeneratedWorldSnapshot,
+  packStartingUnits?: readonly StandardStartingUnit[],
 ): { units: Unit[]; unitSlots: Record<HexId, UnitSlots> } {
   const [playerOneSpawn, playerTwoSpawn] = selectSpawnAssignments(
     map,
@@ -61,71 +67,108 @@ function buildUnits(
     snapshot.worldgen.isWrapped,
   );
 
-  const settlerTemplate = UNIT_TEMPLATES.SETTLER;
-  const warriorTemplate = UNIT_TEMPLATES.WARRIOR;
-
-  const units: Unit[] = [
-    {
-      unit_id: "u1",
-      type_id: "SETTLER",
-      unit_layer: settlerTemplate.unit_layer,
-      owner_id: "p1",
-      position: playerOneSpawn.primary.hexId,
-      movement_remaining: settlerTemplate.max_movement,
-      max_movement: settlerTemplate.max_movement,
-      facing_direction: 0,
-      current_health: settlerTemplate.max_health,
-      max_health: settlerTemplate.max_health,
-      base_strength: settlerTemplate.base_strength,
-      experience_points: 0,
-      tags: [...settlerTemplate.tags],
-    },
-    {
-      unit_id: "u2",
-      type_id: "WARRIOR",
-      unit_layer: warriorTemplate.unit_layer,
-      owner_id: "p1",
-      position: playerOneSpawn.escort.hexId,
-      movement_remaining: warriorTemplate.max_movement,
-      max_movement: warriorTemplate.max_movement,
-      facing_direction: 0,
-      current_health: warriorTemplate.max_health,
-      max_health: warriorTemplate.max_health,
-      base_strength: warriorTemplate.base_strength,
-      experience_points: 0,
-      tags: [...warriorTemplate.tags],
-    },
-    {
-      unit_id: "u3",
-      type_id: "WARRIOR",
-      unit_layer: warriorTemplate.unit_layer,
-      owner_id: "p2",
-      position: playerTwoSpawn.escort.hexId,
-      movement_remaining: warriorTemplate.max_movement,
-      max_movement: warriorTemplate.max_movement,
-      facing_direction: 0,
-      current_health: warriorTemplate.max_health,
-      max_health: warriorTemplate.max_health,
-      base_strength: warriorTemplate.base_strength,
-      experience_points: 0,
-      tags: [...warriorTemplate.tags],
-    },
-    {
-      unit_id: "u4",
-      type_id: "SETTLER",
-      unit_layer: settlerTemplate.unit_layer,
-      owner_id: "p2",
-      position: playerTwoSpawn.primary.hexId,
-      movement_remaining: settlerTemplate.max_movement,
-      max_movement: settlerTemplate.max_movement,
-      facing_direction: 0,
-      current_health: settlerTemplate.max_health,
-      max_health: settlerTemplate.max_health,
-      base_strength: settlerTemplate.base_strength,
-      experience_points: 0,
-      tags: [...settlerTemplate.tags],
-    },
-  ];
+  let units: Unit[];
+  if (packStartingUnits !== undefined) {
+    const playerStarts = [
+      { ownerId: "p1", spawn: playerOneSpawn },
+      { ownerId: "p2", spawn: playerTwoSpawn },
+    ] as const;
+    let nextUnitId = 1;
+    units = [];
+    for (const playerStart of playerStarts) {
+      for (const startingUnit of packStartingUnits) {
+        const template = startingUnit.template;
+        const position =
+          startingUnit.spawnRole === "PRIMARY"
+            ? playerStart.spawn.primary.hexId
+            : playerStart.spawn.escort.hexId;
+        units.push({
+          unit_id: `u${nextUnitId}`,
+          type_id: template.type_id,
+          unit_layer: template.unit_layer,
+          owner_id: playerStart.ownerId,
+          position,
+          movement_remaining: template.max_movement,
+          max_movement: template.max_movement,
+          facing_direction: 0,
+          current_health: template.max_health,
+          max_health: template.max_health,
+          base_strength: template.base_strength,
+          experience_points: 0,
+          tags: [...template.tags],
+          ...(template.max_charges === undefined
+            ? {}
+            : { charges: template.max_charges }),
+        });
+        nextUnitId += 1;
+      }
+    }
+  } else {
+    const settlerTemplate = UNIT_TEMPLATES.SETTLER;
+    const warriorTemplate = UNIT_TEMPLATES.WARRIOR;
+    units = [
+      {
+        unit_id: "u1",
+        type_id: "SETTLER",
+        unit_layer: settlerTemplate.unit_layer,
+        owner_id: "p1",
+        position: playerOneSpawn.primary.hexId,
+        movement_remaining: settlerTemplate.max_movement,
+        max_movement: settlerTemplate.max_movement,
+        facing_direction: 0,
+        current_health: settlerTemplate.max_health,
+        max_health: settlerTemplate.max_health,
+        base_strength: settlerTemplate.base_strength,
+        experience_points: 0,
+        tags: [...settlerTemplate.tags],
+      },
+      {
+        unit_id: "u2",
+        type_id: "WARRIOR",
+        unit_layer: warriorTemplate.unit_layer,
+        owner_id: "p1",
+        position: playerOneSpawn.escort.hexId,
+        movement_remaining: warriorTemplate.max_movement,
+        max_movement: warriorTemplate.max_movement,
+        facing_direction: 0,
+        current_health: warriorTemplate.max_health,
+        max_health: warriorTemplate.max_health,
+        base_strength: warriorTemplate.base_strength,
+        experience_points: 0,
+        tags: [...warriorTemplate.tags],
+      },
+      {
+        unit_id: "u3",
+        type_id: "WARRIOR",
+        unit_layer: warriorTemplate.unit_layer,
+        owner_id: "p2",
+        position: playerTwoSpawn.escort.hexId,
+        movement_remaining: warriorTemplate.max_movement,
+        max_movement: warriorTemplate.max_movement,
+        facing_direction: 0,
+        current_health: warriorTemplate.max_health,
+        max_health: warriorTemplate.max_health,
+        base_strength: warriorTemplate.base_strength,
+        experience_points: 0,
+        tags: [...warriorTemplate.tags],
+      },
+      {
+        unit_id: "u4",
+        type_id: "SETTLER",
+        unit_layer: settlerTemplate.unit_layer,
+        owner_id: "p2",
+        position: playerTwoSpawn.primary.hexId,
+        movement_remaining: settlerTemplate.max_movement,
+        max_movement: settlerTemplate.max_movement,
+        facing_direction: 0,
+        current_health: settlerTemplate.max_health,
+        max_health: settlerTemplate.max_health,
+        base_strength: settlerTemplate.base_strength,
+        experience_points: 0,
+        tags: [...settlerTemplate.tags],
+      },
+    ];
+  }
 
   const unitSlots: Record<HexId, UnitSlots> = {};
   for (const unit of units) {
@@ -149,10 +192,19 @@ function buildUnits(
 export function createInitialStateFromSnapshot(
   snapshot: GeneratedWorldSnapshot,
   settings: Required<WorldgenSettings>,
+  compiledRuleset?: CompiledRuleset,
 ): GameState {
   const map = cloneMap(snapshot.map);
   const players = buildPlayers();
-  const { units, unitSlots } = buildUnits(map, snapshot);
+  const packBinding =
+    compiledRuleset === undefined
+      ? undefined
+      : resolvePackBootstrapBinding(compiledRuleset);
+  const { units, unitSlots } = buildUnits(
+    map,
+    snapshot,
+    packBinding?.startingUnits,
+  );
 
   const initialState: GameState = {
     turn: 1,
@@ -166,12 +218,18 @@ export function createInitialStateFromSnapshot(
     cities: [],
     districts: [],
     unitSlots,
-    mapSize: { width: settings.mapSize, height: settings.mapSize },
+    mapSize: { width: snapshot.width, height: snapshot.height },
     actionHistory: [],
     globalModifiers: {},
     activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
     worldgen: settings,
+    ...(packBinding === undefined
+      ? {}
+      : {
+          rules: packBinding.metadata,
+          runtimeContent: packBinding.runtimeContent,
+        }),
     randomSeed: settings.seed,
     nextCityId: 0,
   };
@@ -181,6 +239,7 @@ export function createInitialStateFromSnapshot(
 
 export function createInitialState(
   settings: WorldgenSettings = DEFAULT_WORLDGEN_SETTINGS,
+  compiledRuleset?: CompiledRuleset,
 ): GameState {
   const resolvedWorldgen = resolveWorldgenSettings(settings);
   const snapshot = generateWorldSnapshot(
@@ -189,5 +248,9 @@ export function createInitialState(
     resolvedWorldgen,
   );
 
-  return createInitialStateFromSnapshot(snapshot, resolvedWorldgen);
+  return createInitialStateFromSnapshot(
+    snapshot,
+    resolvedWorldgen,
+    compiledRuleset,
+  );
 }

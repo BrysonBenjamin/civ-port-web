@@ -1,43 +1,42 @@
 import * as THREE from 'three';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
-import { worldToAxial } from '@civ/math';
 import type {
   EngineToPortalMessage,
   HexClickedEvent,
   HexHoveredEvent,
   HexUnhoveredEvent,
-  InputClickEvent,
 } from '@civ/protocol';
-import { HexConstants } from '../constants';
+import type { TerrainSurfaceSampler } from '../terrain/terrainSurfaceSampler';
+import type { WorldCurvatureSettings } from '../terrain/wrappedWorld';
+import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from '../environments/shared/portalTransport';
 
 export interface HoveredHex {
   q: number;
   r: number;
 }
 
+const MAX_CLICK_TRAVEL_PX = 5;
+
 interface InputManagerProps {
+  terrainSurfaceSampler: TerrainSurfaceSampler;
+  curvature?: WorldCurvatureSettings;
   onHoverHexChange?: (coord: HoveredHex | null) => void;
   onHexClick?: (coord: HoveredHex) => void;
   onToggleYieldBillboards?: () => void;
 }
 
-function isInputClickEvent(value: unknown): value is InputClickEvent {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { type?: unknown }).type === 'INPUT_CLICK' &&
-    typeof (value as { clientX?: unknown }).clientX === 'number' &&
-    typeof (value as { clientY?: unknown }).clientY === 'number'
-  );
-}
-
 export function InputManager({
+  terrainSurfaceSampler,
+  curvature,
   onHoverHexChange,
   onHexClick,
   onToggleYieldBillboards,
 }: InputManagerProps) {
-  const { camera, scene, size, gl } = useThree();
+  const { camera, size, gl } = useThree();
   const lastHoverKeyRef = useRef<string | null>(null);
   const emitHoverChange = useEffectEvent((coord: HoveredHex | null) => {
     onHoverHexChange?.(coord);
@@ -52,10 +51,12 @@ export function InputManager({
   useEffect(() => {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const targetWindow = window.parent === window ? window : window.parent;
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const groundPoint = new THREE.Vector3();
+    let pointerDown: { x: number; y: number } | null = null;
 
     const postToPortal = (message: EngineToPortalMessage) => {
-      targetWindow.postMessage(message, '*');
+      postMessageToPortal(message);
     };
 
     const emitHover = (coord: HoveredHex | null) => {
@@ -79,38 +80,77 @@ export function InputManager({
       pointer.set(ndcX, ndcY);
       raycaster.setFromCamera(pointer, camera);
 
-      const groundHit = raycaster
-        .intersectObjects(scene.children, true)
-        .find((hit) => hit.object.userData?.groundPicker);
+      let point = raycaster.ray.intersectPlane(groundPlane, groundPoint);
+      if (!point) return null;
 
-      if (!groundHit) return null;
+      // Visible tile positions are applied inside the GPU material, leaving
+      // the InstancedMesh CPU matrices at the origin. Iterate against the same
+      // CPU surface sampler used for unit and city placement so pointer picks
+      // follow relief and curved-horizon displacement instead.
+      for (let iteration = 0; iteration < 4; iteration += 1) {
+        const surface = terrainSurfaceSampler.sample(point.x, point.z);
+        if (!surface) return null;
+        const curvatureDrop = curvature?.enabled
+          ? (
+              ((point.x - curvature.focusX) ** 2)
+              + ((point.z - curvature.focusZ) ** 2)
+            ) * curvature.factor
+          : 0;
+        groundPlane.constant = -(surface.y - curvatureDrop);
+        point = raycaster.ray.intersectPlane(groundPlane, groundPoint);
+        if (!point) return null;
+      }
 
-      const [q, r] = worldToAxial(
-        groundHit.point.x,
-        groundHit.point.z,
-        HexConstants.SIZE,
-      );
+      const surface = terrainSurfaceSampler.sample(point.x, point.z);
+      if (!surface) return null;
+      const [q, r] = surface.tileHexId.split(',').map(Number);
+      if (!Number.isInteger(q) || !Number.isInteger(r)) return null;
 
-      return { q, r, point: groundHit.point };
+      return { q, r, point };
     };
 
-    const handlePortalMessage = (e: MessageEvent<unknown>) => {
-      if (isInputClickEvent(e.data)) {
-        const { clientX, clientY } = e.data;
-        const x = (clientX / size.width) * 2 - 1;
-        const y = -(clientY / size.height) * 2 + 1;
-
-        const hit = pickGround(x, y);
-        if (hit) {
-          emitHexClick({ q: hit.q, r: hit.r });
-          const clickedMessage: HexClickedEvent = {
-            type: 'HEX_CLICKED',
-            coord: { q: hit.q, r: hit.r },
-            intersectPoint: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
-          };
-          postToPortal(clickedMessage);
-        }
+    const publishViewportClick = (clientX: number, clientY: number) => {
+      if (clientX < 0 || clientY < 0 || clientX > size.width || clientY > size.height) {
+        console.warn('[Engine][input] Ignoring click outside the active viewport.');
+        return;
       }
+      const x = (clientX / size.width) * 2 - 1;
+      const y = -(clientY / size.height) * 2 + 1;
+
+      const hit = pickGround(x, y);
+      if (!hit) return;
+
+      emitHexClick({ q: hit.q, r: hit.r });
+      const clickedMessage: HexClickedEvent = {
+        type: 'HEX_CLICKED',
+        coord: { q: hit.q, r: hit.r },
+        intersectPoint: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
+      };
+      postToPortal(clickedMessage);
+    };
+
+    const unsubscribePortalMessages = subscribeToPortalMessages((message) => {
+      if (message.type !== 'INPUT_CLICK') return;
+      publishViewportClick(message.clientX, message.clientY);
+    });
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      pointerDown = { x: event.clientX, y: event.clientY };
+    };
+
+    const handlePointerUp = (event: PointerEvent) => {
+      const start = pointerDown;
+      pointerDown = null;
+      if (!start || event.button !== 0) return;
+      if (
+        Math.hypot(event.clientX - start.x, event.clientY - start.y)
+        > MAX_CLICK_TRAVEL_PX
+      ) {
+        return;
+      }
+      const rect = gl.domElement.getBoundingClientRect();
+      publishViewportClick(event.clientX - rect.left, event.clientY - rect.top);
     };
 
     const handlePointerMove = (event: PointerEvent) => {
@@ -122,6 +162,7 @@ export function InputManager({
     };
 
     const handlePointerLeave = () => {
+      pointerDown = null;
       emitHover(null);
     };
 
@@ -132,18 +173,21 @@ export function InputManager({
       emitYieldToggle();
     };
 
-    window.addEventListener('message', handlePortalMessage);
     window.addEventListener('keydown', handleKeyDown);
+    gl.domElement.addEventListener('pointerdown', handlePointerDown);
+    gl.domElement.addEventListener('pointerup', handlePointerUp);
     gl.domElement.addEventListener('pointermove', handlePointerMove);
     gl.domElement.addEventListener('pointerleave', handlePointerLeave);
 
     return () => {
-      window.removeEventListener('message', handlePortalMessage);
+      unsubscribePortalMessages();
       window.removeEventListener('keydown', handleKeyDown);
+      gl.domElement.removeEventListener('pointerdown', handlePointerDown);
+      gl.domElement.removeEventListener('pointerup', handlePointerUp);
       gl.domElement.removeEventListener('pointermove', handlePointerMove);
       gl.domElement.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [camera, gl, scene, size]);
+  }, [camera, curvature, gl, size, terrainSurfaceSampler]);
 
   return null;
 }

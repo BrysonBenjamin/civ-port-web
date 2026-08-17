@@ -13,33 +13,45 @@ import type {
   YieldModifier,
 } from "@civ/types";
 
+function makeYield(values: Partial<YieldModifier>): YieldModifier {
+  return {
+    food: 0,
+    production: 0,
+    gold: 0,
+    science: 0,
+    culture: 0,
+    faith: 0,
+    ...values,
+  };
+}
+
 // ─── Terrain Yields ─────────────────────────────────────────────────────────
 
 export const BASE_YIELDS: Readonly<Record<BaseTerrainType, YieldModifier>> = {
-  plains:    { matter: 2, energy: 1, data: 0, credits: 0 },
-  grassland: { matter: 3, energy: 0, data: 0, credits: 0 },
-  tundra:    { matter: 1, energy: 0, data: 0, credits: 1 },
-  desert:    { matter: 0, energy: 2, data: 0, credits: 1 },
-  coast:     { matter: 1, energy: 0, data: 0, credits: 2 },
-  ocean:     { matter: 1, energy: 0, data: 0, credits: 2 },
-  lake:      { matter: 2, energy: 0, data: 0, credits: 1 },
-  snow:      { matter: 0, energy: 0, data: 1, credits: 0 },
+  plains:    { food: 2, production: 1, gold: 0, science: 0, culture: 0, faith: 0 },
+  grassland: { food: 3, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  tundra:    { food: 1, production: 0, gold: 1, science: 0, culture: 0, faith: 0 },
+  desert:    { food: 0, production: 2, gold: 1, science: 0, culture: 0, faith: 0 },
+  coast:     { food: 1, production: 0, gold: 2, science: 0, culture: 0, faith: 0 },
+  ocean:     { food: 1, production: 0, gold: 2, science: 0, culture: 0, faith: 0 },
+  lake:      { food: 2, production: 0, gold: 1, science: 0, culture: 0, faith: 0 },
+  snow:      { food: 0, production: 0, gold: 0, science: 1, culture: 0, faith: 0 },
 };
 
 export const FEATURE_YIELD_BONUS: Readonly<Record<TerrainFeature, YieldModifier>> = {
-  none:       { matter: 0, energy: 0, data: 0, credits: 0 },
-  woods:      { matter: 1, energy: 0, data: 0, credits: 0 },
-  rainforest: { matter: 1, energy: 0, data: 1, credits: 0 },
-  marsh:      { matter: 0, energy: 0, data: 0, credits: 0 },
-  mountains:  { matter: 0, energy: 1, data: 0, credits: 0 },
-  hills:      { matter: 0, energy: 1, data: 0, credits: 1 },
-  reef:       { matter: 1, energy: 0, data: 0, credits: 1 },
-  geothermal_fissure: { matter: 0, energy: 1, data: 1, credits: 0 },
-  floodplains: { matter: 1, energy: 0, data: 0, credits: 0 },
-  ice: { matter: 0, energy: 0, data: 0, credits: 0 },
-  oasis: { matter: 1, energy: 1, data: 0, credits: 0 },
-  volcano: { matter: 0, energy: 1, data: 1, credits: 0 },
-  volcanic_soil: { matter: 1, energy: 1, data: 0, credits: 0 },
+  none:       { food: 0, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  woods:      { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  rainforest: { food: 1, production: 0, gold: 0, science: 1, culture: 0, faith: 0 },
+  marsh:      { food: 0, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  mountains:  { food: 0, production: 1, gold: 0, science: 0, culture: 0, faith: 0 },
+  hills:      { food: 0, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
+  reef:       { food: 1, production: 0, gold: 1, science: 0, culture: 0, faith: 0 },
+  geothermal_fissure: { food: 0, production: 1, gold: 0, science: 1, culture: 0, faith: 0 },
+  floodplains: { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  ice: { food: 0, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  oasis: { food: 1, production: 1, gold: 0, science: 0, culture: 0, faith: 0 },
+  volcano: { food: 0, production: 1, gold: 0, science: 1, culture: 0, faith: 0 },
+  volcanic_soil: { food: 1, production: 1, gold: 0, science: 0, culture: 0, faith: 0 },
 };
 
 // ─── Movement ────────────────────────────────────────────────────────────────
@@ -66,16 +78,20 @@ export const HEAL_PER_TURN   = 5;
  */
 export const GROWTH_MATTER_THRESHOLD_MULTIPLIER = 10;
 
+/** A founded City Center always works at least the Civ VI baseline output. */
+export const CITY_CENTER_MINIMUM_FOOD = 2;
+export const CITY_CENTER_MINIMUM_PRODUCTION = 1;
+
 /**
  * Per-city food accumulation threshold multiplier.
  * A city grows when: city.foodAccumulated >= city.population × this value.
  * Net food per turn = computeCityYields(state, city).food − city.population.
  */
 export const FOOD_GROWTH_THRESHOLD_MULTIPLIER = 10;
-/** matter consumed per city per turn (population × 1) */
-export const POPULATION_MATTER_CONSUMPTION      = 1;
-/** data produced per city per population point */
-export const CITY_DATA_PER_POPULATION           = 1;
+/** Food consumed per city per turn (population × 2). */
+export const FOOD_CONSUMPTION_PER_CITIZEN       = 2;
+/** Science produced per city per population point. */
+export const CITY_SCIENCE_PER_POPULATION        = 1;
 /** baseline housing granted to newly founded cities until buildings/districts raise it */
 export const STARTING_CITY_HOUSING              = 5;
 
@@ -138,49 +154,49 @@ export const RESOURCE_HARVEST_TECH_REQUIRED: Partial<Record<ResourceType, string
 } as const;
 
 export const FEATURE_HARVEST_BASE_YIELDS: Partial<Record<TerrainFeature, YieldModifier>> = {
-  woods: { matter: 15, energy: 0, data: 0, credits: 0 },
-  rainforest: { matter: 10, energy: 0, data: 8, credits: 0 },
-  marsh: { matter: 8, energy: 0, data: 0, credits: 0 },
-  floodplains: { matter: 12, energy: 0, data: 0, credits: 0 },
+  woods: makeYield({ food: 15 }),
+  rainforest: makeYield({ food: 10, science: 8 }),
+  marsh: makeYield({ food: 8 }),
+  floodplains: makeYield({ food: 12 }),
 } as const;
 
 export const RESOURCE_HARVEST_BASE_YIELDS: Partial<Record<ResourceType, YieldModifier>> = {
-  bananas: { matter: 12, energy: 0, data: 0, credits: 0 },
-  cattle: { matter: 14, energy: 0, data: 0, credits: 0 },
-  copper: { matter: 8, energy: 0, data: 0, credits: 14 },
-  crabs: { matter: 10, energy: 0, data: 0, credits: 8 },
-  deer: { matter: 12, energy: 0, data: 0, credits: 4 },
-  fish: { matter: 10, energy: 0, data: 0, credits: 6 },
-  maize: { matter: 12, energy: 0, data: 0, credits: 0 },
-  rice: { matter: 12, energy: 0, data: 0, credits: 0 },
-  sheep: { matter: 12, energy: 0, data: 0, credits: 4 },
-  stone: { matter: 16, energy: 0, data: 0, credits: 0 },
-  wheat: { matter: 12, energy: 0, data: 0, credits: 0 },
-  citrus: { matter: 10, energy: 0, data: 0, credits: 10 },
-  cocoa: { matter: 8, energy: 0, data: 0, credits: 12 },
-  coffee: { matter: 8, energy: 0, data: 4, credits: 10 },
-  cotton: { matter: 8, energy: 0, data: 0, credits: 12 },
-  diamonds: { matter: 0, energy: 0, data: 0, credits: 20 },
-  dyes: { matter: 8, energy: 0, data: 0, credits: 12 },
-  furs: { matter: 8, energy: 0, data: 0, credits: 12 },
-  gypsum: { matter: 12, energy: 0, data: 0, credits: 8 },
-  incense: { matter: 6, energy: 4, data: 0, credits: 10 },
-  ivory: { matter: 8, energy: 0, data: 0, credits: 12 },
-  jade: { matter: 0, energy: 0, data: 0, credits: 18 },
-  marble: { matter: 12, energy: 0, data: 0, credits: 10 },
-  mercury: { matter: 4, energy: 0, data: 4, credits: 12 },
-  pearls: { matter: 0, energy: 0, data: 0, credits: 18 },
-  salt: { matter: 10, energy: 0, data: 0, credits: 12 },
-  silk: { matter: 8, energy: 0, data: 0, credits: 12 },
-  silver: { matter: 0, energy: 0, data: 0, credits: 18 },
-  spices: { matter: 8, energy: 0, data: 0, credits: 12 },
-  sugar: { matter: 10, energy: 0, data: 0, credits: 10 },
-  tea: { matter: 6, energy: 0, data: 4, credits: 10 },
-  tobacco: { matter: 8, energy: 0, data: 0, credits: 12 },
-  truffles: { matter: 10, energy: 0, data: 0, credits: 10 },
-  turtles: { matter: 10, energy: 0, data: 0, credits: 10 },
-  whales: { matter: 0, energy: 4, data: 0, credits: 14 },
-  wine: { matter: 8, energy: 0, data: 0, credits: 12 },
+  bananas: makeYield({ food: 12 }),
+  cattle: makeYield({ food: 14 }),
+  copper: makeYield({ food: 8, gold: 14 }),
+  crabs: makeYield({ food: 10, gold: 8 }),
+  deer: makeYield({ food: 12, gold: 4 }),
+  fish: makeYield({ food: 10, gold: 6 }),
+  maize: makeYield({ food: 12 }),
+  rice: makeYield({ food: 12 }),
+  sheep: makeYield({ food: 12, gold: 4 }),
+  stone: makeYield({ food: 16 }),
+  wheat: makeYield({ food: 12 }),
+  citrus: makeYield({ food: 10, gold: 10 }),
+  cocoa: makeYield({ food: 8, gold: 12 }),
+  coffee: makeYield({ food: 8, gold: 10, science: 4 }),
+  cotton: makeYield({ food: 8, gold: 12 }),
+  diamonds: makeYield({ gold: 20 }),
+  dyes: makeYield({ food: 8, gold: 12 }),
+  furs: makeYield({ food: 8, gold: 12 }),
+  gypsum: makeYield({ food: 12, gold: 8 }),
+  incense: makeYield({ food: 6, production: 4, gold: 10 }),
+  ivory: makeYield({ food: 8, gold: 12 }),
+  jade: makeYield({ gold: 18 }),
+  marble: makeYield({ food: 12, gold: 10 }),
+  mercury: makeYield({ food: 4, gold: 12, science: 4 }),
+  pearls: makeYield({ gold: 18 }),
+  salt: makeYield({ food: 10, gold: 12 }),
+  silk: makeYield({ food: 8, gold: 12 }),
+  silver: makeYield({ gold: 18 }),
+  spices: makeYield({ food: 8, gold: 12 }),
+  sugar: makeYield({ food: 10, gold: 10 }),
+  tea: makeYield({ food: 6, gold: 10, science: 4 }),
+  tobacco: makeYield({ food: 8, gold: 12 }),
+  truffles: makeYield({ food: 10, gold: 10 }),
+  turtles: makeYield({ food: 10, gold: 10 }),
+  whales: makeYield({ production: 4, gold: 14 }),
+  wine: makeYield({ food: 8, gold: 12 }),
 } as const;
 
 export const HARVEST_ERA_MULTIPLIER = 0.25;

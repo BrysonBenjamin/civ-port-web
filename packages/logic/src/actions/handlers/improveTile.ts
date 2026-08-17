@@ -9,7 +9,7 @@
  *   - Fires TILE_IMPROVED so existing Eureka listeners trigger without modification.
  */
 
-import type { GameAction, ImproveTileCommand, Improvement, YieldModifier, ImprovementType, UnitSlots } from "../../types";
+import type { GameAction, GameState, ImproveTileCommand, Improvement, YieldModifier, ImprovementType, UnitSlots } from "../../types";
 import { ZERO_YIELD, getActivePlayer, slotKey } from "../../types";
 import { dispatch } from "../../events/bus";
 import { IMPROVEMENT_TECH_REQUIRED } from "../../constants";
@@ -19,15 +19,25 @@ import { playerHasUnlockedTech } from "../../utils/progressionUnlocks";
 // ─── Improvement yield table (mirrored from buildImprovement) ─────────────────
 
 const IMPROVEMENT_YIELDS: Partial<Record<ImprovementType, YieldModifier>> = {
-  farm:         { matter: 2, energy: 0, data: 0, credits: 0 },
-  mine:         { matter: 1, energy: 1, data: 0, credits: 1 },
-  quarry:       { matter: 1, energy: 0, data: 0, credits: 2 },
-  solar_array:  { matter: 0, energy: 3, data: 0, credits: 0 },
-  data_hub:     { matter: 0, energy: 0, data: 3, credits: 0 },
-  trading_post: { matter: 0, energy: 0, data: 0, credits: 3 },
+  farm:         { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
+  mine:         { food: 0, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
+  quarry:       { food: 0, production: 1, gold: 2, science: 0, culture: 0, faith: 0 },
+  solar_array:  { food: 0, production: 3, gold: 0, science: 0, culture: 0, faith: 0 },
+  data_hub:     { food: 0, production: 0, gold: 0, science: 3, culture: 0, faith: 0 },
+  trading_post: { food: 0, production: 0, gold: 3, science: 0, culture: 0, faith: 0 },
 };
 
 const IMPROVEMENT_HEALTH = 100;
+
+function resolveImprovementYields(
+  state: GameState,
+  improvementType: ImprovementType,
+): YieldModifier | undefined {
+  if (state.rules !== undefined || state.runtimeContent !== undefined) {
+    return state.runtimeContent?.improvements[improvementType]?.yieldChanges;
+  }
+  return IMPROVEMENT_YIELDS[improvementType] ?? ZERO_YIELD;
+}
 
 // ─── Tech prerequisite check ──────────────────────────────────────────────────
 
@@ -72,11 +82,12 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
     // 5. No existing improvement
     if (tile.improvement !== null)
       return { valid: false, reason: `Tile already has an improvement.` };
-
     // 6. Improvement-specific placement rules
     const placementError = validateImprovementPlacement(tile, params.improvement_type);
     if (placementError)
       return { valid: false, reason: placementError };
+    if (resolveImprovementYields(state, params.improvement_type) === undefined)
+      return { valid: false, reason: `Improvement ${params.improvement_type} is not available in the bound rules content.` };
 
     // 7. Tech prerequisite
     if (!playerHasTechFor(activePlayer, params.improvement_type))
@@ -94,20 +105,13 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
     const tile = state.map[params.hex_id];
 
     // ── Apply improvement to tile ──────────────────────────────────────────
-    const improvementYields = IMPROVEMENT_YIELDS[params.improvement_type] ?? ZERO_YIELD;
+    const improvementYields = resolveImprovementYields(state, params.improvement_type)!;
     const newImprovement: Improvement = {
       type:      params.improvement_type,
       health:    IMPROVEMENT_HEALTH,
       maxHealth: IMPROVEMENT_HEALTH,
       yields:    improvementYields,
     };
-    const updatedTileYields: YieldModifier = {
-      matter:  tile.yields.matter  + improvementYields.matter,
-      energy:  tile.yields.energy  + improvementYields.energy,
-      data:    tile.yields.data    + improvementYields.data,
-      credits: tile.yields.credits + improvementYields.credits,
-    };
-
     // ── Decrement charges ──────────────────────────────────────────────────
     const newCharges = (unit.charges ?? 0) - 1;
     const unitExpended = newCharges <= 0;
@@ -138,7 +142,6 @@ export const ImproveTileAction: GameAction<ImproveTileCommand> = {
     const updatedTile = {
       ...tile,
       improvement:  newImprovement,
-      yields:       updatedTileYields,
       unitIds: unitExpended
         ? tile.unitIds.filter((id: string) => id !== unit.unit_id)
         : tile.unitIds,

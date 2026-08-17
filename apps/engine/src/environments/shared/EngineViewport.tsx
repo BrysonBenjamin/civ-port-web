@@ -6,6 +6,18 @@ import { WebGPURenderer } from 'three/webgpu';
 import * as THREE from 'three';
 import { axialToWorld, generateMapBuffer, parseHexKey } from '@civ/math';
 import {
+  buildEnginePerfMetricEvent,
+  type EnginePerfMetricPhase,
+  type EnginePerfMetricsByPhase,
+  type EngineRenderDebugEvent,
+  type EngineRenderDebugScope,
+  type EngineTelemetryContext,
+} from '@civ/protocol';
+import {
+  postMessageToPortal,
+  subscribeToPortalMessages,
+} from './portalTransport';
+import {
   DEFAULT_TERRAIN_PALETTE_ID,
   TERRAIN_PALETTE_PRESETS,
   getTerrainPalettePreset,
@@ -67,6 +79,23 @@ const MIN_CAMERA_DISTANCE_FLOOR = 14;
 const MAX_CAMERA_DISTANCE_FLOOR = 160;
 const PERF_STEADY_SAMPLE_FRAMES = 240;
 const PERF_LONG_FRAME_MS = 20;
+
+function nextStandardizedZoomDistance(
+  currentDistance: number,
+  deltaY: number,
+  limits: Pick<OrbitDistanceLimits, 'minDistance' | 'maxDistance'>,
+): number {
+  // Wheel input is pixel-based for trackpads and typically line-based for mice.
+  // An exponential distance adjustment makes both inputs feel proportional,
+  // while clamping one event prevents an OS momentum spike from skipping the
+  // usable zoom range.
+  const boundedDelta = clamp(deltaY, -240, 240);
+  return clamp(
+    currentDistance * Math.exp(boundedDelta * 0.001),
+    limits.minDistance,
+    limits.maxDistance,
+  );
+}
 
 function hashNoise(x: number, y: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -212,30 +241,34 @@ function summarizeFrameSamples(samples: readonly number[]) {
   };
 }
 
-function postEnginePerfMetric(
-  phase: 'scene' | 'first-frame' | 'steady',
+function postEnginePerfMetric<Phase extends EnginePerfMetricPhase>(
+  phase: Phase,
   sceneId: string,
   tileCount: number,
-  metrics: Record<string, number>,
+  context: EngineTelemetryContext,
+  metrics: EnginePerfMetricsByPhase[Phase],
 ) {
-  window.parent.postMessage({
-    type: 'ENGINE_PERF_METRIC',
+  const message = buildEnginePerfMetricEvent({
     phase,
     sceneId,
     tileCount,
+    capturedAtEpochMs: Date.now(),
+    context,
     metrics,
-  }, '*');
+  });
+  postMessageToPortal(message);
 }
 
 function postEngineRenderDebug(
-  scope: 'sceneFeatures' | 'lowPolySceneProps' | 'assetFetch',
+  scope: EngineRenderDebugScope,
   payload: Record<string, unknown>,
 ) {
-  window.parent.postMessage({
+  const message: EngineRenderDebugEvent = {
     type: 'ENGINE_RENDER_DEBUG',
     scope,
     payload,
-  }, '*');
+  };
+  postMessageToPortal(message);
 }
 
 function sphericalToCartesian(
@@ -648,6 +681,7 @@ function StandardizedCameraController({
   worldBounds,
 }: StandardizedCameraControllerProps) {
   const camera = useThree((state) => state.camera);
+  const canvas = useThree((state) => state.gl.domElement);
   const keyStateRef = useRef({
     left: false,
     right: false,
@@ -658,14 +692,16 @@ function StandardizedCameraController({
   const desiredScalarsRef = useRef<{ horizontal: number; vertical: number } | null>(null);
   const actualZoomDistanceRef = useRef(0);
   const desiredZoomDistanceRef = useRef(0);
+  const { minDistance, maxDistance } = orbitDistanceLimits;
+  const sceneWidth = sceneData?.width;
 
   const frame = useMemo(
     () => (
-      sceneData && worldBounds
-        ? createCameraAxisFrame(worldBounds, sceneData.width)
+      sceneWidth !== undefined && worldBounds
+        ? createCameraAxisFrame(worldBounds, sceneWidth)
         : null
     ),
-    [sceneData, worldBounds],
+    [sceneWidth, worldBounds],
   );
   const wrapEastWest = (cameraPolicy.wrapEastWest ?? false) && (sceneData?.worldgen?.isWrapped ?? false);
   const horizontalSpeed = cameraPolicy.horizontalSpeed ?? 18;
@@ -795,12 +831,16 @@ function StandardizedCameraController({
   }, []);
 
   useEffect(() => {
-    function handleMessage(event: MessageEvent) {
-      const d = event.data;
-      if (!d || typeof d !== 'object') return;
+    const applyZoom = (deltaY: number) => {
+      desiredZoomDistanceRef.current = nextStandardizedZoomDistance(
+        desiredZoomDistanceRef.current,
+        deltaY,
+        { minDistance, maxDistance },
+      );
+    };
 
-      if ((d as { type?: unknown }).type === 'INPUT_KEY') {
-        const message = d as { key?: string; phase?: string };
+    return subscribeToPortalMessages((message) => {
+      if (message.type === 'INPUT_KEY') {
         const pressed = message.phase === 'keydown';
         switch (message.key) {
           case 'ArrowLeft':  keyStateRef.current.left  = pressed; break;
@@ -811,21 +851,29 @@ function StandardizedCameraController({
         return;
       }
 
-      if ((d as { type?: unknown }).type === 'INPUT_WHEEL') {
-        const message = d as { deltaY?: unknown };
-        if (typeof message.deltaY !== 'number') return;
-        const step = Math.max(1.25, desiredZoomDistanceRef.current * 0.08);
-        const nextDistance = desiredZoomDistanceRef.current + Math.sign(message.deltaY) * step;
-        desiredZoomDistanceRef.current = clamp(
-          nextDistance,
-          orbitDistanceLimits.minDistance,
-          orbitDistanceLimits.maxDistance,
-        );
+      if (message.type === 'INPUT_WHEEL') {
+        applyZoom(message.deltaY);
       }
-    }
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [orbitDistanceLimits.maxDistance, orbitDistanceLimits.minDistance]);
+    });
+  }, [maxDistance, minDistance]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      // Browser and operating-system zoom gestures remain available. Normal
+      // wheel input is owned by the map only while the pointer is on its canvas;
+      // portal panels live in the parent document and keep native scrolling.
+      if (event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      desiredZoomDistanceRef.current = nextStandardizedZoomDistance(
+        desiredZoomDistanceRef.current,
+        event.deltaY,
+        { minDistance, maxDistance },
+      );
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [canvas, maxDistance, minDistance]);
 
   useFrame((_, delta) => {
     if (!frame) return;
@@ -922,11 +970,11 @@ function StandardizedCameraController({
 function EnginePerformanceProbe({
   perfCapture,
   tileCount,
-  renderProfile,
+  telemetryContext,
 }: {
   perfCapture?: EngineSceneData['perfCapture'];
   tileCount: number;
-  renderProfile: EngineRenderProfile;
+  telemetryContext: EngineTelemetryContext;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const sampleFrameTarget = useMemo(
@@ -944,7 +992,6 @@ function EnginePerformanceProbe({
     portalPrepMs: number;
     portalPreparedAtEpochMs: number;
     tileCount: number;
-    renderProfile: EngineRenderProfile;
     firstFrameLogged: boolean;
     frameSamples: number[];
     completed: boolean;
@@ -954,7 +1001,6 @@ function EnginePerformanceProbe({
     portalPrepMs: 0,
     portalPreparedAtEpochMs: 0,
     tileCount: 0,
-    renderProfile: 'default',
     firstFrameLogged: false,
     frameSamples: [],
     completed: true,
@@ -966,7 +1012,7 @@ function EnginePerformanceProbe({
       return;
     }
 
-    const runKey = `${perfCapture.sceneId}:${renderProfile}:${perfCapture.portalPreparedAtEpochMs}`;
+    const runKey = `${perfCapture.sceneId}:${telemetryContext.renderProfile}:${telemetryContext.environment}:${telemetryContext.scenarioId ?? ''}:${perfCapture.portalPreparedAtEpochMs}`;
     if (runRef.current.key === runKey) {
       return;
     }
@@ -977,7 +1023,6 @@ function EnginePerformanceProbe({
       portalPrepMs: perfCapture.portalPrepMs,
       portalPreparedAtEpochMs: perfCapture.portalPreparedAtEpochMs,
       tileCount,
-      renderProfile,
       firstFrameLogged: false,
       frameSamples: [],
       completed: false,
@@ -985,17 +1030,26 @@ function EnginePerformanceProbe({
 
     const sceneMetrics = {
       portalPrepMs: roundPerformanceMetric(perfCapture.portalPrepMs),
+      ...(perfCapture.snapshotMs === undefined
+        ? {}
+        : { snapshotMs: roundPerformanceMetric(perfCapture.snapshotMs) }),
+      ...(perfCapture.scenePreviewMs === undefined
+        ? {}
+        : { scenePreviewMs: roundPerformanceMetric(perfCapture.scenePreviewMs) }),
+      ...(perfCapture.overlayMs === undefined
+        ? {}
+        : { overlayMs: roundPerformanceMetric(perfCapture.overlayMs) }),
     };
-    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, sceneMetrics);
+    postEnginePerfMetric('scene', perfCapture.sceneId, tileCount, telemetryContext, sceneMetrics);
     console.log('[Perf][engine][scene]', JSON.stringify({
       sceneId: perfCapture.sceneId,
-      renderProfile,
+      context: telemetryContext,
       tiles: tileCount,
       ...sceneMetrics,
     }));
   }, [
     perfCapture,
-    renderProfile,
+    telemetryContext,
     tileCount,
   ]);
 
@@ -1026,16 +1080,16 @@ function EnginePerformanceProbe({
 
     if (!currentRun.firstFrameLogged) {
       currentRun.firstFrameLogged = true;
-      const engineReadyMs = Date.now() - currentRun.portalPreparedAtEpochMs;
+      const portalPreparedToFirstFrameMs = Date.now() - currentRun.portalPreparedAtEpochMs;
       const firstFrameMetrics = {
         portalPrepMs: roundPerformanceMetric(currentRun.portalPrepMs),
-        engineReadyMs: roundPerformanceMetric(engineReadyMs),
-        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + engineReadyMs),
+        portalPreparedToFirstFrameMs: roundPerformanceMetric(portalPreparedToFirstFrameMs),
+        loadToPlayMs: roundPerformanceMetric(currentRun.portalPrepMs + portalPreparedToFirstFrameMs),
       };
-      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, firstFrameMetrics);
+      postEnginePerfMetric('first-frame', currentRun.sceneId, currentRun.tileCount, telemetryContext, firstFrameMetrics);
       console.log('[Perf][engine][first-frame]', JSON.stringify({
         sceneId: currentRun.sceneId,
-        renderProfile: currentRun.renderProfile,
+        context: telemetryContext,
         tiles: currentRun.tileCount,
         ...firstFrameMetrics,
       }));
@@ -1055,12 +1109,13 @@ function EnginePerformanceProbe({
       p95FrameMs: roundPerformanceMetric(summary.p95Ms),
       maxFrameMs: roundPerformanceMetric(summary.maxMs),
       meanFps: roundPerformanceMetric(1000 / summary.meanMs),
+      longFrameThresholdMs: PERF_LONG_FRAME_MS,
       longFramePct: roundPerformanceMetric((longFrames / currentRun.frameSamples.length) * 100),
     };
-    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, steadyMetrics);
+    postEnginePerfMetric('steady', currentRun.sceneId, currentRun.tileCount, telemetryContext, steadyMetrics);
     console.log('[Perf][engine][steady]', JSON.stringify({
       sceneId: currentRun.sceneId,
-      renderProfile: currentRun.renderProfile,
+      context: telemetryContext,
       tiles: currentRun.tileCount,
       ...steadyMetrics,
     }));
@@ -1113,10 +1168,13 @@ function OrbitCameraResetController({
 
 interface EngineViewportProps {
   sceneData: EngineSceneData | null;
+  telemetryContext: EngineTelemetryContext;
   cameraPosition?: [number, number, number];
   fallbackCameraTarget?: [number, number, number];
   cameraPolicy?: EngineCameraPolicy;
+  worldBoundsOverride?: WorldBounds;
   selectedUnitId?: string | null;
+  selectedHexId?: string | null;
   focusRequest?: UnitFocusRequest | null;
   background?: string;
   parchmentVariant?: ParchmentVariant;
@@ -1133,10 +1191,13 @@ interface EngineViewportProps {
 
 export default function EngineViewport({
   sceneData,
+  telemetryContext,
   cameraPosition = DEFAULT_CAMERA_POSITION,
   fallbackCameraTarget = DEFAULT_CAMERA_TARGET,
   cameraPolicy,
+  worldBoundsOverride,
   selectedUnitId,
+  selectedHexId,
   focusRequest,
   background = '#2d1a0a',
   parchmentVariant = 'textured',
@@ -1147,6 +1208,12 @@ export default function EngineViewport({
   canvasOverlay,
   children,
 }: EngineViewportProps) {
+  const sceneMapData = sceneData?.mapData;
+  const sceneWidth = sceneData?.width;
+  const sceneHeight = sceneData?.height;
+  const sceneWorldgen = sceneData?.worldgen;
+  const sceneWrappedWorld = sceneData?.wrappedWorld;
+  const sceneEdgeOverlay = sceneData?.edgeOverlay;
   const initialParams = useMemo(
     () => (typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search)),
     [],
@@ -1159,8 +1226,8 @@ export default function EngineViewport({
   const renderProfileConfig = getEngineRenderProfileConfig(renderProfile);
   const enableSceneShadows = renderProfileConfig.enableSceneShadows;
   const terrainSurfaceSampler = useMemo(
-    () => (sceneData ? createTerrainSurfaceSampler(sceneData.mapData, renderProfile) : undefined),
-    [renderProfile, sceneData],
+    () => (sceneMapData ? createTerrainSurfaceSampler(sceneMapData, renderProfile) : undefined),
+    [renderProfile, sceneMapData],
   );
 
   // Lower elevation = sun closer to horizon = longer side-cast shadows that
@@ -1196,20 +1263,33 @@ export default function EngineViewport({
   );
   const mapBuffer = useMemo(
     () => (
-      sceneData
-        ? generateMapBuffer(sceneData.width, sceneData.height, sceneData.mapData)
+      sceneMapData && sceneWidth !== undefined && sceneHeight !== undefined
+        ? generateMapBuffer(sceneWidth, sceneHeight, sceneMapData)
         : null
     ),
-    [sceneData],
+    [sceneHeight, sceneMapData, sceneWidth],
   );
-  const worldBounds = useMemo(
+  const computedWorldBounds = useMemo(
     () => (
-      sceneData
-        ? computeWorldBoundsFromMapData(sceneData.mapData)
-          ?? computeWorldBounds(sceneData.width, sceneData.height)
+      !worldBoundsOverride && sceneMapData && sceneWidth !== undefined && sceneHeight !== undefined
+        ? computeWorldBoundsFromMapData(sceneMapData)
+          ?? computeWorldBounds(sceneWidth, sceneHeight)
         : null
     ),
-    [sceneData],
+    [sceneHeight, sceneMapData, sceneWidth, worldBoundsOverride],
+  );
+  const worldBounds = worldBoundsOverride ?? computedWorldBounds;
+  const effectiveEdgeOverlay = useMemo(
+    () => (
+      selectedHexId
+        ? {
+          ...sceneEdgeOverlay,
+          focusHexId: selectedHexId,
+          showAllEdges: sceneEdgeOverlay?.showAllEdges ?? true,
+        }
+        : sceneEdgeOverlay
+    ),
+    [sceneEdgeOverlay, selectedHexId],
   );
   const { parchmentTexture, inkCloudMaskTexture } = useCartographicTextureAssets();
   const rendererRef = useRef<WebGPURenderer | null>(null);
@@ -1261,24 +1341,24 @@ export default function EngineViewport({
   );
   const wrappedWorldBands = useMemo(
     () => (
-      sceneData
-        ? buildWrappedWorldBands(sceneData.width, sceneData.worldgen)
+      sceneWidth !== undefined
+        ? buildWrappedWorldBands(sceneWidth, sceneWorldgen)
         : [{ key: 'center', x: 0, z: 0 }]
     ),
-    [sceneData],
+    [sceneWidth, sceneWorldgen],
   );
   const curvature = useMemo<WorldCurvatureSettings | null>(
     () => (
-      sceneData?.wrappedWorld?.curvatureEnabled
+      sceneWrappedWorld?.curvatureEnabled
         ? {
           enabled: true,
-          factor: sceneData.wrappedWorld.curvatureFactor ?? 0.0015,
+          factor: sceneWrappedWorld.curvatureFactor ?? 0.0015,
           focusX: cameraTarget[0],
           focusZ: cameraTarget[2],
         }
         : null
     ),
-    [cameraTarget, sceneData],
+    [cameraTarget, sceneWrappedWorld],
   );
   const orbitDistanceLimits = useMemo(() => {
     const worldSpan = worldBounds ? Math.max(worldBounds.worldWidth, worldBounds.worldHeight) : 120;
@@ -1298,7 +1378,7 @@ export default function EngineViewport({
     let visibleFeatureTiles = 0;
     let fogFeatureTiles = 0;
 
-    for (const tile of Object.values(sceneData?.mapData ?? {})) {
+    for (const tile of Object.values(sceneMapData ?? {})) {
       if (tile.feature !== 'woods' && tile.feature !== 'rainforest') {
         continue;
       }
@@ -1323,19 +1403,19 @@ export default function EngineViewport({
       visibleFeatureTiles,
       fogFeatureTiles,
     };
-  }, [sceneData?.mapData]);
+  }, [sceneMapData]);
   const lowPolySceneDebugPreview = useMemo<LowPolySceneDebugSnapshot | null>(() => {
-    if (!renderDebugEnabled || !lowPolySceneTheme || !sceneData) {
+    if (!renderDebugEnabled || !lowPolySceneTheme || !sceneMapData) {
       return null;
     }
 
     return buildLowPolySceneDebugSnapshot(
-      sceneData.mapData,
+      sceneMapData,
       terrainSurfaceSampler,
       wrappedWorldBands[0] ?? { key: 'center', x: 0, z: 0 },
       curvature,
     );
-  }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneData, terrainSurfaceSampler, wrappedWorldBands]);
+  }, [curvature, lowPolySceneTheme, renderDebugEnabled, sceneMapData, terrainSurfaceSampler, wrappedWorldBands]);
   // When the render profile switches away from the low-poly theme, drop any
   // captured debug snapshot. Done during render (guarded so it runs at most
   // once per transition) instead of in an effect to avoid a cascading render.
@@ -1461,6 +1541,8 @@ export default function EngineViewport({
         />
         {sceneData && (
           <InputManager
+            terrainSurfaceSampler={terrainSurfaceSampler}
+            curvature={curvature ?? undefined}
             onToggleYieldBillboards={() => setShowYieldBillboards((value) => !value)}
           />
         )}
@@ -1469,7 +1551,7 @@ export default function EngineViewport({
           <EnginePerformanceProbe
             perfCapture={sceneData.perfCapture}
             tileCount={sceneData.width * sceneData.height}
-            renderProfile={renderProfile}
+            telemetryContext={telemetryContext}
           />
         )}
 
@@ -1504,7 +1586,7 @@ export default function EngineViewport({
               <HexEdgeOverlay
                 key={`edge-overlay:${band.key}`}
                 mapData={sceneData.mapData}
-                edgeOverlay={sceneData.edgeOverlay}
+                edgeOverlay={effectiveEdgeOverlay}
                 renderProfile={renderProfile}
                 wrapBand={band}
                 curvature={curvature}

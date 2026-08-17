@@ -10,7 +10,8 @@ import {
 import {
   buildUpdateOverlayEvent,
   buildWorldgenPreviewEvent,
-  type EnginePerfMetricEvent,
+  type EngineRenderDebugEvent,
+  type InputKeyEvent,
   type WorldgenPerfCaptureMetadata,
 } from "@civ/protocol";
 import { WORLDGEN_STAGE_NAMES, type WorldgenSettings, type WorldgenStageName } from "@civ/types";
@@ -26,6 +27,7 @@ import {
   type PlayRenderProfile,
 } from "@/lib/playRenderProfiles";
 import { buildWorldgenStagePreviewScene } from "@/lib/worldgenStagePreview";
+import { recordPortalPerfCapture } from "@/lib/engineTelemetry";
 import {
   parseWorldgenSearch,
   WORLDGEN_SEARCH_UPDATED_EVENT,
@@ -40,19 +42,6 @@ const DevGameStateInspector = process.env.NODE_ENV === "development"
       { ssr: false },
     )
   : null;
-
-type HexClickedMessage = { type: "HEX_CLICKED"; coord: { q: number; r: number } };
-type EngineRenderDebugMessage = {
-  type: "ENGINE_RENDER_DEBUG";
-  scope: "sceneFeatures" | "lowPolySceneProps" | "assetFetch";
-  payload: Record<string, unknown>;
-};
-type PlayPerfWindow = Window & typeof globalThis & {
-  __CIV_PLAY_PERF?: {
-    portal?: Record<string, number | string>;
-    engine?: Partial<Record<EnginePerfMetricEvent["phase"], EnginePerfMetricEvent>>;
-  };
-};
 
 const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "mapType",
@@ -72,52 +61,6 @@ const WORLDGEN_SEARCH_SYNC_KEYS: readonly (keyof WorldgenSettings)[] = [
   "inlandLakeVariation",
   "zones",
 ];
-
-function isHexClickedMessage(message: unknown): message is HexClickedMessage {
-  if (!message || typeof message !== "object") return false;
-  const candidate = message as { type?: unknown; coord?: { q?: unknown; r?: unknown } };
-  return (
-    candidate.type === "HEX_CLICKED"
-    && typeof candidate.coord?.q === "number"
-    && typeof candidate.coord?.r === "number"
-  );
-}
-
-function isEnginePerfMetricMessage(message: unknown): message is EnginePerfMetricEvent {
-  if (!message || typeof message !== "object") return false;
-  const candidate = message as {
-    type?: unknown;
-    phase?: unknown;
-    sceneId?: unknown;
-    tileCount?: unknown;
-    metrics?: unknown;
-  };
-
-  return (
-    candidate.type === "ENGINE_PERF_METRIC"
-    && (candidate.phase === "scene" || candidate.phase === "first-frame" || candidate.phase === "steady")
-    && typeof candidate.sceneId === "string"
-    && typeof candidate.tileCount === "number"
-    && candidate.metrics !== null
-    && typeof candidate.metrics === "object"
-  );
-}
-
-function isEngineRenderDebugMessage(message: unknown): message is EngineRenderDebugMessage {
-  if (!message || typeof message !== "object") return false;
-  const candidate = message as {
-    type?: unknown;
-    scope?: unknown;
-    payload?: unknown;
-  };
-
-  return (
-    candidate.type === "ENGINE_RENDER_DEBUG"
-    && (candidate.scope === "sceneFeatures" || candidate.scope === "lowPolySceneProps" || candidate.scope === "assetFetch")
-    && candidate.payload !== null
-    && typeof candidate.payload === "object"
-  );
-}
 
 function measureSync<T>(fn: () => T): { value: T; durationMs: number } {
   const start = performance.now();
@@ -151,7 +94,7 @@ export default function SeedPage() {
   const [locationSearch, setLocationSearch] = useState(
     typeof window === "undefined" ? "" : window.location.search,
   );
-  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugMessage["scope"], Record<string, unknown>>>>({});
+  const [renderDebugPayloads, setRenderDebugPayloads] = useState<Partial<Record<EngineRenderDebugEvent["scope"], Record<string, unknown>>>>({});
 
   useEffect(() => {
     const syncLocationSearch = () => setLocationSearch(window.location.search);
@@ -324,14 +267,7 @@ export default function SeedPage() {
     if (perfLogRef.current === logKey) return;
     perfLogRef.current = logKey;
 
-    const perfWindow = window as PlayPerfWindow;
-    perfWindow.__CIV_PLAY_PERF = {
-      ...(perfWindow.__CIV_PLAY_PERF ?? {}),
-      portal: {
-        ...nextPerfCapture,
-        tiles: snapshot.width * snapshot.height,
-      },
-    };
+    recordPortalPerfCapture(window, nextPerfCapture, snapshot.width * snapshot.height);
 
     console.log("[Perf][portal]", JSON.stringify({
       ...nextPerfCapture,
@@ -442,12 +378,12 @@ export default function SeedPage() {
 
   useEffect(() => {
     return onEngineMessage((data) => {
-      if (isHexClickedMessage(data)) {
+      if (data.type === "HEX_CLICKED") {
         setSelectedHexId(`${data.coord.q},${data.coord.r}`);
         return;
       }
 
-      if (isEngineRenderDebugMessage(data)) {
+      if (data.type === "ENGINE_RENDER_DEBUG") {
         setRenderDebugPayloads((current) => ({
           ...current,
           [data.scope]: data.payload,
@@ -455,31 +391,23 @@ export default function SeedPage() {
         return;
       }
 
-      if (!isEnginePerfMetricMessage(data)) return;
-
-      const perfWindow = window as PlayPerfWindow;
-      perfWindow.__CIV_PLAY_PERF = {
-        ...(perfWindow.__CIV_PLAY_PERF ?? {}),
-        engine: {
-          ...(perfWindow.__CIV_PLAY_PERF?.engine ?? {}),
-          [data.phase]: data,
-        },
-      };
+      if (data.type !== "ENGINE_PERF_METRIC") return;
       console.log("[Perf][seed]", JSON.stringify(data));
     });
   }, [onEngineMessage]);
 
   useEffect(() => {
-    const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+    const ARROW_KEYS = new Set<InputKeyEvent["key"]>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
     const INTERACTIVE_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
 
     function forward(phase: 'keydown' | 'keyup') {
       return (e: KeyboardEvent) => {
-        if (!ARROW_KEYS.has(e.key)) return;
+        const key = e.key as InputKeyEvent["key"];
+        if (!ARROW_KEYS.has(key)) return;
         const tag = (document.activeElement as HTMLElement | null)?.tagName ?? '';
         if (INTERACTIVE_TAGS.has(tag)) return;
         e.preventDefault();
-        sendToEngine({ type: 'INPUT_KEY', key: e.key, phase });
+        sendToEngine({ type: 'INPUT_KEY', key, phase });
       };
     }
 

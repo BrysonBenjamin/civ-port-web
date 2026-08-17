@@ -16,10 +16,12 @@ import { resolveHarvestBurstYield } from "../../utils/harvestMath";
 
 function subtractYield(a: YieldModifier, b: YieldModifier): YieldModifier {
   return {
-    matter: Math.max(0, a.matter - b.matter),
-    energy: Math.max(0, a.energy - b.energy),
-    data: Math.max(0, a.data - b.data),
-    credits: Math.max(0, a.credits - b.credits),
+    food: Math.max(0, a.food - b.food),
+    production: Math.max(0, a.production - b.production),
+    gold: Math.max(0, a.gold - b.gold),
+    science: Math.max(0, a.science - b.science),
+    culture: Math.max(0, a.culture - b.culture),
+    faith: Math.max(0, a.faith - b.faith),
   };
 }
 
@@ -107,7 +109,7 @@ export const HarvestFeatureAction: GameAction<HarvestFeatureCommand> = {
     };
 
     const updatedPlayer = Economy.addYield(activePlayer, burstYield);
-    const logEntry = `${tile.feature} harvested at ${params.hex_id} for +${burstYield.matter} matter, +${burstYield.energy} energy, +${burstYield.data} data, +${burstYield.credits} credits.`;
+    const logEntry = `${tile.feature} harvested at ${params.hex_id}: +${burstYield.food} food, +${burstYield.production} production, +${burstYield.gold} gold, +${burstYield.science} science, +${burstYield.culture} culture, +${burstYield.faith} faith. Gold and Faith were credited to the treasury; non-stockpiled yields are recorded only.`;
 
     return {
       ...state,

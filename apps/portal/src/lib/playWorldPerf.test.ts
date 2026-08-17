@@ -45,10 +45,12 @@ const WARMUP_RUNS = 1;
 const MEASURED_RUNS = 5;
 const OVERLAY_LAYERS = WORLDGEN_OVERLAY_LAYER_IDS.filter((layer) => layer !== "terrain");
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 function buildWorldgen(benchmark: (typeof PLAY_BENCHMARK_CASES)[number]) {

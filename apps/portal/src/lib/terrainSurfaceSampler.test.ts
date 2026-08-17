@@ -5,10 +5,12 @@ import { createTerrainSurfaceSampler } from "../../../engine/src/terrain/terrain
 import { TILE_TOP_Y } from "../../../engine/src/terrain/reliefProfiles";
 
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 function createTile(

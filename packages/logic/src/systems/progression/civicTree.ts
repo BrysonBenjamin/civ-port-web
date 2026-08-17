@@ -8,7 +8,7 @@
  * Tier 0 (Ancient): CODE_OF_LAWS
  * Tier 0 (requires CODE_OF_LAWS): CRAFTSMANSHIP (DISCIPLINE card), FOREIGN_TRADE (MARKET_ECONOMY card)
  *
- * Culture yield formula: Σ(tile.credits in city territory)
+ * Culture comes from the canonical worked-tile/building city yield snapshot.
  */
 
 import type { CivicNode } from "./progressionTypes";

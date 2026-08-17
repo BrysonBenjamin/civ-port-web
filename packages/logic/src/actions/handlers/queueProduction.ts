@@ -4,7 +4,7 @@
  * production queue.
  */
 
-import { BUILDING_BLUEPRINTS, UNIT_BLUEPRINTS } from "../../blueprints";
+import { BUILDING_BLUEPRINTS } from "../../blueprints";
 import type {
   GameAction,
   GameState,
@@ -14,38 +14,52 @@ import type {
   ValidationResult,
 } from "../../types";
 import { getActivePlayer } from "../../types";
+import { resolveRuntimeUnitTemplate } from "../../utils/runtimeUnitTemplate";
 
 type QueueableCatalogItem = Readonly<{
   type_id: string;
   kind: ProductionQueueItem["kind"];
   cost: number;
+  requiredDistrictId?: string;
 }>;
 
-function resolveUnitBlueprintId(typeId: string): string | null {
-  if (UNIT_BLUEPRINTS[typeId]) return typeId;
-
-  const prefixed = `UNIT_${typeId}`;
-  return UNIT_BLUEPRINTS[prefixed] ? prefixed : null;
-}
-
 function resolveQueueableItem(
+  state: GameState,
   item: QueueProductionItemInput,
 ): QueueableCatalogItem | null {
   if (item.kind === "building") {
+    if (state.runtimeContent !== undefined) {
+      const definition = state.runtimeContent.buildings[item.type_id];
+      return definition
+        ? {
+            type_id: definition.definitionId,
+            kind: "building",
+            cost: definition.cost,
+            ...(definition.requiredDistrictId === undefined
+              ? {}
+              : { requiredDistrictId: definition.requiredDistrictId }),
+          }
+        : null;
+    }
+
     const blueprint = BUILDING_BLUEPRINTS[item.type_id];
     return blueprint
-      ? { type_id: item.type_id, kind: "building", cost: blueprint.cost_base }
+      ? {
+          type_id: item.type_id,
+          kind: "building",
+          cost: blueprint.cost_base,
+        }
       : null;
   }
 
   if (item.kind === "unit") {
-    const unitBlueprintId = resolveUnitBlueprintId(item.type_id);
-    if (!unitBlueprintId) return null;
+    const resolvedUnit = resolveRuntimeUnitTemplate(item.type_id);
+    if (!resolvedUnit) return null;
 
     return {
-      type_id: unitBlueprintId,
+      type_id: resolvedUnit.template.type_id,
       kind: "unit",
-      cost: UNIT_BLUEPRINTS[unitBlueprintId].cost_base,
+      cost: resolvedUnit.blueprint.cost_base,
     };
   }
 
@@ -70,7 +84,7 @@ function validateQueueRequest(
     };
   }
 
-  const queueable = resolveQueueableItem(params.item);
+  const queueable = resolveQueueableItem(state, params.item);
   if (!queueable) {
     return {
       valid: false,
@@ -83,6 +97,24 @@ function validateQueueRequest(
       valid: false,
       reason: `${city.name} already has ${queueable.type_id}.`,
     };
+  }
+
+  if (queueable.kind === "building" && queueable.requiredDistrictId !== undefined) {
+    const requiredDistrictType = queueable.requiredDistrictId.replace(
+      /^DISTRICT_/,
+      "",
+    );
+    const hasRequiredDistrict = state.districts.some(
+      (district) =>
+        district.city_id === city.city_id &&
+        district.type === requiredDistrictType,
+    );
+    if (!hasRequiredDistrict) {
+      return {
+        valid: false,
+        reason: `${city.name} requires ${queueable.requiredDistrictId} to produce ${queueable.type_id}.`,
+      };
+    }
   }
 
   const duplicate = city.production_queue.some(

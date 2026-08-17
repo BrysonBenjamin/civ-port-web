@@ -96,6 +96,9 @@ importers:
       '@civ/assets':
         specifier: workspace:*
         version: link:../../packages/assets
+      '@civ/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@civ/logic':
         specifier: workspace:*
         version: link:../../packages/logic
@@ -169,15 +172,34 @@ importers:
 
   packages/assets: {}
 
+  packages/content:
+    dependencies:
+      '@civ/rules':
+        specifier: workspace:*
+        version: link:../rules
+    devDependencies:
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.0
+        version: 2.1.9(@types/node@24.12.2)(jsdom@25.0.1)(lightningcss@1.32.0)(terser@5.16.9)
+
   packages/logic:
     dependencies:
       '@civ/math':
         specifier: workspace:*
         version: link:../math
+      '@civ/rules':
+        specifier: workspace:*
+        version: link:../rules
       '@civ/types':
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@civ/content':
+        specifier: workspace:*
+        version: link:../content
       '@vitest/coverage-v8':
         specifier: ^2.0.0
         version: 2.1.9(vitest@2.1.9(@types/node@24.12.2)(jsdom@25.0.1)(lightningcss@1.32.0)(terser@5.16.9))
@@ -200,6 +222,15 @@ importers:
       '@civ/types':
         specifier: workspace:*
         version: link:../types
+
+  packages/rules:
+    devDependencies:
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.0
+        version: 2.1.9(@types/node@24.12.2)(jsdom@25.0.1)(lightningcss@1.32.0)(terser@5.16.9)
 
   packages/types:
     devDependencies:

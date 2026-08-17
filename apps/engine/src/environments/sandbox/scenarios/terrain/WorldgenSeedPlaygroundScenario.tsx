@@ -13,6 +13,7 @@ import type {
 } from '@civ/types';
 import { computeWorldBoundsFromMapData } from '../../../../constants';
 import { isEngineToPortalMessage } from '../../../shared/portalMessages';
+import { isTrustedSelfMessageEvent } from '../../../shared/portalTransport';
 import type { EngineCameraPolicy, EngineSceneData, EngineViewportPreset } from '../../../shared/types';
 import { useLoadSandboxScene, useSandboxViewportPreset } from '../context';
 
@@ -431,6 +432,7 @@ export function WorldgenSeedPlaygroundScenario() {
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<unknown>) => {
+      if (!isTrustedSelfMessageEvent(event)) return;
       if (!isEngineToPortalMessage(event.data)) return;
       const message = event.data as EngineToPortalMessage;
       if (message.type !== 'HEX_CLICKED') return;

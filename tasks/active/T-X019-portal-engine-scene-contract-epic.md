@@ -2,7 +2,7 @@
 id: T-X019
 domain: cross
 title: EPIC: Harden the portal-engine scene contract for independent delivery
-status: todo
+status: in-progress
 task_type: epic
 priority: high
 depends_on: [T-X014]
@@ -11,7 +11,7 @@ claimed_by: null
 linked_debt: [D-010]
 linked_adr: [ADR-003, ADR-005, ADR-006, ADR-007]
 created: 2026-05-20
-updated: 2026-05-20
+updated: 2026-08-10
 ---
 
 # T-X019: EPIC — Portal-Engine Scene Contract Hardening
@@ -33,15 +33,15 @@ without constant integration churn.
 
 ## Implementation Decomposition
 
-- `T-X020` — extract and harden the portal-side scene adapter layer (`wave-3`,
+- [x] `T-X020` — extract and harden the portal-side scene adapter layer (`wave-3`,
   stabilization)
-- `T-X021` — classify protocol lanes and synchronize source-vs-doc
+- [x] `T-X021` — classify protocol lanes and synchronize source-vs-doc
   expectations (`wave-3`, stabilization)
-- `T-X022` — expand the lightweight delta path for unit, selection, focus, and
+- [x] `T-X022` — expand the lightweight delta path for unit, selection, focus, and
   visibility updates (`wave-3`, stabilization)
-- `T-X023` — harden engine-side message validation and fallback behavior
+- [x] `T-X023` — harden engine-side message validation and fallback behavior
   (`wave-3`, stabilization)
-- `T-X024` — normalize readiness and perf telemetry across sandbox and `/play`
+- [x] `T-X024` — normalize readiness and perf telemetry across sandbox and `/play`
   (`wave-3`, stabilization)
 
 ## Acceptance Criteria

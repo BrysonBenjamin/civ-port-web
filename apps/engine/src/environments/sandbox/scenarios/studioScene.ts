@@ -3,10 +3,12 @@ import type { BaseTerrainType, TerrainFeature } from '@civ/types';
 import type { EngineSceneData } from '../../shared/types';
 
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 function createStudioTile(
