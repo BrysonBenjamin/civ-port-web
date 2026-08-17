@@ -170,7 +170,7 @@ export function ProductionChoicePanel({ city, onClose }: ProductionChoicePanelPr
         ))}
       </div>
 
-      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+      <div className="mt-3 max-h-72 space-y-2 overscroll-contain overflow-y-auto pr-1">
         {filteredChoices.map((choice) => {
           const command: QueueProductionCommand = {
             type: "QUEUE_PRODUCTION",

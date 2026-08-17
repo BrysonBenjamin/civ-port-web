@@ -43,7 +43,7 @@ export function CityDetailPanel() {
           : "translate-x-[calc(100%+2rem)] opacity-0"
       }`}
     >
-      <div className="pointer-events-auto max-h-[calc(100vh-7rem)] overflow-y-auto rounded-[28px] border border-white/10 bg-slate-950/85 p-5 text-slate-50 shadow-2xl shadow-slate-950/70 backdrop-blur-xl">
+      <div className="pointer-events-auto max-h-[calc(100vh-7rem)] overscroll-contain overflow-y-auto rounded-[28px] border border-white/10 bg-slate-950/85 p-5 text-slate-50 shadow-2xl shadow-slate-950/70 backdrop-blur-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.32em] text-amber-200/80">

@@ -595,18 +595,6 @@ export default function PlayPage() {
     };
   }, [sendToEngine]);
 
-  useEffect(() => {
-    const handleWheel = (event: WheelEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('[data-play-ui="true"]')) return;
-      event.preventDefault();
-      sendToEngine({ type: 'INPUT_WHEEL', deltaY: event.deltaY });
-    };
-
-    window.addEventListener('wheel', handleWheel, { passive: false });
-    return () => window.removeEventListener('wheel', handleWheel);
-  }, [sendToEngine]);
-
   // Dev: debug inspector URL param
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;

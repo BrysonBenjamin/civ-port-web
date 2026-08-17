@@ -85,9 +85,13 @@ function nextStandardizedZoomDistance(
   deltaY: number,
   limits: Pick<OrbitDistanceLimits, 'minDistance' | 'maxDistance'>,
 ): number {
-  const step = Math.max(1.25, currentDistance * 0.08);
+  // Wheel input is pixel-based for trackpads and typically line-based for mice.
+  // An exponential distance adjustment makes both inputs feel proportional,
+  // while clamping one event prevents an OS momentum spike from skipping the
+  // usable zoom range.
+  const boundedDelta = clamp(deltaY, -240, 240);
   return clamp(
-    currentDistance + Math.sign(deltaY) * step,
+    currentDistance * Math.exp(boundedDelta * 0.001),
     limits.minDistance,
     limits.maxDistance,
   );
@@ -677,6 +681,7 @@ function StandardizedCameraController({
   worldBounds,
 }: StandardizedCameraControllerProps) {
   const camera = useThree((state) => state.camera);
+  const canvas = useThree((state) => state.gl.domElement);
   const keyStateRef = useRef({
     left: false,
     right: false,
@@ -854,6 +859,10 @@ function StandardizedCameraController({
 
   useEffect(() => {
     const handleWheel = (event: WheelEvent) => {
+      // Browser and operating-system zoom gestures remain available. Normal
+      // wheel input is owned by the map only while the pointer is on its canvas;
+      // portal panels live in the parent document and keep native scrolling.
+      if (event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       desiredZoomDistanceRef.current = nextStandardizedZoomDistance(
         desiredZoomDistanceRef.current,
@@ -862,9 +871,9 @@ function StandardizedCameraController({
       );
     };
 
-    window.addEventListener('wheel', handleWheel, { passive: false });
-    return () => window.removeEventListener('wheel', handleWheel);
-  }, [maxDistance, minDistance]);
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [canvas, maxDistance, minDistance]);
 
   useFrame((_, delta) => {
     if (!frame) return;
