@@ -43,7 +43,7 @@ function buildTile(q: number, r: number, unitIds: string[] = []): Tile {
     coord: { q, r },
     baseTerrain: 'grassland',
     feature: 'none',
-    yields: { matter: 1, energy: 0, data: 0, credits: 0 },
+    yields: { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
     ownerId: null,
     improvement: null,
     unitIds,
@@ -153,6 +153,16 @@ describe('portal-to-engine protocol parsing', () => {
         '1,0': { ...bootstrap.mapData['1,0'], visibility: 3 },
       },
     };
+    const legacyYieldKey = {
+      ...bootstrap,
+      mapData: {
+        ...bootstrap.mapData,
+        '1,0': {
+          ...bootstrap.mapData['1,0'],
+          yields: { ...bootstrap.mapData['1,0'].yields, matter: 1 },
+        },
+      },
+    };
     const danglingCity = {
       ...bootstrap,
       mapData: {
@@ -173,6 +183,7 @@ describe('portal-to-engine protocol parsing', () => {
       missingTile,
       mismatchedCoordinate,
       invalidVisibility,
+      legacyYieldKey,
       danglingCity,
       danglingSelectionUnit,
       danglingSelectionHex,

@@ -412,10 +412,12 @@ export type ImprovementType =
 export type UnitLayer = "MILITARY" | "CIVILIAN" | "SUPPORT" | "TRADE";
 
 export interface YieldModifier {
-  readonly matter: number;
-  readonly energy: number;
-  readonly data: number;
-  readonly credits: number;
+  readonly food: number;
+  readonly production: number;
+  readonly gold: number;
+  readonly science: number;
+  readonly culture: number;
+  readonly faith: number;
 }
 
 export interface Improvement {

@@ -228,10 +228,12 @@ const FEATURE_STYLES: Record<Exclude<TerrainFeature, 'none' | 'mountains' | 'hil
 };
 
 const YIELD_TONES: Record<keyof YieldModifier, LowPolyYieldTone> = {
-  matter: { label: 'M', fill: '#8bb04f', stroke: '#d7e6a3', text: '#fbfff5' },
-  energy: { label: 'E', fill: '#c98f2e', stroke: '#ffe49a', text: '#fff8eb' },
-  data: { label: 'D', fill: '#327b93', stroke: '#9fe3f2', text: '#f2ffff' },
-  credits: { label: 'C', fill: '#8a5379', stroke: '#f0b7e3', text: '#fff5fd' },
+  food: { label: 'F', fill: '#6f9536', stroke: '#d7e6a3', text: '#fbfff5' },
+  production: { label: 'P', fill: '#b86f2d', stroke: '#ffd09c', text: '#fff8eb' },
+  gold: { label: 'G', fill: '#b99221', stroke: '#ffe49a', text: '#fffbea' },
+  science: { label: 'S', fill: '#327b93', stroke: '#9fe3f2', text: '#f2ffff' },
+  culture: { label: 'C', fill: '#74549b', stroke: '#d8c4f2', text: '#fff8ff' },
+  faith: { label: 'F', fill: '#68717d', stroke: '#e5e9ef', text: '#ffffff' },
 };
 
 export const LOW_POLY_FACETS_THEME = {

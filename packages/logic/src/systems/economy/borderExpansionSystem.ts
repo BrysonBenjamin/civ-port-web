@@ -42,13 +42,19 @@ export function runBorderExpansionSystem(state: GameState): GameState {
 
     if (candidates.size === 0) return city;
 
-    // Pick the highest total-yield candidate (matter + energy + data + credits).
+    // Pick the highest total-yield candidate across the canonical six channels.
     let bestId: HexId | null = null;
     let bestScore = -Infinity;
     for (const hexId of candidates) {
       const tile = updatedMap[hexId];
       if (!tile) continue;
-      const score = tile.yields.matter + tile.yields.energy + tile.yields.data + tile.yields.credits;
+      const score =
+        tile.yields.food
+        + tile.yields.production
+        + tile.yields.gold
+        + tile.yields.science
+        + tile.yields.culture
+        + tile.yields.faith;
       if (score > bestScore) {
         bestScore = score;
         bestId = hexId;

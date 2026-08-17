@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CityDetailPanel } from "@/components/CityDetailPanel";
 import { useGameStore } from "@/store/useGameStore";
+import { buildProductionChoices } from "./ProductionChoicePanel";
 
 function foundTestCity(): string {
   const settler = useGameStore.getState().state.units.find(
@@ -32,7 +33,25 @@ describe("city production decisions", () => {
     });
   });
 
-  it("queues catalog-backed units and buildings through live commands", () => {
+  it("uses the bound pack building catalog without leaking legacy buildings", () => {
+    const runtimeContent = useGameStore.getState().state.runtimeContent;
+    expect(runtimeContent).toBeDefined();
+    if (!runtimeContent) throw new Error("Expected bound runtime content.");
+
+    const legacyBuildingIds = new Set(
+      buildProductionChoices()
+        .filter((choice) => choice.kind === "building")
+        .map((choice) => choice.typeId),
+    );
+    const boundBuildingIds = buildProductionChoices(runtimeContent)
+      .filter((choice) => choice.kind === "building")
+      .map((choice) => choice.typeId);
+
+    expect(boundBuildingIds).toEqual(["BUILDING_GRANARY"]);
+    expect(boundBuildingIds.filter((typeId) => legacyBuildingIds.has(typeId))).toEqual([]);
+  });
+
+  it("queues catalog-backed units and pack buildings through live commands", () => {
     const cityId = foundTestCity();
     render(<CityDetailPanel />);
 
@@ -61,17 +80,17 @@ describe("city production decisions", () => {
       expect(within(warriorChoice).getByRole("button", { name: "Unavailable" })).toBeDisabled();
     }
 
-    fireEvent.change(search, { target: { value: "Library" } });
-    fireEvent.click(screen.getByRole("button", { name: "Queue Library" }));
+    fireEvent.change(search, { target: { value: "Granary" } });
+    fireEvent.click(screen.getByRole("button", { name: "Queue Granary" }));
 
     city = useGameStore.getState().state.cities.find(
       (candidate) => candidate.city_id === cityId,
     );
     expect(city?.production_queue.map((item) => item.type_id)).toEqual([
       "WARRIOR",
-      "BUILDING_LIBRARY",
+      "BUILDING_GRANARY",
     ]);
-    expect(screen.getByText("2. BUILDING_LIBRARY")).toBeInTheDocument();
+    expect(screen.getByText("2. BUILDING_GRANARY")).toBeInTheDocument();
   });
 
   it("hides production controls for a city outside the active turn owner", () => {

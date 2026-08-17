@@ -14,7 +14,7 @@ function makePlayer(overrides: Partial<Player> = {}): Player {
     name: "Player 1",
     color: "#fff",
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -44,7 +44,20 @@ function makeCity(overrides: Partial<City> = {}): City {
   };
 }
 
-function makeTile(hexId: HexId, yields = { matter: 0, energy: 0, data: 0, credits: 0 }): Tile {
+const ZERO_YIELDS: Tile["yields"] = {
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
+};
+
+function makeYields(overrides: Partial<Tile["yields"]>): Tile["yields"] {
+  return { ...ZERO_YIELDS, ...overrides };
+}
+
+function makeTile(hexId: HexId, yields: Tile["yields"] = ZERO_YIELDS): Tile {
   const [q, r] = hexId.split(",").map(Number);
   return {
     hex_id: hexId,
@@ -105,7 +118,7 @@ describe("runBorderExpansionSystem", () => {
     const city = makeCity({ territory: ["0,0"], cultureAccumulated: threshold });
     const map: Record<HexId, Tile> = {
       "0,0": makeTile("0,0"),
-      "1,0": makeTile("1,0", { matter: 2, energy: 0, data: 0, credits: 0 }),
+      "1,0": makeTile("1,0", makeYields({ food: 2 })),
     };
     const next = runBorderExpansionSystem(makeState(city, map));
     expect(next.cities[0].territory).toContain("1,0");
@@ -117,7 +130,7 @@ describe("runBorderExpansionSystem", () => {
     const city = makeCity({ territory: ["0,0"], cultureAccumulated: threshold + 10 });
     const map: Record<HexId, Tile> = {
       "0,0": makeTile("0,0"),
-      "1,0": makeTile("1,0", { matter: 1, energy: 0, data: 0, credits: 0 }),
+      "1,0": makeTile("1,0", makeYields({ food: 1 })),
     };
     const next = runBorderExpansionSystem(makeState(city, map));
     expect(next.cities[0].cultureAccumulated).toBe(0);
@@ -129,8 +142,8 @@ describe("runBorderExpansionSystem", () => {
     // "1,0" adjacent with low yield; "0,1" with higher yield
     const map: Record<HexId, Tile> = {
       "0,0": makeTile("0,0"),
-      "1,0": makeTile("1,0", { matter: 1, energy: 0, data: 0, credits: 0 }),
-      "0,1": makeTile("0,1", { matter: 3, energy: 1, data: 0, credits: 0 }),
+      "1,0": makeTile("1,0", makeYields({ food: 1 })),
+      "0,1": makeTile("0,1", makeYields({ food: 3, production: 1 })),
     };
     const next = runBorderExpansionSystem(makeState(city, map));
     expect(next.cities[0].territory).toContain("0,1");
@@ -142,7 +155,7 @@ describe("runBorderExpansionSystem", () => {
     const city = makeCity({ territory: ["0,0"], cultureAccumulated: threshold });
     const map: Record<HexId, Tile> = {
       "0,0": makeTile("0,0"),
-      "1,0": makeTile("1,0", { matter: 1, energy: 0, data: 0, credits: 0 }),
+      "1,0": makeTile("1,0", makeYields({ food: 1 })),
     };
     const next = runBorderExpansionSystem(makeState(city, map));
     expect(next.map["1,0"].ownerId).toBe("p1");
@@ -161,7 +174,7 @@ describe("runBorderExpansionSystem", () => {
     const map: Record<HexId, Tile> = {
       "0,0": makeTile("0,0"),
       "1,0": makeTile("1,0"),
-      "-1,0": makeTile("-1,0", { matter: 2, energy: 0, data: 0, credits: 0 }),
+      "-1,0": makeTile("-1,0", makeYields({ food: 2 })),
     };
     const next = runBorderExpansionSystem(makeState(city, map, [otherCity]));
     expect(next.cities[0].territory).not.toContain("1,0");
@@ -191,7 +204,7 @@ describe("runBorderExpansionSystem", () => {
     });
     const map: Record<HexId, Tile> = {
       "5,5": makeTile("5,5"),
-      "6,5": makeTile("6,5", { matter: 3, energy: 0, data: 0, credits: 0 }),
+      "6,5": makeTile("6,5", makeYields({ food: 3 })),
     };
     const state = makeState(makeCity(), map, [p2City]);
     const next = runBorderExpansionSystem(state);
@@ -205,7 +218,7 @@ describe("runBorderExpansionSystem", () => {
     const belowThreshold = CULTURE_BORDER_THRESHOLD_BASE * (territory.length + 1) - 1;
     const city = makeCity({ territory, cultureAccumulated: belowThreshold });
     const map: Record<HexId, Tile> = Object.fromEntries(
-      [...territory, "2,0"].map((id) => [id, makeTile(id, { matter: 1, energy: 0, data: 0, credits: 0 })])
+      [...territory, "2,0"].map((id) => [id, makeTile(id, makeYields({ food: 1 }))])
     );
     const next = runBorderExpansionSystem(makeState(city, map));
     expect(next.cities[0].territory.length).toBe(territory.length); // no expansion yet
@@ -213,24 +226,37 @@ describe("runBorderExpansionSystem", () => {
 });
 
 describe("productionSystem culture accumulation", () => {
-  it("adds credits yield to cultureAccumulated each turn", () => {
+  it("adds center and assigned worked-tile Culture each turn", () => {
     const city = makeCity({
       territory: ["0,0", "1,0"],
+      workedTileIds: ["1,0"],
       cultureAccumulated: 5,
     });
     const map: Record<HexId, Tile> = {
-      "0,0": makeTile("0,0", { matter: 0, energy: 0, data: 0, credits: 2 }),
-      "1,0": makeTile("1,0", { matter: 0, energy: 0, data: 0, credits: 3 }),
+      "0,0": makeTile("0,0", makeYields({ culture: 2 })),
+      "1,0": makeTile("1,0", makeYields({ culture: 3 })),
     };
     const next = runProductionSystem(makeState(city, map));
-    // 5 existing + (2 + 3) credits this turn = 10
+    // 5 existing + 2 center + 3 assigned tile Culture = 10.
     expect(next.cities[0].cultureAccumulated).toBe(10);
+  });
+
+  it("does not add Culture from owned but unworked territory", () => {
+    const city = makeCity({ territory: ["0,0", "1,0"], cultureAccumulated: 5 });
+    const map: Record<HexId, Tile> = {
+      "0,0": makeTile("0,0", makeYields({ culture: 2 })),
+      "1,0": makeTile("1,0", makeYields({ culture: 30 })),
+    };
+
+    const next = runProductionSystem(makeState(city, map));
+
+    expect(next.cities[0].cultureAccumulated).toBe(7);
   });
 
   it("starts from 0 when cultureAccumulated is absent", () => {
     const city = makeCity({ territory: ["0,0"] });
     const map: Record<HexId, Tile> = {
-      "0,0": makeTile("0,0", { matter: 0, energy: 0, data: 0, credits: 4 }),
+      "0,0": makeTile("0,0", makeYields({ culture: 4 })),
     };
     const next = runProductionSystem(makeState(city, map));
     expect(next.cities[0].cultureAccumulated).toBe(4);

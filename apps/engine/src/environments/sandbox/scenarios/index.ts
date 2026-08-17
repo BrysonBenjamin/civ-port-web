@@ -28,10 +28,12 @@ import { WorldgenStageReplayScenario } from './terrain/WorldgenStageReplayScenar
 import { WorldgenSeedPlaygroundScenario } from './terrain/WorldgenSeedPlaygroundScenario';
 
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 interface TileSnapshotOptions {
@@ -210,14 +212,14 @@ function resolveResourceFixture(resource: ResourceType): TileSnapshotOptions {
 
 function resolveResourceYieldAccent(resource: ResourceType): Partial<YieldModifier> {
   if (BONUS_RESOURCE_TYPES.includes(resource as typeof BONUS_RESOURCE_TYPES[number])) {
-    return { matter: 2 };
+    return { food: 2 };
   }
 
   if (STRATEGIC_RESOURCE_TYPES.includes(resource as typeof STRATEGIC_RESOURCE_TYPES[number])) {
-    return { energy: 2 };
+    return { production: 2 };
   }
 
-  return { credits: 2 };
+  return { gold: 2 };
 }
 
 function resolveImprovementFixture(
@@ -225,29 +227,29 @@ function resolveImprovementFixture(
 ): TileSnapshotOptions {
   switch (improvement) {
     case 'farm':
-      return { baseTerrain: 'plains', relief: 'flat', resource: 'wheat', elevation: 0.32, yields: { matter: 2 } };
+      return { baseTerrain: 'plains', relief: 'flat', resource: 'wheat', elevation: 0.32, yields: { food: 2 } };
     case 'mine':
-      return { baseTerrain: 'plains', relief: 'hills', resource: 'iron', elevation: 0.58, yields: { matter: 1, energy: 1 } };
+      return { baseTerrain: 'plains', relief: 'hills', resource: 'iron', elevation: 0.58, yields: { food: 1, production: 1 } };
     case 'quarry':
-      return { baseTerrain: 'plains', relief: 'hills', resource: 'stone', elevation: 0.56, yields: { matter: 2 } };
+      return { baseTerrain: 'plains', relief: 'hills', resource: 'stone', elevation: 0.56, yields: { food: 2 } };
     case 'solar_array':
-      return { baseTerrain: 'desert', relief: 'flat', elevation: 0.28, yields: { energy: 3 } };
+      return { baseTerrain: 'desert', relief: 'flat', elevation: 0.28, yields: { production: 3 } };
     case 'data_hub':
-      return { baseTerrain: 'grassland', relief: 'flat', elevation: 0.3, yields: { data: 3 } };
+      return { baseTerrain: 'grassland', relief: 'flat', elevation: 0.3, yields: { science: 3 } };
     case 'trading_post':
-      return { baseTerrain: 'plains', relief: 'flat', elevation: 0.3, yields: { credits: 3 } };
+      return { baseTerrain: 'plains', relief: 'flat', elevation: 0.3, yields: { gold: 3 } };
     case 'camp':
-      return { baseTerrain: 'plains', relief: 'flat', feature: 'woods', resource: 'deer', elevation: 0.34, yields: { matter: 1, credits: 1 } };
+      return { baseTerrain: 'plains', relief: 'flat', feature: 'woods', resource: 'deer', elevation: 0.34, yields: { food: 1, gold: 1 } };
     case 'pasture':
-      return { baseTerrain: 'grassland', relief: 'flat', resource: 'sheep', elevation: 0.32, yields: { matter: 2 } };
+      return { baseTerrain: 'grassland', relief: 'flat', resource: 'sheep', elevation: 0.32, yields: { food: 2 } };
     case 'fishing_boats':
-      return { baseTerrain: 'coast', relief: 'flat', resource: 'fish', elevation: 0.05, yields: { matter: 2, credits: 1 } };
+      return { baseTerrain: 'coast', relief: 'flat', resource: 'fish', elevation: 0.05, yields: { food: 2, gold: 1 } };
     case 'plantation':
-      return { baseTerrain: 'plains', relief: 'flat', resource: 'sugar', feature: 'rainforest', elevation: 0.34, yields: { matter: 1, credits: 2 } };
+      return { baseTerrain: 'plains', relief: 'flat', resource: 'sugar', feature: 'rainforest', elevation: 0.34, yields: { food: 1, gold: 2 } };
     case 'lumber_mill':
-      return { baseTerrain: 'plains', relief: 'hills', feature: 'woods', elevation: 0.52, yields: { matter: 2, data: 1 } };
+      return { baseTerrain: 'plains', relief: 'hills', feature: 'woods', elevation: 0.52, yields: { food: 2, science: 1 } };
     case 'oil_well':
-      return { baseTerrain: 'desert', relief: 'flat', resource: 'oil', elevation: 0.28, yields: { energy: 2, credits: 1 } };
+      return { baseTerrain: 'desert', relief: 'flat', resource: 'oil', elevation: 0.28, yields: { production: 2, gold: 1 } };
   }
 }
 
@@ -705,7 +707,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     visibility: 2,
     ownerId: playerA,
     cityId: 'demo-city-a',
-    yields: { matter: 2, energy: 1, credits: 1 },
+    yields: { food: 2, production: 1, gold: 1 },
     elevation: 0.34,
   });
   mapData[`${cityCenterQ + 2},${cityCenterR - 1}`] = createTileSnapshot(cityCenterQ + 2, cityCenterR - 1, {
@@ -716,7 +718,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     improvement: 'mine',
     ownerId: playerA,
     cityId: 'demo-city-a',
-    yields: { matter: 1, energy: 1 },
+    yields: { food: 1, production: 1 },
     elevation: 0.6,
   });
   mapData[`${cityCenterQ - 2},${cityCenterR + 1}`] = createTileSnapshot(cityCenterQ - 2, cityCenterR + 1, {
@@ -726,7 +728,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     visibility: 2,
     improvement: 'lumber_mill',
     ownerId: playerA,
-    yields: { matter: 2, data: 1 },
+    yields: { food: 2, science: 1 },
     elevation: 0.36,
   });
   mapData[`${cityCenterQ + 6},${cityCenterR}`] = createTileSnapshot(cityCenterQ + 6, cityCenterR, {
@@ -735,7 +737,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     visibility: 2,
     resource: 'fish',
     improvement: 'fishing_boats',
-    yields: { matter: 2, credits: 1 },
+    yields: { food: 2, gold: 1 },
     elevation: 0.05,
     edges: { E: 'river' },
   });
@@ -745,7 +747,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     feature: 'reef',
     visibility: 2,
     resource: 'pearls',
-    yields: { credits: 2 },
+    yields: { gold: 2 },
     elevation: 0.06,
   });
   mapData[`${cityCenterQ + 1},${cityCenterR + 4}`] = createTileSnapshot(cityCenterQ + 1, cityCenterR + 4, {
@@ -755,7 +757,7 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     visibility: 1,
     resource: 'incense',
     improvement: 'plantation',
-    yields: { credits: 2, matter: 1 },
+    yields: { gold: 2, food: 1 },
     elevation: 0.28,
   });
   mapData[`${cityCenterQ + 4},${cityCenterR - 5}`] = createTileSnapshot(cityCenterQ + 4, cityCenterR - 5, {
@@ -781,14 +783,14 @@ function buildLowPolyGameplayFixtureScenario(): EngineSceneData {
     resource: 'wheat',
     improvement: 'farm',
     ownerId: playerA,
-    yields: { matter: 3 },
+    yields: { food: 3 },
     elevation: 0.32,
     edges: { E: 'river', SE: 'river' },
   });
   mapData[`${cityCenterQ + 1},${cityCenterR + 1}`] = {
     ...mapData[`${cityCenterQ + 1},${cityCenterR + 1}`]!,
     edges: createHexEdges({ NE: 'river' }),
-    yields: { ...ZERO_YIELDS, matter: 1, energy: 1 },
+    yields: { ...ZERO_YIELDS, food: 1, production: 1 },
   };
 
   units.push(createMockUnit('low-poly-warrior', cityCenterQ + 1, cityCenterR, { ownerId: playerA }));

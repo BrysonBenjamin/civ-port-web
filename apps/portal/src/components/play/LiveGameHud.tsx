@@ -38,9 +38,10 @@ export function LiveGameHud({ engineConnected }: LiveGameHudProps) {
   const selectedUnit = getSelectedUnit(state.units, selectedUnitId);
   const selectedTile = selectedHexId ? state.map[selectedHexId] ?? null : null;
   const yieldSummary = [
-    { label: "Gold", value: activePlayer.treasury.credits, color: "text-amber-200" },
+    { label: "Gold", value: activePlayer.treasury.gold, color: "text-amber-200" },
     { label: "Science", value: computeScienceYield(state, activePlayer.player_id), color: "text-sky-200" },
     { label: "Culture", value: computeCultureYield(state, activePlayer.player_id), color: "text-fuchsia-200" },
+    { label: "Faith", value: activePlayer.treasury.faith, color: "text-emerald-200" },
   ];
 
   return (

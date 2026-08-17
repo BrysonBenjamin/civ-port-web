@@ -36,10 +36,12 @@ export const RESOURCE_TARGET_DENSITY: Record<ResourceCategory, number> = {
 
 export function combineYields(base: YieldModifier, bonus: YieldModifier): YieldModifier {
   return {
-    matter: base.matter + bonus.matter,
-    energy: base.energy + bonus.energy,
-    data: base.data + bonus.data,
-    credits: base.credits + bonus.credits,
+    food: base.food + bonus.food,
+    production: base.production + bonus.production,
+    gold: base.gold + bonus.gold,
+    science: base.science + bonus.science,
+    culture: base.culture + bonus.culture,
+    faith: base.faith + bonus.faith,
   };
 }
 

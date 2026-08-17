@@ -5,6 +5,7 @@ import { useGameStore } from "@/store/useGameStore";
 import {
   computeCityYieldBreakdown,
   computeProductionTurnsRemaining,
+  computeWorkedTileYieldBreakdown,
   getSelectedCity,
   getSelectedUnit,
 } from "@/components/playHelpers";
@@ -15,6 +16,8 @@ export function CityDetailPanel() {
   const selectedHexId = useGameStore((store) => store.selectedHexId);
   const selectedUnitId = useGameStore((store) => store.selectedUnitId);
   const selectHex = useGameStore((store) => store.selectHex);
+  const dispatch = useGameStore((store) => store.dispatch);
+  const canDispatch = useGameStore((store) => store.canDispatch);
   const [isChoosingProduction, setIsChoosingProduction] = useState(false);
 
   const selectedCity = getSelectedCity(state, selectedHexId);
@@ -26,6 +29,7 @@ export function CityDetailPanel() {
     ? computeProductionTurnsRemaining(state, selectedCity)
     : null;
   const currentProject = selectedCity?.production_queue[0] ?? null;
+  const workedTileIds = selectedCity?.workedTileIds ?? [];
   const activePlayer = state.players[state.activePlayerIndex];
   const canManageProduction = Boolean(
     selectedCity && activePlayer && selectedCity.owner_id === activePlayer.player_id,
@@ -69,7 +73,15 @@ export function CityDetailPanel() {
 
         {selectedCity && yieldBreakdown ? (
           <>
-            <div className="mt-5 grid grid-cols-2 gap-3">
+            <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+              <div className="rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3">
+                <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
+                  Food
+                </p>
+                <p className="mt-2 text-2xl font-semibold text-lime-200">
+                  {yieldBreakdown.food}/turn
+                </p>
+              </div>
               <div className="rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3">
                 <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
                   Production
@@ -88,21 +100,89 @@ export function CityDetailPanel() {
               </div>
               <div className="rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3">
                 <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
-                  Energy
+                  Gold
                 </p>
-                <p className="mt-2 text-2xl font-semibold text-emerald-200">
-                  {yieldBreakdown.energy}/turn
+                <p className="mt-2 text-2xl font-semibold text-amber-200">
+                  {yieldBreakdown.gold}/turn
                 </p>
               </div>
               <div className="rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3">
                 <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
-                  Credits
+                  Culture
                 </p>
-                <p className="mt-2 text-2xl font-semibold text-rose-200">
-                  {yieldBreakdown.credits}/turn
+                <p className="mt-2 text-2xl font-semibold text-fuchsia-200">
+                  {yieldBreakdown.culture}/turn
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3">
+                <p className="text-xs uppercase tracking-[0.22em] text-slate-400">
+                  Faith
+                </p>
+                <p className="mt-2 text-2xl font-semibold text-emerald-200">
+                  {yieldBreakdown.faith}/turn
                 </p>
               </div>
             </div>
+
+            <section className="mt-5 rounded-[24px] border border-white/8 bg-white/[0.04] p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
+                    Worked Tiles
+                  </p>
+                  <p className="mt-2 text-sm text-slate-300">
+                    The city center is worked for free. Assign up to {selectedCity.population} additional {selectedCity.population === 1 ? "citizen" : "citizens"}.
+                  </p>
+                </div>
+                <span className="rounded-full border border-white/10 px-2.5 py-1 text-xs font-semibold text-white">
+                  {workedTileIds.length}/{selectedCity.population}
+                </span>
+              </div>
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {selectedCity.territory
+                  .filter((hexId) => hexId !== selectedCity.position)
+                  .map((hexId) => {
+                    const tile = state.map[hexId];
+                    if (!tile) return null;
+                    const effectiveYields = computeWorkedTileYieldBreakdown(
+                      state,
+                      selectedCity,
+                      hexId,
+                    );
+                    const isWorked = workedTileIds.includes(hexId);
+                    const nextWorkedTileIds = isWorked
+                      ? workedTileIds.filter((workedHexId) => workedHexId !== hexId)
+                      : [...workedTileIds, hexId];
+                    const command = {
+                      type: "SET_WORKED_TILES" as const,
+                      cityId: selectedCity.city_id,
+                      workedTileIds: nextWorkedTileIds,
+                    };
+                    const validation = canDispatch(command);
+
+                    return (
+                      <button
+                        key={hexId}
+                        type="button"
+                        disabled={!canManageProduction || !validation.valid}
+                        title={validation.valid ? undefined : validation.reason}
+                        onClick={() => dispatch(command)}
+                        className={`rounded-xl border px-3 py-2 text-left transition ${
+                          isWorked
+                            ? "border-lime-300/35 bg-lime-300/10 text-lime-100"
+                            : "border-white/8 bg-slate-950/35 text-slate-300 hover:border-white/20"
+                        } disabled:cursor-not-allowed disabled:opacity-45`}
+                      >
+                        <span className="block text-xs font-semibold">{hexId} · {tile.baseTerrain}</span>
+                        <span className="mt-1 block text-[10px] text-slate-400">
+                          {effectiveYields.food}F · {effectiveYields.production}P · {effectiveYields.gold}G · {effectiveYields.science}S · {effectiveYields.culture}C · {effectiveYields.faith}Faith
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
 
             <section className="mt-5 rounded-[24px] border border-white/8 bg-white/[0.04] p-4">
               <div className="flex items-center justify-between gap-3">
@@ -126,7 +206,7 @@ export function CityDetailPanel() {
 
               <p className="mt-3 text-sm text-slate-300">
                 {currentProject
-                  ? `${currentProject.progress_points}/${currentProject.cost} production invested in the current ${currentProject.kind}.`
+                  ? `${currentProject.progress_points}/${currentProject.cost} production invested in the current ${currentProject.kind}${(selectedCity.productionOverflow ?? 0) > 0 ? `, with ${selectedCity.productionOverflow} overflow ready` : ""}.`
                   : "No item is currently in the city's production queue."}
               </p>
 

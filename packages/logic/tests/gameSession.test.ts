@@ -72,12 +72,16 @@ describe("pack-backed game sessions", () => {
 
     expect(session.rules).toEqual({
       format: "civ-game-rules",
-      version: 1,
+      version: 2,
       ruleset: "GATHERING_STORM",
       packHash: rules.packHash,
       packIds: ["official.civ6.minimal-core"],
     });
     expect(session.state.rules).toEqual(session.rules);
+    expect(session.state.runtimeContent).toMatchObject({
+      improvements: { farm: { definitionId: "IMPROVEMENT_FARM" } },
+      buildings: { BUILDING_GRANARY: { housing: 2, cost: 65 } },
+    });
     expect(session.commands).toEqual([]);
     expect(session.stateHash).toMatch(/^fnv1a64-utf16:[0-9a-f]{16}$/);
 

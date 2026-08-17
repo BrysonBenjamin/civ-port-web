@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { compileOfficialMinimalRuleset } from "@civ/content";
 import { QueueProductionAction } from "../src/actions/handlers/queueProduction";
+import { resolvePackBootstrapBinding } from "../src/rules/runtimeBinding";
 import { runProductionSystem } from "../src/systems/economy/productionSystem";
 import { produceNextState } from "../src/state/store";
 import type {
@@ -18,7 +20,7 @@ function makePlayer(id: string): Player {
     name: id,
     color: "#000",
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -30,7 +32,7 @@ function makePlayer(id: string): Player {
 
 function makeTile(
   hexId: string,
-  matter: number,
+  production: number,
   cityId: string | null = null,
 ): Tile {
   const [q, r] = hexId.split(",").map(Number);
@@ -40,7 +42,14 @@ function makeTile(
     coord: { q, r },
     baseTerrain: "plains",
     feature: "none",
-    yields: { matter, energy: 0, data: 0, credits: 0 },
+    yields: {
+      food: 0,
+      production,
+      gold: 0,
+      science: 0,
+      culture: 0,
+      faith: 0,
+    },
     ownerId: "p1",
     improvement: null,
     unitIds: [],
@@ -62,6 +71,7 @@ function makeCity(
     housing: 5,
     production_queue: [...queue],
     territory: ["0,0", "1,0"],
+    workedTileIds: ["1,0"],
     buildings: [...buildings],
     districtIds: ["city-1:CITY_CENTER:0,0"],
   };
@@ -178,6 +188,60 @@ describe("QUEUE_PRODUCTION action", () => {
         cost: 40,
       },
     ]);
+  });
+
+  it("queues Granary from bound runtime content at its pack production cost", () => {
+    const runtimeContent = resolvePackBootstrapBinding(
+      compileOfficialMinimalRuleset("STANDARD"),
+    ).runtimeContent;
+    const state = makeState({ runtimeContent });
+    const command: QueueProductionCommand = {
+      type: "QUEUE_PRODUCTION",
+      cityId: "city-1",
+      item: { kind: "building", type_id: "BUILDING_GRANARY" },
+    };
+
+    const next = produceNextState(state, command);
+    expect(next.cities[0].production_queue).toEqual([
+      {
+        type_id: "BUILDING_GRANARY",
+        kind: "building",
+        progress_points: 0,
+        cost: 65,
+      },
+    ]);
+  });
+
+  it("does not fall back to legacy building blueprints for a bound state", () => {
+    const runtimeContent = resolvePackBootstrapBinding(
+      compileOfficialMinimalRuleset("STANDARD"),
+    ).runtimeContent;
+    const state = makeState({ runtimeContent });
+    const result = QueueProductionAction.validate(state, {
+      type: "QUEUE_PRODUCTION",
+      cityId: "city-1",
+      item: { kind: "building", type_id: "BUILDING_FACTORY" },
+    });
+
+    expect(result.valid).toBe(false);
+    expect((result as { valid: false; reason: string }).reason).toMatch(/unknown/i);
+  });
+
+  it("requires the Granary's bound City Center district", () => {
+    const runtimeContent = resolvePackBootstrapBinding(
+      compileOfficialMinimalRuleset("STANDARD"),
+    ).runtimeContent;
+    const state = makeState({ runtimeContent, districts: [] });
+    const result = QueueProductionAction.validate(state, {
+      type: "QUEUE_PRODUCTION",
+      cityId: "city-1",
+      item: { kind: "building", type_id: "BUILDING_GRANARY" },
+    });
+
+    expect(result.valid).toBe(false);
+    expect((result as { valid: false; reason: string }).reason).toMatch(
+      /DISTRICT_CITY_CENTER/,
+    );
   });
 });
 
@@ -421,6 +485,7 @@ describe("runProductionSystem — unit spawning", () => {
       cities: [
         makeCity("p1", [
           { type_id: "WARRIOR", kind: "unit", progress_points: 0, cost: 5 },
+          { type_id: "BUILDING_FACTORY", kind: "building", progress_points: 0, cost: 390 },
         ]),
       ],
     });
@@ -429,16 +494,24 @@ describe("runProductionSystem — unit spawning", () => {
     expect(blocked.units).toHaveLength(2);
     expect(blocked.cities[0].production_queue).toEqual([
       { type_id: "WARRIOR", kind: "unit", progress_points: 5, cost: 5 },
+      { type_id: "BUILDING_FACTORY", kind: "building", progress_points: 0, cost: 390 },
     ]);
+    expect(blocked.cities[0].productionOverflow ?? 0).toBe(0);
     expect(blocked.log.at(-1)).toMatch(/remains blocked/i);
 
+    const stillBlocked = runProductionSystem(blocked);
+    expect(stillBlocked.cities[0].production_queue).toEqual(
+      blocked.cities[0].production_queue,
+    );
+    expect(stillBlocked.cities[0].productionOverflow ?? 0).toBe(0);
+
     const unblocked: GameState = {
-      ...blocked,
-      units: blocked.units.filter((unit) => unit.unit_id !== adjacentGuard.unit_id),
+      ...stillBlocked,
+      units: stillBlocked.units.filter((unit) => unit.unit_id !== adjacentGuard.unit_id),
       unitSlots: { "0,0": { military: cityGuard.unit_id } },
       map: {
-        ...blocked.map,
-        "1,0": { ...blocked.map["1,0"], unitIds: [] },
+        ...stillBlocked.map,
+        "1,0": { ...stillBlocked.map["1,0"], unitIds: [] },
       },
     };
     const spawned = runProductionSystem(unblocked);
@@ -446,7 +519,10 @@ describe("runProductionSystem — unit spawning", () => {
       unit.unit_id !== cityGuard.unit_id,
     );
 
-    expect(spawned.cities[0].production_queue).toHaveLength(0);
+    expect(spawned.cities[0].production_queue).toEqual([
+      { type_id: "BUILDING_FACTORY", kind: "building", progress_points: 0, cost: 390 },
+    ]);
+    expect(spawned.cities[0].productionOverflow ?? 0).toBe(0);
     expect(producedUnit?.type_id).toBe("WARRIOR");
     expect(producedUnit?.position).toBe("1,0");
     expect(spawned.unitSlots["1,0"]?.military).toBe(producedUnit?.unit_id);

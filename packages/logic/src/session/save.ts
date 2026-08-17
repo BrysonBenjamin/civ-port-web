@@ -82,6 +82,7 @@ const SAVE_COMMAND_KEYS = {
   HARVEST_RESOURCE: ["type", "unit_id", "hex_id"],
   DECLARE_WAR: ["type", "targetPlayerId", "warType"],
   QUEUE_PRODUCTION: ["type", "cityId", "item"],
+  SET_WORKED_TILES: ["type", "cityId", "workedTileIds"],
 } as const satisfies Record<Command["type"], readonly string[]>;
 
 type Path = readonly (string | number)[];
@@ -529,6 +530,45 @@ function parseCommand(
     return cityId === undefined || type_id === undefined || kind === undefined
       ? undefined
       : { type, cityId, item: { type_id, kind } };
+  }
+  if (type === "SET_WORKED_TILES") {
+    checkKeys(value, ["type", "cityId", "workedTileIds"], path, issues);
+    const cityId = readString(value.cityId, [...path, "cityId"], issues, "City id");
+    if (!Array.isArray(value.workedTileIds) || value.workedTileIds.length > 64) {
+      pushIssue(
+        issues,
+        [...path, "workedTileIds"],
+        "invalid_worked_tiles",
+        "Worked tile ids must be an array containing at most 64 entries.",
+      );
+      return undefined;
+    }
+
+    const workedTileIds: string[] = [];
+    const seen = new Set<string>();
+    value.workedTileIds.forEach((entry, index) => {
+      const hexId = readString(
+        entry,
+        [...path, "workedTileIds", index],
+        issues,
+        "Worked tile id",
+        HEX_ID_PATTERN,
+      );
+      if (hexId === undefined) return;
+      if (seen.has(hexId)) {
+        pushIssue(
+          issues,
+          [...path, "workedTileIds", index],
+          "duplicate_worked_tile",
+          `Worked tile "${hexId}" is duplicated.`,
+        );
+        return;
+      }
+      seen.add(hexId);
+      workedTileIds.push(hexId);
+    });
+
+    return cityId === undefined ? undefined : { type, cityId, workedTileIds };
   }
 
   const unhandledCommandType: never = type;

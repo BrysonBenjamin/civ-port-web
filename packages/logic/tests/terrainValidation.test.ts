@@ -26,10 +26,12 @@ import { validateTileConfiguration, validateTileSnapshot } from "../src/utils/te
 import { computeWorldBounds, computeWorldBoundsFromMapData } from "../../../apps/engine/src/constants";
 
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 const OWNED_EDGE_OFFSETS = {

@@ -23,7 +23,7 @@ const TILE: Tile = {
   baseTerrain: "grassland",
   relief: "flat",
   feature: "none",
-  yields: { matter: 1, energy: 0, data: 0, credits: 0 },
+  yields: { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
   ownerId: null,
   improvement: null,
   resource: null,
@@ -53,7 +53,7 @@ function buildPlayer(playerId: string, color: string): Player {
     name: playerId,
     color,
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -318,7 +318,7 @@ describe("engineSceneAdapter", () => {
         ...TILE,
         ownerId: "player-1",
         improvement: "farm",
-        yields: { ...TILE.yields, matter: 3 },
+        yields: { ...TILE.yields, food: 3 },
       },
     })).not.toBe(baseline);
     expect(buildEngineMapFingerprint({

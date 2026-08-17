@@ -98,9 +98,9 @@ The topological sort uses a `string[]` queue (not a `Set`) to preserve determini
 `runProgressionSystem` is added to the `SYSTEM_PIPELINE` array in `systems/pipeline.ts`,
 after `runHealingSystem`. It:
 
-1. Computes **per-turn science yield** directly from the active player's city territory tiles
-   (`Σ tile.yields.data + city.population` — mirroring `ProductionSystem`'s data formula).
-2. Computes **per-turn culture yield** (`Σ tile.yields.credits` across territory tiles).
+1. Computes **per-turn Science** from each active-player city's canonical
+   center-plus-worked-tiles yield snapshot.
+2. Computes **per-turn Culture** from that same canonical city snapshot.
 3. Adds both yields to `accumulatedProgress[activeResearch]` for the respective trees.
 4. If `accumulated >= node.cost`, immediately calls `unlockNode()`, which:
    - Moves `node.id` into `unlockedNodes`
@@ -155,8 +155,8 @@ A new `SetResearchCommand` + `SetResearchAction` gives players explicit control:
 - `validateDAG()` catches blueprint authoring errors in test runs
 
 **Trade-offs**:
-- Science yield is mapped to `data` city tile yields (design simplification documented here;
-  a dedicated `science` tile yield can be added in a future sprint without changing this ADR)
+- The original Science-to-`data` and Culture-to-`credits` aliases were removed
+  by the T-X027 amendment below.
 - Player-scoped modifier unlocks (`ALL_CITIES_OF_PLAYER`) in blueprints use GLOBAL scope for
   Sprint 3.2; player-ID substitution is a Sprint 3.3+ concern
 - Optional `scienceProgress?` / `cultureProgress?` fields mean the system silently no-ops for
@@ -180,3 +180,17 @@ A new `SetResearchCommand` + `SetResearchAction` gives players explicit control:
 | `index.ts` | Modified — export progression types and functions |
 | `apps/portal/src/store/useGameStore.ts` | Modified — seed progression fields in createInitialState |
 | `tests/progression.test.ts` | New — multi-turn simulation + DAG invariant + snapshot tests |
+
+---
+
+## Amendment — 2026-08-17 (T-X027)
+
+Wave 3 replaces the four-channel prototype with independent `food`,
+`production`, `gold`, `science`, `culture`, and `faith` values. Research now
+reads Science and Culture from the same city-center-plus-worked-tiles snapshot
+used by the rest of the economy; it no longer scans all territory or adds an
+implicit population Science bonus. Gold and Faith are the only player
+stockpiles, while Food, Production, Science, and Culture remain scoped to their
+city or progression consumers. This amendment supersedes the aliasing trade-off
+and yield formulas described in the original decision without changing the
+research DAG or Eureka contracts.

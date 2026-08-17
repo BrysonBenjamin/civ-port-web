@@ -43,6 +43,20 @@ spawn layer is blocked, and combat atomically maintains entity, tile, and layer
 occupancy while consuming the attacker action and advancing legal melee wins.
 Player-scoped tag, policy, and district commands are pinned to the active turn.
 
+**Wave 3 early-city foundation**: the primary economy contract now carries
+independent Food, Production, Gold, Science, Culture, and Faith from rules-pack
+content through protocol, authoritative state, engine projections, portal UI,
+save validation, and deterministic hashing. Cities work their center plus
+explicit citizen assignments instead of every owned plot. The compiled
+`minimal-core` pack supplies the first live improvement and building rules:
+Farm adds derived Food without mutating terrain, while Granary costs 65
+Production and grants +1 Food plus +2 Housing. Growth consumes 2 Food per
+citizen, applies the Housing speed bands and hard cap, preserves overflow, and
+advances only for the active player. The live city panel exposes all six yields,
+effective plot output, atomic citizen assignment, and the fail-closed pack
+building catalog. Direct renderer clicks now resolve against the gameplay plane
+and reach the portal selection bridge even though tile placement is GPU-driven.
+
 ---
 
 ## Scaling Milestones

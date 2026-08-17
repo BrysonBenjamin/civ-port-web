@@ -12,10 +12,8 @@ import type { TerrainFeature } from "@civ/types";
 
 // ─── YieldMap ─────────────────────────────────────────────────────────────────
 //
-// An open-ended key→number map for derived yield bonuses.
-// Intentionally separate from YieldModifier (matter/energy/data/credits) so
-// that the adjacency system can express any yield vocabulary (science, culture,
-// production, …) without coupling to the game's current treasury schema.
+// An open-ended key→number map for sparse derived-yield bonuses. YieldModifier
+// remains the complete six-primary-yield vector used by city calculations.
 
 export type YieldMap = Record<string, number>;
 

@@ -20,15 +20,35 @@ type QueueableCatalogItem = Readonly<{
   type_id: string;
   kind: ProductionQueueItem["kind"];
   cost: number;
+  requiredDistrictId?: string;
 }>;
 
 function resolveQueueableItem(
+  state: GameState,
   item: QueueProductionItemInput,
 ): QueueableCatalogItem | null {
   if (item.kind === "building") {
+    if (state.runtimeContent !== undefined) {
+      const definition = state.runtimeContent.buildings[item.type_id];
+      return definition
+        ? {
+            type_id: definition.definitionId,
+            kind: "building",
+            cost: definition.cost,
+            ...(definition.requiredDistrictId === undefined
+              ? {}
+              : { requiredDistrictId: definition.requiredDistrictId }),
+          }
+        : null;
+    }
+
     const blueprint = BUILDING_BLUEPRINTS[item.type_id];
     return blueprint
-      ? { type_id: item.type_id, kind: "building", cost: blueprint.cost_base }
+      ? {
+          type_id: item.type_id,
+          kind: "building",
+          cost: blueprint.cost_base,
+        }
       : null;
   }
 
@@ -64,7 +84,7 @@ function validateQueueRequest(
     };
   }
 
-  const queueable = resolveQueueableItem(params.item);
+  const queueable = resolveQueueableItem(state, params.item);
   if (!queueable) {
     return {
       valid: false,
@@ -77,6 +97,24 @@ function validateQueueRequest(
       valid: false,
       reason: `${city.name} already has ${queueable.type_id}.`,
     };
+  }
+
+  if (queueable.kind === "building" && queueable.requiredDistrictId !== undefined) {
+    const requiredDistrictType = queueable.requiredDistrictId.replace(
+      /^DISTRICT_/,
+      "",
+    );
+    const hasRequiredDistrict = state.districts.some(
+      (district) =>
+        district.city_id === city.city_id &&
+        district.type === requiredDistrictType,
+    );
+    if (!hasRequiredDistrict) {
+      return {
+        valid: false,
+        reason: `${city.name} requires ${queueable.requiredDistrictId} to produce ${queueable.type_id}.`,
+      };
+    }
   }
 
   const duplicate = city.production_queue.some(

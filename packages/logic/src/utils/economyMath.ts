@@ -13,10 +13,8 @@ export function canAfford(
   player: Player,
   cost: Partial<Treasury>
 ): boolean {
-  if (cost.matter && player.treasury.matter < cost.matter) return false;
-  if (cost.energy && player.treasury.energy < cost.energy) return false;
-  if (cost.data && player.treasury.data < cost.data) return false;
-  if (cost.credits && player.treasury.credits < cost.credits) return false;
+  if (cost.gold && player.treasury.gold < cost.gold) return false;
+  if (cost.faith && player.treasury.faith < cost.faith) return false;
   return true;
 }
 
@@ -28,15 +26,13 @@ export function deductCost(
   return {
     ...player,
     treasury: {
-      matter: player.treasury.matter - (cost.matter ?? 0),
-      energy: player.treasury.energy - (cost.energy ?? 0),
-      data: player.treasury.data - (cost.data ?? 0),
-      credits: player.treasury.credits - (cost.credits ?? 0),
+      gold: player.treasury.gold - (cost.gold ?? 0),
+      faith: player.treasury.faith - (cost.faith ?? 0),
     },
   };
 }
 
-/** Add yield values to a player's treasury. Returns the updated Player. */
+/** Credit the treasury-backed yield channels. Other yields resolve in city systems. */
 export function addYield(
   player: Player,
   yields: YieldModifier
@@ -44,10 +40,8 @@ export function addYield(
   return {
     ...player,
     treasury: {
-      matter: Math.max(0, player.treasury.matter + yields.matter),
-      energy: Math.max(0, player.treasury.energy + yields.energy),
-      data: Math.max(0, player.treasury.data + yields.data),
-      credits: Math.max(0, player.treasury.credits + yields.credits),
+      gold: Math.max(0, player.treasury.gold + yields.gold),
+      faith: Math.max(0, player.treasury.faith + yields.faith),
     },
   };
 }
@@ -55,10 +49,12 @@ export function addYield(
 /** Sum two YieldModifiers together. */
 export function sumYields(a: YieldModifier, b: YieldModifier): YieldModifier {
   return {
-    matter: a.matter + b.matter,
-    energy: a.energy + b.energy,
-    data: a.data + b.data,
-    credits: a.credits + b.credits,
+    food: a.food + b.food,
+    production: a.production + b.production,
+    gold: a.gold + b.gold,
+    science: a.science + b.science,
+    culture: a.culture + b.culture,
+    faith: a.faith + b.faith,
   };
 }
 
@@ -68,9 +64,11 @@ export function scaleYields(
   multiplier: number
 ): YieldModifier {
   return {
-    matter: Math.floor(yields.matter * multiplier),
-    energy: Math.floor(yields.energy * multiplier),
-    data: Math.floor(yields.data * multiplier),
-    credits: Math.floor(yields.credits * multiplier),
+    food: Math.floor(yields.food * multiplier),
+    production: Math.floor(yields.production * multiplier),
+    gold: Math.floor(yields.gold * multiplier),
+    science: Math.floor(yields.science * multiplier),
+    culture: Math.floor(yields.culture * multiplier),
+    faith: Math.floor(yields.faith * multiplier),
   };
 }

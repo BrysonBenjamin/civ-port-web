@@ -89,6 +89,7 @@ import type { ActiveModifier } from "./modifiers/types";
 import type { ActiveGovernment, SlottedCard } from "./types/government";
 import type { ResearchProgress } from "./systems/progression/progressionTypes";
 import type { RulesetId } from "@civ/rules/types";
+import type { PackRuntimeContent } from "./rules/runtimeContent";
 
 // ─── Re-exports: Modifier Engine (ADR-011) ────────────────────────────────────
 export type {
@@ -96,7 +97,8 @@ export type {
   PolicyScopeTemplate, PolicyCardModifier,
 } from "./modifiers/types";
 export {
-  STAT_MATTER, STAT_ENERGY, STAT_DATA, STAT_CREDITS,
+  STAT_FOOD, STAT_PRODUCTION, STAT_GOLD,
+  STAT_SCIENCE, STAT_CULTURE, STAT_FAITH,
   STAT_COMBAT_STRENGTH, STAT_MOVEMENT,
 } from "./modifiers/types";
 export { getDerivedStat, getDerivedStats, checkRequirement, scopeMatchesEntity } from "./modifiers/resolver";
@@ -119,7 +121,14 @@ export { EMPTY_RESEARCH_PROGRESS } from "./systems/progression/progressionTypes"
 // @civ/types and are re-exported above. Logic-specific state wrappers remain
 // local to this package.
 
-export const ZERO_YIELD: YieldModifier = { matter: 0, energy: 0, data: 0, credits: 0 };
+export const ZERO_YIELD: YieldModifier = {
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
+};
 export type YieldType =
   | "FOOD"
   | "PRODUCTION"
@@ -232,6 +241,14 @@ export interface City {
   readonly housing: number;
   readonly production_queue: ProductionQueueItem[];
   readonly territory: HexId[];
+  /**
+   * Non-center plots currently worked by this city's citizens. The city center
+   * is always worked for free and is therefore never included here.
+   *
+   * Optional only for pre-Wave-3 fixtures; authoritative sessions always
+   * initialize the field and mutate it through SET_WORKED_TILES.
+   */
+  readonly workedTileIds?: readonly HexId[];
   readonly buildings: BuildingId[];
   readonly districtIds: readonly string[];
   // ── Loyalty (ADR-017) — optional for backwards-compatibility ───────────────
@@ -244,8 +261,10 @@ export interface City {
   // Absent cultureAccumulated ≡ 0 (no culture banked yet).
   // cultureAccumulated is incremented by productionSystem each END_TURN and
   // consumed by borderExpansionSystem.
-  readonly foodAccumulated?: number;    // net matter surplus banked toward next population growth
-  readonly cultureAccumulated?: number; // credits banked toward next border expansion
+  readonly foodAccumulated?: number;    // net Food banked toward next population growth
+  readonly cultureAccumulated?: number; // Culture banked toward next border expansion
+  /** Production remaining after completing the current queue item. */
+  readonly productionOverflow?: number;
 }
 
 export interface ResourceStockpile {
@@ -268,10 +287,10 @@ export interface Religion {
 // ─── 3. PLAYER LAYER ─────────────────────────────────────────────────────────
 
 export interface Treasury {
-  readonly matter: number;
-  readonly energy: number;
-  readonly data: number;
-  readonly credits: number;
+  /** Stockpiled primary yields. Food/Production remain city-scoped; Science
+   * and Culture advance their progression tracks directly. */
+  readonly gold: number;
+  readonly faith: number;
 }
 
 export type VisibilityState = "unexplored" | "fog_of_war" | "visible";
@@ -322,8 +341,8 @@ export interface ActionRecord {
 export type GamePhase = "playing" | "victory" | "defeat";
 
 export const GAME_RULES_BINDING_FORMAT = "civ-game-rules" as const;
-/** Bump when deterministic runtime semantics can no longer replay v1 saves. */
-export const GAME_RULES_BINDING_VERSION = 1 as const;
+/** Bump whenever compiled-pack runtime semantics become replay-incompatible. */
+export const GAME_RULES_BINDING_VERSION = 2 as const;
 
 export interface GameRulesMetadata {
   readonly format: typeof GAME_RULES_BINDING_FORMAT;
@@ -357,6 +376,11 @@ export interface GameState {
   readonly worldgen?: Required<WorldgenSettings>;
   /** Present when this state was bootstrapped from a compiled rules pack. */
   readonly rules?: GameRulesMetadata;
+  /**
+   * Deterministic runtime projection derived from the compiled pack. This is
+   * gameplay data, not save identity metadata; replay rebuilds it from rules.
+   */
+  readonly runtimeContent?: PackRuntimeContent;
   /**
    * Deterministic PRNG seed. The ONLY source of randomness in the engine.
    * Math.random() is FORBIDDEN. Use helpers/prng.ts instead.
@@ -465,6 +489,13 @@ export interface QueueProductionCommand {
   readonly item: QueueProductionItemInput;
 }
 
+export interface SetWorkedTilesCommand {
+  readonly type: "SET_WORKED_TILES";
+  readonly cityId: string;
+  /** Non-center plots only. The command replaces the assignment atomically. */
+  readonly workedTileIds: readonly HexId[];
+}
+
 export type Command =
   | MoveUnitCommand
   | FoundCityCommand
@@ -480,7 +511,8 @@ export type Command =
   | HarvestFeatureCommand
   | HarvestResourceCommand
   | DeclareWarCommand
-  | QueueProductionCommand;
+  | QueueProductionCommand
+  | SetWorkedTilesCommand;
 
 // ─── 6. GAME ACTION — The LLMable Template ──────────────────────────────────
 

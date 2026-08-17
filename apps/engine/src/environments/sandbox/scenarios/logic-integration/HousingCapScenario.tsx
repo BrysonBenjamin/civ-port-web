@@ -29,10 +29,12 @@ const HOUSING_SCENARIO_HEIGHT = 18;
 const HOUSING_CITY_HEX = '4,9' as HexId;
 const SANDBOX_PLAYER_ID = 'sandbox-player';
 const ZERO_YIELDS = {
-  matter: 0,
-  energy: 0,
-  data: 0,
-  credits: 0,
+  food: 0,
+  production: 0,
+  gold: 0,
+  science: 0,
+  culture: 0,
+  faith: 0,
 } as const;
 
 const panelStyle = {
@@ -91,7 +93,7 @@ function createHousingScenarioState(
     name: 'Sandbox Player',
     color: '#76a7ff',
     isHuman: true,
-    treasury: { matter: 999, energy: 200, data: 0, credits: 0 },
+    treasury: { gold: 999, faith: 200 },
     visibility: {},
     techUnlocks: { can_build_farm: true },
     diplomaticRelations: {},
@@ -280,7 +282,7 @@ export function HousingCapScenario() {
       <div>Turn: {logicState.turn}</div>
       <div>Population: {city.population}</div>
       <div>Housing: {city.housing}</div>
-      <div>Matter: {logicState.players[0]?.treasury.matter ?? 0}</div>
+      <div>Gold: {logicState.players[0]?.treasury.gold ?? 0}</div>
       <div style={{ marginTop: 6, color: growthBlocked ? '#fff4c2' : 'rgba(242, 239, 227, 0.72)' }}>
         {growthBlocked
           ? 'Growth is now stalled at the housing cap.'

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   BUILDING_BLUEPRINTS,
   UNIT_BLUEPRINTS,
+  type PackRuntimeContent,
   type QueueProductionCommand,
 } from "@civ/logic";
 import type { CitySnapshot } from "@/components/playHelpers";
@@ -46,28 +47,49 @@ function formatCatalogName(typeId: string): string {
     .join(" ");
 }
 
-export const PRODUCTION_CHOICES: readonly ProductionChoice[] = [
-  ...Object.entries(UNIT_BLUEPRINTS).map(([typeId, blueprint]) => ({
-    typeId,
-    kind: "unit" as const,
-    name: formatCatalogName(typeId),
-    era: blueprint.era,
-    cost: blueprint.cost_base,
-    detail: `${blueprint.class.replaceAll("_", " ")} · ${blueprint.movement} movement`,
-  })),
-  ...Object.entries(BUILDING_BLUEPRINTS).map(([typeId, blueprint]) => ({
-    typeId,
-    kind: "building" as const,
-    name: formatCatalogName(typeId),
-    era: blueprint.era,
-    cost: blueprint.cost_base,
-    detail: `${formatCatalogName(blueprint.district)} · ${blueprint.maintenance_gold} maintenance`,
-  })),
-].sort((left, right) =>
-  eraIndex(left.era) - eraIndex(right.era)
-  || left.kind.localeCompare(right.kind)
-  || left.name.localeCompare(right.name),
-);
+const UNIT_PRODUCTION_CHOICES: readonly ProductionChoice[] = Object.entries(UNIT_BLUEPRINTS).map(([typeId, blueprint]) => ({
+  typeId,
+  kind: "unit" as const,
+  name: formatCatalogName(typeId),
+  era: blueprint.era,
+  cost: blueprint.cost_base,
+  detail: `${blueprint.class.replaceAll("_", " ")} · ${blueprint.movement} movement`,
+}));
+
+const LEGACY_BUILDING_CHOICES: readonly ProductionChoice[] = Object.entries(BUILDING_BLUEPRINTS).map(([typeId, blueprint]) => ({
+  typeId,
+  kind: "building" as const,
+  name: formatCatalogName(typeId),
+  era: blueprint.era,
+  cost: blueprint.cost_base,
+  detail: `${formatCatalogName(blueprint.district)} · ${blueprint.maintenance_gold} maintenance`,
+}));
+
+export function buildProductionChoices(
+  runtimeContent?: PackRuntimeContent,
+): readonly ProductionChoice[] {
+  const buildingChoices = runtimeContent
+    ? Object.values(runtimeContent.buildings).map((building) => ({
+        typeId: building.definitionId,
+        kind: "building" as const,
+        name: formatCatalogName(building.definitionId),
+        era: "ANCIENT",
+        cost: building.cost,
+        detail: `${building.housing > 0 ? `+${building.housing} Housing · ` : ""}${building.yieldChanges.food > 0 ? `+${building.yieldChanges.food} Food` : "Pack-backed building"}`,
+      }))
+    : LEGACY_BUILDING_CHOICES;
+
+  return [
+    ...UNIT_PRODUCTION_CHOICES,
+    ...buildingChoices,
+  ].sort((left, right) =>
+    eraIndex(left.era) - eraIndex(right.era)
+    || left.kind.localeCompare(right.kind)
+    || left.name.localeCompare(right.name),
+  );
+}
+
+export const PRODUCTION_CHOICES = buildProductionChoices();
 
 export interface ProductionChoicePanelProps {
   readonly city: CitySnapshot;
@@ -75,21 +97,26 @@ export interface ProductionChoicePanelProps {
 }
 
 export function ProductionChoicePanel({ city, onClose }: ProductionChoicePanelProps) {
+  const runtimeContent = useGameStore((store) => store.state.runtimeContent);
   const dispatch = useGameStore((store) => store.dispatch);
   const canDispatch = useGameStore((store) => store.canDispatch);
   const [kindFilter, setKindFilter] = useState<ProductionKindFilter>("all");
   const [query, setQuery] = useState("");
+  const productionChoices = useMemo(
+    () => buildProductionChoices(runtimeContent),
+    [runtimeContent],
+  );
 
   const filteredChoices = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return PRODUCTION_CHOICES.filter((choice) => {
+    return productionChoices.filter((choice) => {
       if (kindFilter !== "all" && choice.kind !== kindFilter) return false;
       if (!normalizedQuery) return true;
       return `${choice.name} ${choice.typeId} ${choice.era} ${choice.detail}`
         .toLowerCase()
         .includes(normalizedQuery);
     });
-  }, [kindFilter, query]);
+  }, [kindFilter, productionChoices, query]);
 
   return (
     <section

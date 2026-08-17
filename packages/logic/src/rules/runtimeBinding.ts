@@ -12,17 +12,20 @@ import type {
   UnitLayer,
   UnitTemplate,
 } from "../types";
+import {
+  CANONICAL_YIELD_IDS,
+  CANONICAL_YIELD_KEYS,
+} from "./runtimeContent";
+import type {
+  CanonicalYieldId,
+  PackBuildingDefinition,
+  PackCanonicalYield,
+  PackImprovementDefinition,
+  PackRuntimeContent,
+  PackYieldChanges,
+} from "./runtimeContent";
 
 export const STANDARD_START_PROFILE_ID = "SCENARIO_STANDARD_START" as const;
-
-const CANONICAL_YIELD_IDS = [
-  "YIELD_FOOD",
-  "YIELD_PRODUCTION",
-  "YIELD_GOLD",
-  "YIELD_SCIENCE",
-  "YIELD_CULTURE",
-  "YIELD_FAITH",
-] as const;
 
 const UNIT_LAYERS: readonly UnitLayer[] = [
   "MILITARY",
@@ -47,6 +50,7 @@ export interface StandardStartingUnit {
 
 export interface PackBootstrapBinding {
   readonly metadata: GameRulesMetadata;
+  readonly runtimeContent: PackRuntimeContent;
   readonly startingUnits: readonly StandardStartingUnit[];
 }
 
@@ -162,6 +166,293 @@ function requireDefinition(
     return undefined;
   }
   return definition;
+}
+
+function requireReference(
+  definition: RulesDefinition,
+  id: string,
+  kind: RulesDefinition["kind"],
+  relation: string,
+  issues: RulesRuntimeBindingIssue[],
+): void {
+  const matches = definition.references?.filter(
+    (reference) =>
+      reference.id === id &&
+      reference.kind === kind &&
+      reference.relation === relation,
+  ) ?? [];
+  if (matches.length !== 1) {
+    pushIssue(
+      issues,
+      ["definitions", definition.id, "references"],
+      matches.length === 0
+        ? "missing_runtime_reference"
+        : "duplicate_runtime_reference",
+      `Definition "${definition.id}" must reference ${kind} "${id}" exactly once with relation "${relation}".`,
+    );
+  }
+}
+
+function resolveYieldChanges(
+  value: unknown,
+  path: readonly (string | number)[],
+  issues: RulesRuntimeBindingIssue[],
+): PackYieldChanges | undefined {
+  if (!isPlainObject(value)) {
+    pushIssue(
+      issues,
+      path,
+      "invalid_runtime_field",
+      "yieldChanges must be an object keyed by canonical yield id.",
+    );
+    return undefined;
+  }
+  checkRuntimeKeys(value, CANONICAL_YIELD_IDS, path, issues);
+
+  const changes: Record<(typeof CANONICAL_YIELD_KEYS)[number], number> = {
+    food: 0,
+    production: 0,
+    gold: 0,
+    science: 0,
+    culture: 0,
+    faith: 0,
+  };
+  let valid = true;
+  CANONICAL_YIELD_IDS.forEach((yieldId, index) => {
+    const raw = value[yieldId];
+    if (raw === undefined) return;
+    const amount = readNumber(
+      raw,
+      [...path, yieldId],
+      issues,
+      yieldId,
+      0,
+    );
+    if (amount === undefined) {
+      valid = false;
+      return;
+    }
+    changes[CANONICAL_YIELD_KEYS[index]] = amount;
+  });
+  return valid ? Object.freeze(changes) : undefined;
+}
+
+function requireFoodOnlyBonus(
+  changes: PackYieldChanges,
+  definitionId: string,
+  issues: RulesRuntimeBindingIssue[],
+): void {
+  if (
+    changes.food !== 1 ||
+    changes.production !== 0 ||
+    changes.gold !== 0 ||
+    changes.science !== 0 ||
+    changes.culture !== 0 ||
+    changes.faith !== 0
+  ) {
+    pushIssue(
+      issues,
+      ["definitions", definitionId, "data", "yieldChanges"],
+      "invalid_canonical_yield_changes",
+      `${definitionId} must grant exactly +1 Food and no other canonical yield.`,
+    );
+  }
+}
+
+function resolveCanonicalYields(
+  compiled: CompiledRuleset,
+  issues: RulesRuntimeBindingIssue[],
+): Readonly<Record<CanonicalYieldId, PackCanonicalYield>> {
+  const result: Partial<Record<CanonicalYieldId, PackCanonicalYield>> = {};
+  CANONICAL_YIELD_IDS.forEach((id, index) => {
+    const definition = requireDefinition(compiled, id, "YIELD", issues);
+    if (definition === undefined) return;
+    const root = ["definitions", id, "data"] as const;
+    if (!isPlainObject(definition.data)) {
+      pushIssue(
+        issues,
+        root,
+        "missing_runtime_data",
+        `Canonical yield "${id}" needs runtime data.`,
+      );
+      return;
+    }
+    checkRuntimeKeys(definition.data, ["canonicalOrder"], root, issues);
+    const canonicalOrder = readNumber(
+      definition.data.canonicalOrder,
+      [...root, "canonicalOrder"],
+      issues,
+      "canonicalOrder",
+      0,
+    );
+    if (canonicalOrder === undefined) return;
+    if (!Number.isInteger(canonicalOrder) || canonicalOrder !== index) {
+      pushIssue(
+        issues,
+        [...root, "canonicalOrder"],
+        "invalid_canonical_yield_order",
+        `Canonical yield "${id}" must have canonicalOrder ${index}.`,
+      );
+      return;
+    }
+    result[id] = Object.freeze({
+      definitionId: id,
+      key: CANONICAL_YIELD_KEYS[index],
+      canonicalOrder,
+    });
+  });
+  return Object.freeze(
+    result as Record<CanonicalYieldId, PackCanonicalYield>,
+  );
+}
+
+function resolveFarm(
+  compiled: CompiledRuleset,
+  issues: RulesRuntimeBindingIssue[],
+): PackImprovementDefinition | undefined {
+  const definition = requireDefinition(
+    compiled,
+    "IMPROVEMENT_FARM",
+    "IMPROVEMENT",
+    issues,
+  );
+  if (definition === undefined) return undefined;
+  const root = ["definitions", definition.id, "data"] as const;
+  if (!isPlainObject(definition.data)) {
+    pushIssue(
+      issues,
+      root,
+      "missing_runtime_data",
+      "IMPROVEMENT_FARM needs runtime data.",
+    );
+    return undefined;
+  }
+  checkRuntimeKeys(definition.data, ["runtimeTypeId", "yieldChanges"], root, issues);
+  const runtimeTypeId = readString(
+    definition.data.runtimeTypeId,
+    [...root, "runtimeTypeId"],
+    issues,
+    "runtimeTypeId",
+  );
+  const yieldChanges = resolveYieldChanges(
+    definition.data.yieldChanges,
+    [...root, "yieldChanges"],
+    issues,
+  );
+  requireReference(definition, "YIELD_FOOD", "YIELD", "modifies", issues);
+  if (runtimeTypeId !== undefined && runtimeTypeId !== "farm") {
+    pushIssue(
+      issues,
+      [...root, "runtimeTypeId"],
+      "invalid_farm_runtime_id",
+      'IMPROVEMENT_FARM runtimeTypeId must be "farm".',
+    );
+  }
+  if (yieldChanges !== undefined) {
+    requireFoodOnlyBonus(yieldChanges, definition.id, issues);
+  }
+  if (runtimeTypeId !== "farm" || yieldChanges === undefined) return undefined;
+  return Object.freeze({ definitionId: definition.id, yieldChanges });
+}
+
+function resolveGranary(
+  compiled: CompiledRuleset,
+  issues: RulesRuntimeBindingIssue[],
+): PackBuildingDefinition | undefined {
+  const definition = requireDefinition(
+    compiled,
+    "BUILDING_GRANARY",
+    "BUILDING",
+    issues,
+  );
+  requireDefinition(compiled, "DISTRICT_CITY_CENTER", "DISTRICT", issues);
+  if (definition === undefined) return undefined;
+  const root = ["definitions", definition.id, "data"] as const;
+  if (!isPlainObject(definition.data)) {
+    pushIssue(
+      issues,
+      root,
+      "missing_runtime_data",
+      "BUILDING_GRANARY needs runtime data.",
+    );
+    return undefined;
+  }
+  checkRuntimeKeys(definition.data, ["cost", "housing", "yieldChanges"], root, issues);
+  const cost = readNumber(
+    definition.data.cost,
+    [...root, "cost"],
+    issues,
+    "cost",
+    0,
+    true,
+  );
+  const housing = readNumber(
+    definition.data.housing,
+    [...root, "housing"],
+    issues,
+    "housing",
+    0,
+  );
+  const yieldChanges = resolveYieldChanges(
+    definition.data.yieldChanges,
+    [...root, "yieldChanges"],
+    issues,
+  );
+  requireReference(
+    definition,
+    "DISTRICT_CITY_CENTER",
+    "DISTRICT",
+    "requires",
+    issues,
+  );
+  requireReference(definition, "YIELD_FOOD", "YIELD", "modifies", issues);
+  if (cost !== undefined && !Number.isInteger(cost)) {
+    pushIssue(
+      issues,
+      [...root, "cost"],
+      "invalid_runtime_field",
+      "Granary cost must be an integer.",
+    );
+  }
+  if (housing !== undefined && !Number.isInteger(housing)) {
+    pushIssue(
+      issues,
+      [...root, "housing"],
+      "invalid_runtime_field",
+      "Granary housing must be an integer.",
+    );
+  }
+  if (yieldChanges !== undefined) {
+    requireFoodOnlyBonus(yieldChanges, definition.id, issues);
+  }
+  if (cost === undefined || housing === undefined || yieldChanges === undefined) {
+    return undefined;
+  }
+  return Object.freeze({
+    definitionId: definition.id,
+    cost,
+    housing,
+    yieldChanges,
+    requiredDistrictId: "DISTRICT_CITY_CENTER",
+  });
+}
+
+function resolveRuntimeContent(
+  compiled: CompiledRuleset,
+  issues: RulesRuntimeBindingIssue[],
+): PackRuntimeContent {
+  const canonicalYields = resolveCanonicalYields(compiled, issues);
+  const farm = resolveFarm(compiled, issues);
+  const granary = resolveGranary(compiled, issues);
+  const improvements: Record<string, PackImprovementDefinition> = {};
+  const buildings: Record<string, PackBuildingDefinition> = {};
+  if (farm !== undefined) improvements.farm = farm;
+  if (granary !== undefined) buildings.BUILDING_GRANARY = granary;
+  return Object.freeze({
+    canonicalYields,
+    improvements: Object.freeze(improvements),
+    buildings: Object.freeze(buildings),
+  });
 }
 
 function resolveUnitTemplate(
@@ -489,9 +780,7 @@ export function resolvePackBootstrapBinding(
     );
   }
 
-  for (const yieldId of CANONICAL_YIELD_IDS) {
-    requireDefinition(compiled, yieldId, "YIELD", issues);
-  }
+  const runtimeContent = resolveRuntimeContent(compiled, issues);
   const startingUnits = resolveStandardStart(compiled, issues);
 
   if (issues.length > 0) {
@@ -499,6 +788,7 @@ export function resolvePackBootstrapBinding(
   }
   return Object.freeze({
     metadata: createGameRulesMetadata(compiled),
+    runtimeContent,
     startingUnits,
   });
 }

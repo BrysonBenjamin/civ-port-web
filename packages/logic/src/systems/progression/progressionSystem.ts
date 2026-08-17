@@ -9,8 +9,7 @@
  *
  * Design rules (ADR-013 / ADR-014):
  *   - No Math.random(). No mutations. Spread-only state updates.
- *   - Science yield = Σ tile.data in city territory + population (per city).
- *   - Culture yield = Σ tile.credits in city territory.
+ *   - Science and Culture come from each city's canonical worked-yield snapshot.
  *   - Blueprints (TECH_NODES / CIVIC_NODES) never enter GameState.
  *   - Only ResearchProgress (plain IDs + numbers) lives in Player.
  */
@@ -26,30 +25,20 @@ import {
 import { TECH_NODES } from "./techTree";
 import { CIVIC_NODES } from "./civicTree";
 import { EMPTY_RESEARCH_PROGRESS } from "./progressionTypes";
+import { computeCityYields } from "../../utils/cityYields";
 
 // ─── Yield computation ────────────────────────────────────────────────────────
 
 function computeScienceYield(player: Player, state: GameState): number {
   return state.cities
     .filter((c) => c.owner_id === player.player_id)
-    .reduce((total, city) => {
-      const tileData = city.territory.reduce((sum, hexId) => {
-        const tile = state.map[hexId];
-        return sum + (tile?.yields.data ?? 0);
-      }, 0);
-      return total + tileData + city.population;
-    }, 0);
+    .reduce((total, city) => total + computeCityYields(state, city).science, 0);
 }
 
 function computeCultureYield(player: Player, state: GameState): number {
   return state.cities
     .filter((c) => c.owner_id === player.player_id)
-    .reduce((total, city) => {
-      return total + city.territory.reduce((sum, hexId) => {
-        const tile = state.map[hexId];
-        return sum + (tile?.yields.credits ?? 0);
-      }, 0);
-    }, 0);
+    .reduce((total, city) => total + computeCityYields(state, city).culture, 0);
 }
 
 // ─── Unlock application ───────────────────────────────────────────────────────

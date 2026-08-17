@@ -1502,6 +1502,8 @@ export default function EngineViewport({
         />
         {sceneData && (
           <InputManager
+            terrainSurfaceSampler={terrainSurfaceSampler}
+            curvature={curvature ?? undefined}
             onToggleYieldBillboards={() => setShowYieldBillboards((value) => !value)}
           />
         )}

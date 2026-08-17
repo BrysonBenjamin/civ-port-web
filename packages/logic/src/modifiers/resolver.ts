@@ -161,7 +161,7 @@ function applicableModifiers(
  * Compute the derived value for a single stat.
  *
  * @param entityId  - city_id or unit_id
- * @param stat      - stat name to resolve (e.g. STAT_CREDITS, "combat_strength")
+ * @param stat      - stat name to resolve (e.g. STAT_GOLD, "combat_strength")
  * @param base      - the raw base value from the entity blueprint / field
  * @param state     - current immutable game state
  * @returns         - floor(max(0, derived)) per ADR-011 step 6

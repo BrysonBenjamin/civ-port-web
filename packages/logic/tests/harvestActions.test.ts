@@ -11,7 +11,7 @@ function makePlayer(extras: Partial<Player> = {}): Player {
     name: "Player 1",
     color: "#000",
     isHuman: true,
-    treasury: { matter: 50, energy: 10, data: 0, credits: 0 },
+    treasury: { gold: 50, faith: 10 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -32,7 +32,7 @@ function makeTile(hexId: string, extras: Partial<Tile> = {}): Tile {
     baseTerrain: "plains",
     feature: "none",
     resource: null,
-    yields: { matter: 2, energy: 0, data: 0, credits: 0 },
+    yields: { food: 2, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
     ownerId: "p1",
     improvement: null,
     unitIds: [],
@@ -108,7 +108,7 @@ describe("HARVEST_FEATURE", () => {
   it("rejects rainforest harvest without BRONZE_WORKING", () => {
     const state = makeState({}, {
       feature: "rainforest",
-      yields: { matter: 3, energy: 0, data: 1, credits: 0 },
+      yields: { food: 3, production: 0, gold: 0, science: 1, culture: 0, faith: 0 },
     });
 
     const result = HarvestFeatureAction.validate(state, {
@@ -121,12 +121,12 @@ describe("HARVEST_FEATURE", () => {
     expect((result as { valid: false; reason: string }).reason).toMatch(/BRONZE_WORKING/);
   });
 
-  it("removes the feature, subtracts its tile bonus, and adds burst yield to treasury", () => {
+  it("removes the feature, subtracts its tile bonus, and records non-stockpiled burst yields", () => {
     const state = makeState(
       { techUnlocks: { BRONZE_WORKING: true } },
       {
         feature: "rainforest",
-        yields: { matter: 3, energy: 0, data: 1, credits: 0 },
+        yields: { food: 3, production: 0, gold: 0, science: 1, culture: 0, faith: 0 },
       },
     );
 
@@ -137,9 +137,17 @@ describe("HARVEST_FEATURE", () => {
     });
 
     expect(next.map["1,1"].feature).toBe("none");
-    expect(next.map["1,1"].yields).toEqual({ matter: 2, energy: 0, data: 0, credits: 0 });
-    expect(next.players[0].treasury.matter).toBe(60);
-    expect(next.players[0].treasury.data).toBe(8);
+    expect(next.map["1,1"].yields).toEqual({
+      food: 2,
+      production: 0,
+      gold: 0,
+      science: 0,
+      culture: 0,
+      faith: 0,
+    });
+    expect(next.players[0].treasury).toEqual({ gold: 50, faith: 10 });
+    expect(next.log.at(-1)).toContain("+8 science");
+    expect(next.log.at(-1)).toContain("recorded only");
   });
 
   it("expends the builder on the last harvest charge", () => {
@@ -147,7 +155,7 @@ describe("HARVEST_FEATURE", () => {
       { techUnlocks: { MINING: true } },
       {
         feature: "woods",
-        yields: { matter: 3, energy: 0, data: 0, credits: 0 },
+        yields: { food: 3, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
       },
       { charges: 1 },
     );
@@ -190,10 +198,10 @@ describe("HARVEST_RESOURCE", () => {
     expect((result as { valid: false; reason: string }).reason).toMatch(/MINING/);
   });
 
-  it("removes the resource and adds burst yield to treasury", () => {
+  it("removes the resource and credits only its treasury-backed yields", () => {
     const state = makeState(
-      { techUnlocks: { IRRIGATION: true } },
-      { resource: "bananas" },
+      { techUnlocks: { MINING: true } },
+      { resource: "copper" },
     );
 
     const next = HarvestResourceAction.perform(state, {
@@ -203,7 +211,9 @@ describe("HARVEST_RESOURCE", () => {
     });
 
     expect(next.map["1,1"].resource).toBeNull();
-    expect(next.players[0].treasury.matter).toBe(62);
+    expect(next.players[0].treasury).toEqual({ gold: 64, faith: 10 });
+    expect(next.log.at(-1)).toContain("+8 food");
+    expect(next.log.at(-1)).toContain("+14 gold");
   });
 
   it("routes through produceNextState without mutating the original tile when invalid", () => {

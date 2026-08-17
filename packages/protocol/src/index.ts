@@ -517,7 +517,19 @@ function validateCoordinate(value: unknown, path: string): string | null {
 
 function validateYields(value: unknown, path: string): string | null {
   if (!isPlainRecord(value)) return `${path} must be an object.`;
-  for (const key of ["matter", "energy", "data", "credits"] as const) {
+  const yieldKeys = [
+    "food",
+    "production",
+    "gold",
+    "science",
+    "culture",
+    "faith",
+  ] as const;
+  const allowedKeys = new Set<string>(yieldKeys);
+  for (const key of Object.keys(value)) {
+    if (!allowedKeys.has(key)) return `${path}.${key} is not a canonical yield.`;
+  }
+  for (const key of yieldKeys) {
     if (!isFiniteNumber(value[key])) return `${path}.${key} must be a finite number.`;
   }
   return null;

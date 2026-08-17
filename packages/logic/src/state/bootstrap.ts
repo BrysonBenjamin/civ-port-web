@@ -24,7 +24,7 @@ function buildPlayers(): Player[] {
       name: "Player 1",
       color: "#3b82f6",
       isHuman: true,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
+      treasury: { gold: 100, faith: 0 },
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p2: 0 },
@@ -40,7 +40,7 @@ function buildPlayers(): Player[] {
       name: "AI Opponent",
       color: "#ef4444",
       isHuman: false,
-      treasury: { matter: 50, energy: 50, data: 0, credits: 100 },
+      treasury: { gold: 100, faith: 0 },
       visibility: {},
       techUnlocks: { can_build_farm: true },
       diplomaticRelations: { p1: 0 },
@@ -224,7 +224,12 @@ export function createInitialStateFromSnapshot(
     activeModifiers: [],
     log: ["── Turn 1 ──", "Player 1's turn."],
     worldgen: settings,
-    ...(packBinding === undefined ? {} : { rules: packBinding.metadata }),
+    ...(packBinding === undefined
+      ? {}
+      : {
+          rules: packBinding.metadata,
+          runtimeContent: packBinding.runtimeContent,
+        }),
     randomSeed: settings.seed,
     nextCityId: 0,
   };

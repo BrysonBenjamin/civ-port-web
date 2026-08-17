@@ -1,112 +1,116 @@
 /**
  * @module cityYields
- * @description Canonical per-city yield calculator.
+ * @description Canonical six-channel per-city yield calculator.
  *
- * This is the single source of truth for "what does this city produce per turn?"
- * All systems (production, growth, culture border) MUST call computeCityYields()
- * rather than walking city.territory directly.
- *
- * Sources aggregated (in order):
- *  1. Territory tile yields (tile.yields.matter/energy/data/credits, pre-baked at worldgen)
- *  2. Completed building base_yields (from BUILDING_BLUEPRINTS) — first use of building bonuses
- *  3. Population-based science bonus (+1 data per population point)
- *
- * Type-system note:
- *   `matter` serves as both food (for growth) and production (for queue advancement).
- *   `credits` serves as both gold (for economy) and culture (for border expansion).
- *   `food` and `production` therefore have the same value. `culture` and `gold` share
- *   the same tile-level source but diverge when buildings contribute distinct bonuses
- *   (CULTURE vs GOLD in building blueprints).
- *   Separating these pairs fully requires extending YieldModifier — deferred to a
- *   future ADR.
+ * The city center is automatic. Every other producing tile must be present in
+ * City.workedTileIds; owning territory alone does not make a tile productive.
+ * Pack-bound improvement and building effects are derived at read time so an
+ * improvement never permanently changes a tile's base yields.
  */
 
-import type { GameState, City, YieldType } from "../types";
+import type { City, GameState, YieldModifier, YieldType } from "../types";
+import { ZERO_YIELD } from "../types";
 import { BUILDING_BLUEPRINTS } from "../blueprints/data/buildings";
+import { getDerivedStat } from "../modifiers/resolver";
+import {
+  CITY_CENTER_MINIMUM_FOOD,
+  CITY_CENTER_MINIMUM_PRODUCTION,
+} from "../constants";
 
-export interface CityYields {
-  /** Σ tile.yields.matter + building PRODUCTION/FOOD bonuses. */
-  readonly production: number;
-  /**
-   * Alias for production — matter serves as food in this game's type system.
-   * Used by growthSystem to compute net food surplus per turn.
-   */
-  readonly food: number;
-  /** Σ tile.yields.energy (no building energy bonuses exist yet). */
-  readonly energy: number;
-  /** Σ tile.yields.data + building SCIENCE bonuses + city.population. */
-  readonly science: number;
-  /** Σ tile.yields.credits + building CULTURE bonuses. Used for border expansion. */
-  readonly culture: number;
-  /** Σ tile.yields.credits + building GOLD bonuses. Used for player treasury. */
-  readonly gold: number;
+export type CityYields = YieldModifier;
+
+function addYields(target: YieldModifier, source: YieldModifier): YieldModifier {
+  return {
+    food: target.food + source.food,
+    production: target.production + source.production,
+    gold: target.gold + source.gold,
+    science: target.science + source.science,
+    culture: target.culture + source.culture,
+    faith: target.faith + source.faith,
+  };
+}
+
+function getImprovementType(
+  improvement: GameState["map"][string]["improvement"],
+): string | undefined {
+  if (typeof improvement === "string") return improvement;
+  return improvement?.type;
+}
+
+function legacyBuildingYields(buildingId: string): YieldModifier {
+  const result: Record<keyof YieldModifier, number> = { ...ZERO_YIELD };
+  const blueprint = BUILDING_BLUEPRINTS[buildingId];
+  if (!blueprint?.base_yields) return result;
+
+  for (const [yieldType, amount] of Object.entries(blueprint.base_yields) as [YieldType, number][]) {
+    if (!amount) continue;
+    result[yieldType.toLowerCase() as keyof YieldModifier] += amount;
+  }
+  return result;
 }
 
 /**
- * Compute the canonical per-turn yield snapshot for a single city.
- * Pure function — reads state, returns a value object, mutates nothing.
+ * Resolve one worked plot's visible output. City-wide modifiers are applied
+ * after plots/buildings are summed, so this helper includes only the center
+ * floor and the plot's derived improvement contribution.
+ */
+export function computeWorkedTileYields(
+  state: GameState,
+  city: City,
+  hexId: string,
+): YieldModifier {
+  const tile = state.map[hexId];
+  if (!tile) return { ...ZERO_YIELD };
+
+  let result: YieldModifier = hexId === city.position
+    ? {
+        ...tile.yields,
+        food: Math.max(CITY_CENTER_MINIMUM_FOOD, tile.yields.food),
+        production: Math.max(
+          CITY_CENTER_MINIMUM_PRODUCTION,
+          tile.yields.production,
+        ),
+      }
+    : tile.yields;
+  const improvementType = getImprovementType(tile.improvement);
+  const improvementYields = improvementType === undefined
+    ? undefined
+    : state.runtimeContent
+      ? state.runtimeContent.improvements[improvementType]?.yieldChanges
+      : typeof tile.improvement === "object" && tile.improvement !== null
+        ? tile.improvement.yields
+        : undefined;
+  if (improvementYields) result = addYields(result, improvementYields);
+  return result;
+}
+
+/**
+ * Compute one immutable per-turn yield snapshot for a city.
  */
 export function computeCityYields(state: GameState, city: City): CityYields {
-  // ── 1. Territory tile yields ───────────────────────────────────────────────
-  let tileProduction = 0;
-  let tileEnergy = 0;
-  let tileScience = 0;
-  let tileCredits = 0;
+  let result: YieldModifier = { ...ZERO_YIELD };
+  const workedHexIds = [city.position, ...(city.workedTileIds ?? [])];
 
-  for (const hexId of city.territory) {
-    const tile = state.map[hexId];
-    if (!tile) continue;
-    tileProduction += tile.yields.matter;
-    tileEnergy    += tile.yields.energy;
-    tileScience   += tile.yields.data;
-    tileCredits   += tile.yields.credits;
+  for (const hexId of new Set(workedHexIds)) {
+    if (!state.map[hexId]) continue;
+    result = addYields(result, computeWorkedTileYields(state, city, hexId));
   }
 
-  // ── 2. Building yields (first live integration of BUILDING_BLUEPRINTS) ─────
-  let buildingProduction = 0;
-  let buildingScience    = 0;
-  let buildingCulture    = 0;
-  let buildingGold       = 0;
-
   for (const buildingId of city.buildings) {
-    const blueprint = BUILDING_BLUEPRINTS[buildingId];
-    if (!blueprint?.base_yields) continue;
-
-    for (const [yieldKey, amount] of Object.entries(blueprint.base_yields) as [YieldType, number][]) {
-      if (!amount) continue;
-      switch (yieldKey) {
-        case "PRODUCTION":
-        case "FOOD":
-          buildingProduction += amount;
-          break;
-        case "SCIENCE":
-          buildingScience += amount;
-          break;
-        case "CULTURE":
-          buildingCulture += amount;
-          break;
-        case "GOLD":
-          buildingGold += amount;
-          break;
-        case "FAITH":
-          // No YieldModifier equivalent yet — skip.
-          break;
-      }
+    const buildingYields = state.runtimeContent
+      ? state.runtimeContent.buildings[buildingId]?.yieldChanges
+      : legacyBuildingYields(buildingId);
+    if (buildingYields) {
+      result = addYields(result, buildingYields);
     }
   }
 
-  // ── 3. Assemble ─────────────────────────────────────────────────────────────
-  const production = tileProduction + buildingProduction;
-  const science    = tileScience    + buildingScience + city.population;
-  const culture    = tileCredits    + buildingCulture;
-  const gold       = tileCredits    + buildingGold;
-
   return {
-    production,
-    food:     production, // food === production (matter serves both roles)
-    energy:   tileEnergy,
-    science,
-    culture,
-    gold,
+    food: getDerivedStat(city.city_id, "food", result.food, state),
+    production: getDerivedStat(city.city_id, "production", result.production, state),
+    gold: getDerivedStat(city.city_id, "gold", result.gold, state),
+    science: getDerivedStat(city.city_id, "science", result.science, state),
+    culture: getDerivedStat(city.city_id, "culture", result.culture, state),
+    faith: getDerivedStat(city.city_id, "faith", result.faith, state),
   };
 }

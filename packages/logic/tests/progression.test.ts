@@ -6,7 +6,7 @@
  *   1. DAG invariant — validateDAG() must not throw for TECH_NODES / CIVIC_NODES
  *   2. SET_RESEARCH validation — prerequisite guards, already-unlocked guard
  *   3. Multi-turn Science simulation — END_TURN pipeline unlocks MINING after 5 turns;
- *      MASONRY after 6 more turns; MASONRY grants a GLOBAL +1 matter ActiveModifier
+ *      MASONRY after 6 more turns; MASONRY grants a GLOBAL +1 Production ActiveModifier
  *   4. Multi-turn Culture simulation — END_TURN unlocks CODE_OF_LAWS; CRAFTSMANSHIP
  *      grants DISCIPLINE policy card
  *   5. Eureka instant-completion — CITY_FOUNDED Eureka instantly completes POTTERY
@@ -14,8 +14,7 @@
  *   6. Eureka boost stored without completion — boost recorded but threshold not met
  *   7. Immutability — original state is never mutated
  *
- * Science yield: Σ(tile.data in city territory) + city.population
- * Culture yield: Σ(tile.credits in city territory)
+ * Science and Culture use the city's canonical worked-tile yield snapshot.
  */
 
 import { beforeEach, afterEach, describe, it, expect } from "vitest";
@@ -40,8 +39,8 @@ afterEach(()  => reset());
 
 // ─── Fixture factory helpers ──────────────────────────────────────────────────
 //
-// Science per turn (with this fixture) = tile.data(5) + city.population(1) = 6
-// Culture per turn (with this fixture) = tile.credits(5)
+// Science per turn (with this fixture) = city-center Science(6)
+// Culture per turn (with this fixture) = city-center Culture(5)
 
 function makePlayer(extras: Partial<Player> = {}): Player {
   return {
@@ -49,7 +48,7 @@ function makePlayer(extras: Partial<Player> = {}): Player {
     name:                "Player 1",
     color:               "#000",
     isHuman:             true,
-    treasury:            { matter: 10, energy: 10, data: 0, credits: 0 },
+    treasury:            { gold: 10, faith: 0 },
     visibility:          {},
     techUnlocks:         {},
     diplomaticRelations: {},
@@ -62,13 +61,20 @@ function makePlayer(extras: Partial<Player> = {}): Player {
   };
 }
 
-function makeTile(hexId: string, dataYield = 5, creditsYield = 5): Tile {
+function makeTile(hexId: string, scienceYield = 6, cultureYield = 5): Tile {
   return {
     hex_id:      hexId,
     coord:       { q: 0, r: 0 },
     baseTerrain: "plains",
     feature:     "none",
-    yields:      { matter: 1, energy: 1, data: dataYield, credits: creditsYield },
+    yields:      {
+      food: 2,
+      production: 1,
+      gold: 0,
+      science: scienceYield,
+      culture: cultureYield,
+      faith: 0,
+    },
     ownerId:     "p1",
     improvement: null,
     unitIds:     [],
@@ -91,7 +97,7 @@ function makeCity(territory: string[] = ["0,0"]): City {
   };
 }
 
-function makeState(playerOverrides: Partial<Player> = {}, dataYield = 5, creditsYield = 5): GameState {
+function makeState(playerOverrides: Partial<Player> = {}, scienceYield = 6, cultureYield = 5): GameState {
   return {
     turn:               1,
     activePlayerIndex:  0,
@@ -99,7 +105,7 @@ function makeState(playerOverrides: Partial<Player> = {}, dataYield = 5, credits
     era:                "ANCIENT",
     players:            [makePlayer(playerOverrides)],
     religions:          {},
-    map:                { "0,0": makeTile("0,0", dataYield, creditsYield) },
+    map:                { "0,0": makeTile("0,0", scienceYield, cultureYield) },
     units:              [],
     cities:             [makeCity(["0,0"])],
     districts:          [],
@@ -208,14 +214,13 @@ describe("SET_RESEARCH — validation", () => {
 
 // ─── 3. Multi-turn Science simulation ─────────────────────────────────────────
 //
-// Fixture: 1 city, tile.data=5, tile.matter=1, population=1
+// Fixture: one city whose automatic center yields 6 Science and 5 Culture.
 // Pipeline order: Production → Growth → Healing → Progression
 //
-// Growth model (post-refactor): growth requires per-city food accumulation.
-//   netFood = tile.matter(1) - population(1) = 0  → no surplus, city never grows.
+// Growth model: 2 center Food - 2 Food consumed by one citizen = no surplus.
 //   population stays at 1 throughout.
 //
-// Science/turn = tile.data(5) + population(1) = 6  (every turn, unchanged)
+// Science/turn = center Science(6), every turn and independent of Culture.
 //
 // MINING cost  = 30 → unlocks on turn 5  (5 × 6 = 30 ≥ 30 ✓)
 //   Turn 4: 4 × 6 = 24 < 30 (not yet). Turn 5: 30 ≥ 30 → unlock.
@@ -228,7 +233,7 @@ describe("Science research — multi-turn simulation", () => {
     const after4 = produceNextState(state, { type: "SET_RESEARCH", tree: "science", nodeId: "MINING" });
     const result = advanceTurns(after4, 4);
     expect(result.players[0].scienceProgress?.unlockedNodes).not.toContain("MINING");
-    // 4 turns × 6 sci/turn (tile.data=5 + population=1) = 24
+    // 4 turns × 6 center Science = 24.
     expect(result.players[0].scienceProgress?.accumulatedProgress["MINING"]).toBe(24);
   });
 
@@ -250,7 +255,7 @@ describe("Science research — multi-turn simulation", () => {
     expect(result.log.some((l) => l.includes("Mining"))).toBe(true);
   });
 
-  it("unlocks MASONRY after 6 more turns and grants a GLOBAL +1 matter modifier", () => {
+  it("unlocks MASONRY after 6 more turns and grants a GLOBAL +1 Production modifier", () => {
     // Bootstrap: unlock MINING first, then research MASONRY
     // MASONRY cost = 35; 6 × 6 sci/turn = 36 ≥ 35 → unlocks on turn 6
     const base = makeState();
@@ -265,11 +270,11 @@ describe("Science research — multi-turn simulation", () => {
     expect(result.players[0].scienceProgress?.unlockedNodes).toContain("MASONRY");
     expect(result.players[0].scienceProgress?.unlockedNodes).toContain("MINING");
 
-    // Verify the GLOBAL +1 matter modifier was added
+    // Verify the GLOBAL +1 Production modifier was added.
     const modifier = result.activeModifiers.find((m) => m.id === "tech:MASONRY:0");
     expect(modifier).toBeDefined();
     expect(modifier?.scope).toEqual({ kind: "GLOBAL" });
-    expect(modifier?.effect).toEqual({ type: "FLAT_ADD", stat: "matter", amount: 1 });
+    expect(modifier?.effect).toEqual({ type: "FLAT_ADD", stat: "production", amount: 1 });
   });
 
   it("snapshot: full progression + modifier state after MASONRY research", () => {
@@ -300,7 +305,7 @@ describe("Science research — multi-turn simulation", () => {
 
 // ─── 4. Multi-turn Culture simulation ─────────────────────────────────────────
 //
-// Fixture: tile.credits=5  → 5 culture/turn
+// Fixture: the automatic city center yields 5 Culture per turn.
 // CODE_OF_LAWS cost = 20  → unlocks after exactly 4 turns (4 × 5 = 20)
 // CRAFTSMANSHIP cost = 40 → unlocks after 8 more turns (8 × 5 = 40)
 //   CRAFTSMANSHIP grants DISCIPLINE policy card

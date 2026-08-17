@@ -39,7 +39,7 @@ function makePlayer(id: string): Player {
     name: id,
     color: "#000",
     isHuman: true,
-    treasury: { matter: 0, energy: 0, data: 0, credits: 0 },
+    treasury: { gold: 0, faith: 0 },
     visibility: {},
     techUnlocks: {},
     diplomaticRelations: {},
@@ -135,12 +135,12 @@ describe("PERCENT_ADD", () => {
 describe("FLAT + PERCENT stacking order", () => {
   it("applies flat addition before percent scaling", () => {
     const mods: ActiveModifier[] = [
-      { id: "m1", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD",    stat: "credits", amount: 5 } },
-      { id: "m2", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "PERCENT_ADD", stat: "credits", percent: 50 } },
+      { id: "m1", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD",    stat: "gold", amount: 5 } },
+      { id: "m2", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "PERCENT_ADD", stat: "gold", percent: 50 } },
     ];
     const state = makeState(mods, [makeCity("city-1", "p1")]);
     // (10 + 5) * 1.50 = 22.5 → floor = 22
-    expect(getDerivedStat("city-1", "credits", 10, state)).toBe(22);
+    expect(getDerivedStat("city-1", "gold", 10, state)).toBe(22);
   });
 });
 
@@ -173,27 +173,27 @@ describe("ALL_CITIES_OF_PLAYER scope", () => {
     const mod: ActiveModifier = {
       id: "m1",
       scope: { kind: "ALL_CITIES_OF_PLAYER", playerId: "p1" },
-      effect: { type: "FLAT_ADD", stat: "energy", amount: 3 },
+      effect: { type: "FLAT_ADD", stat: "production", amount: 3 },
     };
     const state = makeState(
       [mod],
       [makeCity("city-1", "p1"), makeCity("city-2", "p1")],
     );
-    expect(getDerivedStat("city-1", "energy", 0, state)).toBe(3);
-    expect(getDerivedStat("city-2", "energy", 0, state)).toBe(3);
+    expect(getDerivedStat("city-1", "production", 0, state)).toBe(3);
+    expect(getDerivedStat("city-2", "production", 0, state)).toBe(3);
   });
 
   it("does not apply to cities owned by a different player", () => {
     const mod: ActiveModifier = {
       id: "m1",
       scope: { kind: "ALL_CITIES_OF_PLAYER", playerId: "p1" },
-      effect: { type: "FLAT_ADD", stat: "energy", amount: 3 },
+      effect: { type: "FLAT_ADD", stat: "production", amount: 3 },
     };
     const state = makeState(
       [mod],
       [makeCity("city-enemy", "p2")],
     );
-    expect(getDerivedStat("city-enemy", "energy", 0, state)).toBe(0);
+    expect(getDerivedStat("city-enemy", "production", 0, state)).toBe(0);
   });
 });
 
@@ -204,14 +204,14 @@ describe("GLOBAL scope", () => {
     const mod: ActiveModifier = {
       id: "m1",
       scope: { kind: "GLOBAL" },
-      effect: { type: "FLAT_ADD", stat: "data", amount: 1 },
+      effect: { type: "FLAT_ADD", stat: "science", amount: 1 },
     };
     const state = makeState(
       [mod],
       [makeCity("c1", "p1"), makeCity("c2", "p2")],
     );
-    expect(getDerivedStat("c1", "data", 0, state)).toBe(1);
-    expect(getDerivedStat("c2", "data", 0, state)).toBe(1);
+    expect(getDerivedStat("c1", "science", 0, state)).toBe(1);
+    expect(getDerivedStat("c2", "science", 0, state)).toBe(1);
   });
 });
 
@@ -261,10 +261,10 @@ describe("output clamping", () => {
     const mod: ActiveModifier = {
       id: "m1",
       scope: { kind: "ENTITY", entityId: "city-1" },
-      effect: { type: "FLAT_ADD", stat: "credits", amount: -999 },
+      effect: { type: "FLAT_ADD", stat: "gold", amount: -999 },
     };
     const state = makeState([mod], [makeCity("city-1", "p1")]);
-    expect(getDerivedStat("city-1", "credits", 5, state)).toBe(0);
+    expect(getDerivedStat("city-1", "gold", 5, state)).toBe(0);
   });
 });
 
@@ -273,11 +273,11 @@ describe("output clamping", () => {
 describe("getDerivedStats (batch)", () => {
   it("resolves multiple stats in one call", () => {
     const mods: ActiveModifier[] = [
-      { id: "m1", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD", stat: "matter",  amount: 2 } },
-      { id: "m2", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD", stat: "credits", amount: 5 } },
+      { id: "m1", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD", stat: "food", amount: 2 } },
+      { id: "m2", scope: { kind: "ENTITY", entityId: "city-1" }, effect: { type: "FLAT_ADD", stat: "gold", amount: 5 } },
     ];
     const state = makeState(mods, [makeCity("city-1", "p1")]);
-    const result = getDerivedStats("city-1", { matter: 3, credits: 10 }, state);
-    expect(result).toEqual({ matter: 5, credits: 15 });
+    const result = getDerivedStats("city-1", { food: 3, gold: 10 }, state);
+    expect(result).toEqual({ food: 5, gold: 15 });
   });
 });

@@ -43,7 +43,7 @@ function makePlayer(extras: Partial<Player> = {}): Player {
     name:                "Player 1",
     color:               "#000",
     isHuman:             true,
-    treasury:            { matter: 50, energy: 0, data: 0, credits: 0 },
+    treasury:            { gold: 50, faith: 0 },
     visibility:          {},
     techUnlocks:         { can_build_farm: true },
     diplomaticRelations: {},
@@ -64,7 +64,7 @@ function makeTile(hexId: string, extras: Partial<Tile> = {}): Tile {
     baseTerrain: "plains",
     feature:     "none",
     resource:    null,
-    yields:      { matter: 2, energy: 0, data: 0, credits: 0 },
+    yields:      { food: 2, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
     ownerId:     "p1",
     improvement: null,
     unitIds:     [],
@@ -227,7 +227,7 @@ describe("IMPROVE_TILE validation", () => {
         ...state.map,
         "1,1": {
           ...state.map["1,1"],
-          improvement: { type: "farm" as const, health: 100, maxHealth: 100, yields: { matter: 2, energy: 0, data: 0, credits: 0 } },
+          improvement: { type: "farm" as const, health: 100, maxHealth: 100, yields: { food: 1, production: 0, gold: 0, science: 0, culture: 0, faith: 0 } },
         },
       },
     };
@@ -355,6 +355,29 @@ describe("IMPROVE_TILE validation", () => {
     });
     expect(r.valid).toBe(true);
   });
+
+  it("fails closed when bound rules metadata has no runtime improvement content", () => {
+    const state: GameState = {
+      ...makeBaseState(),
+      rules: {
+        format: "civ-game-rules",
+        version: 2,
+        ruleset: "GATHERING_STORM",
+        packHash: "fnv1a64-utf16:0000000000000000",
+        packIds: ["test.pack"],
+      },
+    };
+
+    const result = ImproveTileAction.validate(state, {
+      type: "IMPROVE_TILE",
+      unit_id: "builder-1",
+      hex_id: "1,1",
+      improvement_type: "farm",
+    });
+
+    expect(result.valid).toBe(false);
+    expect((result as { valid: false; reason: string }).reason).toMatch(/bound rules content/i);
+  });
 });
 
 // ─── 2. Perform — improvement applied ────────────────────────────────────────
@@ -368,13 +391,14 @@ describe("IMPROVE_TILE perform — improvement and charges", () => {
     expect(next.map["1,1"].improvement?.type).toBe("farm");
   });
 
-  it("adds improvement yields to tile.yields", () => {
+  it("keeps improvement yields derived instead of baking them into tile.yields", () => {
     const state = makeBaseState();
     const next = ImproveTileAction.perform(state, {
       type: "IMPROVE_TILE", unit_id: "builder-1", hex_id: "1,1", improvement_type: "farm",
     });
-    // farm adds +2 matter; base tile was matter:2 → expect 4
-    expect(next.map["1,1"].yields.matter).toBe(4);
+    expect(next.map["1,1"].yields.food).toBe(2);
+    expect(typeof next.map["1,1"].improvement).toBe("object");
+    expect((next.map["1,1"].improvement as { yields: Tile["yields"] }).yields.food).toBe(1);
   });
 
   it("decrements builder charges by 1", () => {
@@ -515,7 +539,7 @@ describe("runResourceSystem — resource generation", () => {
       "iron",
       {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -541,7 +565,7 @@ describe("runResourceSystem — resource generation", () => {
       "horses",
       {
         type: "pasture", health: 100, maxHealth: 100,
-        yields: { matter: 2, energy: 0, data: 0, credits: 0 },
+        yields: { food: 2, production: 0, gold: 0, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -564,7 +588,7 @@ describe("runResourceSystem — resource generation", () => {
       "iron",
       {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -593,7 +617,7 @@ describe("runResourceSystem — resource generation", () => {
       "oil",
       {
         type: "oil_well", health: 100, maxHealth: 100,
-        yields: { matter: 0, energy: 2, data: 0, credits: 2 },
+        yields: { food: 0, production: 2, gold: 2, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1", baseTerrain: "coast" },
     );
@@ -620,7 +644,7 @@ describe("runResourceSystem — unit maintenance", () => {
       "iron",
       {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -697,7 +721,7 @@ describe("runResourceSystem — deficit cleared", () => {
       "iron",
       {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -740,7 +764,7 @@ describe("runResourceSystem — stockpile cap", () => {
       "iron",
       {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
       { ownerId: "p1", cityId: "city-1" },
     );
@@ -782,7 +806,7 @@ describe("immutability guarantees", () => {
       ...makeTile(mineHex, { ownerId: "p1", cityId: "city-1" }),
       improvement: {
         type: "mine", health: 100, maxHealth: 100,
-        yields: { matter: 1, energy: 1, data: 0, credits: 1 },
+        yields: { food: 1, production: 1, gold: 1, science: 0, culture: 0, faith: 0 },
       },
     };
     const state: GameState = {

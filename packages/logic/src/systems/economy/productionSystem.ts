@@ -16,16 +16,14 @@
  */
 
 import type { GameState, City, ProductionQueueItem, Unit, UnitTemplate } from "../../types";
-import { getActivePlayer, slotKey } from "../../types";
+import { getActivePlayer, slotKey, ZERO_YIELD } from "../../types";
 import { computeCityYields } from "../../utils/cityYields";
 import { HexMath } from "../../utils";
 import * as Economy from "../../utils/economyMath";
 import type { HexId } from "@civ/types";
-import {
-  LEGACY_GM_NUCLEAR_WINTER,
-  LEGACY_GM_GOLDEN_AGE,
-} from "../../constants";
+import { LEGACY_GM_GOLDEN_AGE } from "../../constants";
 import { resolveRuntimeUnitTemplate } from "../../utils/runtimeUnitTemplate";
+import { BUILDING_BLUEPRINTS } from "../../blueprints/data/buildings";
 
 // ── Spawn-request collected from unit completions during the city map pass ──
 interface SpawnRequest {
@@ -84,10 +82,8 @@ export function runProductionSystem(state: GameState): GameState {
 
   if (playerCities.length === 0) return state;
 
-  let totalMatter  = 0;
-  let totalEnergy  = 0;
-  let totalData    = 0;
-  let totalCredits = 0;
+  let totalGold = 0;
+  let totalFaith = 0;
   const productionLogs: string[] = [];
   const spawnRequests: SpawnRequest[] = [];
   const unresolvedCompletions: BlockedUnitCompletion[] = [];
@@ -97,11 +93,10 @@ export function runProductionSystem(state: GameState): GameState {
 
     const yields = computeCityYields(state, city);
 
-    // ── Accumulate to player treasury totals ─────────────────────────────────
-    totalMatter  += yields.production - city.population; // net matter after population upkeep
-    totalEnergy  += yields.energy;
-    totalData    += yields.science;   // Σ tile.data + building SCIENCE + population
-    totalCredits += yields.gold;
+    // Gold and Faith are the only stockpiled primary yields. Food, Production,
+    // Science, and Culture stay city/progression scoped.
+    totalGold += yields.gold;
+    totalFaith += yields.faith;
 
     // ── Advance production queue head ────────────────────────────────────────
     let updatedCity: City = {
@@ -112,11 +107,15 @@ export function runProductionSystem(state: GameState): GameState {
     if (updatedCity.production_queue.length === 0) return updatedCity;
 
     const [head, ...rest] = updatedCity.production_queue;
-    const nextProgress = Math.min(head.progress_points + yields.production, head.cost);
+    const availableProduction = head.progress_points >= head.cost
+      ? head.cost + (city.productionOverflow ?? 0)
+      : head.progress_points + yields.production + (city.productionOverflow ?? 0);
+    const nextProgress = Math.min(availableProduction, head.cost);
 
     if (nextProgress < head.cost) {
       return {
         ...updatedCity,
+        productionOverflow: 0,
         production_queue: [
           { ...head, progress_points: nextProgress },
           ...rest,
@@ -129,10 +128,15 @@ export function runProductionSystem(state: GameState): GameState {
       const updatedBuildings = city.buildings.includes(head.type_id)
         ? city.buildings
         : [...city.buildings, head.type_id];
+      const housingBonus = state.runtimeContent
+        ? (state.runtimeContent.buildings[head.type_id]?.housing ?? 0)
+        : (BUILDING_BLUEPRINTS[head.type_id]?.housing ?? 0);
 
       return {
         ...updatedCity,
         buildings: updatedBuildings,
+        housing: city.housing + (city.buildings.includes(head.type_id) ? 0 : housingBonus),
+        productionOverflow: availableProduction - head.cost,
         production_queue: rest,
       };
     }
@@ -165,6 +169,7 @@ export function runProductionSystem(state: GameState): GameState {
 
     return {
       ...updatedCity,
+      productionOverflow: availableProduction - head.cost,
       production_queue: rest,
     };
   });
@@ -173,20 +178,16 @@ export function runProductionSystem(state: GameState): GameState {
   // Yields are already accumulated inside the city.map() loop above via
   // computeCityYields — no separate territory loop needed here.
   const logMessages: string[] = [];
-  if (state.globalModifiers[LEGACY_GM_NUCLEAR_WINTER] === true) {
-    totalEnergy = Math.floor(totalEnergy * 0.5);
-    logMessages.push(`☢ Nuclear Winter: -50% Energy yield.`);
-  }
   if (state.globalModifiers[LEGACY_GM_GOLDEN_AGE] === true) {
-    totalCredits = Math.floor(totalCredits * 1.25);
-    logMessages.push(`✨ Golden Age: +25% Credits yield.`);
+    totalGold = Math.floor(totalGold * 1.25);
+    logMessages.push(`✨ Golden Age: +25% Gold yield.`);
   }
 
-  const yields = { matter: totalMatter, energy: totalEnergy, data: totalData, credits: totalCredits };
+  const treasuryYields = { ...ZERO_YIELD, gold: totalGold, faith: totalFaith };
 
   const updatedPlayers = state.players.map((p) =>
     p.player_id === activePlayer.player_id
-      ? Economy.addYield(p, yields)
+      ? Economy.addYield(p, treasuryYields)
       : p
   );
 
@@ -270,7 +271,7 @@ export function runProductionSystem(state: GameState): GameState {
   // Culture accumulation per city happens inside the city.map() loop above
   // via `cultureAccumulated: (city.cultureAccumulated ?? 0) + yields.culture` —
   // no separate post-loop pass needed. (computeCityYields.culture sums tile
-  // credits + building CULTURE; equivalent to the legacy territory.reduce path.)
+  // worked-tile Culture plus building effects.)
 
   return {
     ...state,

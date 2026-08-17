@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveGameHud } from "./LiveGameHud";
 import { useGameStore } from "@/store/useGameStore";
@@ -40,6 +40,28 @@ describe("LiveGameHud", () => {
     expect(screen.getByRole("link", { name: "Civics" })).toHaveAttribute("href", "/play/civics");
     expect(screen.getByTitle("Click to pan camera")).toBeInTheDocument();
     expect(screen.queryByText("MYCENAE")).not.toBeInTheDocument();
+  });
+
+  it("renders live Gold and Faith treasury values", () => {
+    act(() => {
+      const current = useGameStore.getState().state;
+      useGameStore.setState({
+        state: {
+          ...current,
+          players: current.players.map((player, index) =>
+            index === current.activePlayerIndex
+              ? { ...player, treasury: { gold: 137, faith: 19 } }
+              : player,
+          ),
+        },
+      });
+    });
+
+    render(<LiveGameHud engineConnected />);
+
+    const hud = within(screen.getByTestId("live-game-hud"));
+    expect(hud.getByText("Gold").parentElement).toHaveTextContent("137");
+    expect(hud.getByText("Faith").parentElement).toHaveTextContent("19");
   });
 
   it("dispatches End Turn through the live store", () => {
